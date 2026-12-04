@@ -60,8 +60,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil.compose.AsyncImage
@@ -87,6 +89,7 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 
+@OptIn(UnstableApi::class)
 @Composable
 fun ProgramMonitorPanel(
   state: VantaStudioUiState,

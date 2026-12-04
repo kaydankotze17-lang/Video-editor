@@ -271,8 +271,8 @@ fun VantaHomeScreen(
             ToolsPane(
               columns = 2,
               onLaunchTool = onLaunchTool,
-              scrollable = false,
               modifier = Modifier.fillMaxWidth(),
+              scrollable = false,
             )
 
             ProjectsListSection(
@@ -611,8 +611,8 @@ private fun ProjectSummaryRow(
 private fun ToolsPane(
   columns: Int,
   onLaunchTool: (BottomDockPane) -> Unit,
-  scrollable: Boolean = true,
   modifier: Modifier = Modifier,
+  scrollable: Boolean = true,
 ) {
   val colModifier = if (scrollable) {
     modifier

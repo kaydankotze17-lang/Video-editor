@@ -33,6 +33,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,7 +69,7 @@ fun AnimeLabPanel(
   modifier: Modifier = Modifier,
 ) {
   var selectedCategory by remember { mutableStateOf(AnimePresetCategory.ALL) }
-  var selectedBpm by remember { mutableStateOf(135) }
+  var selectedBpm by remember { mutableIntStateOf(135) }
 
   val filteredPresets = remember(selectedCategory) {
     if (selectedCategory == AnimePresetCategory.ALL) {
