@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FolderOpen
@@ -86,16 +87,17 @@ private data class HomeToolItem(
 )
 
 private val HomeStudioTools = listOf(
-  HomeToolItem("Camera Engine", "2D/3D rig, shake, orbit", Icons.Default.Videocam, BottomDockPane.CAMERA, VantaColors.SilverPrimary),
-  HomeToolItem("Velocity Graph", "Bézier speed & freeze", Icons.Default.Speed, BottomDockPane.VELOCITY, VantaColors.SilverPrimary),
-  HomeToolItem("Ripple Engine", "10 wave & shockwave FX", Icons.Default.Waves, BottomDockPane.RIPPLE, VantaColors.SilverSecondary),
-  HomeToolItem("CC Studio", "Wheels, curves & .cube LUT", Icons.Default.Palette, BottomDockPane.CC_STUDIO, VantaColors.SilverSecondary),
-  HomeToolItem("60-FX Browser", "6 categories & 8 combos", Icons.Default.BlurOn, BottomDockPane.FX_BROWSER, VantaColors.SilverPrimary),
-  HomeToolItem("Node Motion", "Procedural node studio", Icons.Default.Hub, BottomDockPane.NODES, VantaColors.SilverPrimary),
-  HomeToolItem("Audio & SFX", "PCM stems & device import", Icons.Default.GraphicEq, BottomDockPane.AUDIO_LIB, VantaColors.SilverSecondary),
-  HomeToolItem("VANTA AI", "Beat, cut, track & reframe", Icons.Default.AutoFixHigh, BottomDockPane.AI_TOOLS, VantaColors.SilverSecondary),
+  HomeToolItem("Camera Engine", "2D/3D rig, shake, orbit", Icons.Default.Videocam, BottomDockPane.CAMERA, VantaColors.NodeMotion),
+  HomeToolItem("Velocity Graph", "Bézier speed & freeze", Icons.Default.Speed, BottomDockPane.VELOCITY, VantaColors.SavedGreen),
+  HomeToolItem("Ripple Engine", "10 wave & shockwave FX", Icons.Default.Waves, BottomDockPane.RIPPLE, VantaColors.NodeProcedural),
+  HomeToolItem("CC Studio", "Wheels, curves & .cube LUT", Icons.Default.Palette, BottomDockPane.CC_STUDIO, VantaColors.MarkerAmber),
+  HomeToolItem("60-FX Browser", "6 categories & 8 combos", Icons.Default.BlurOn, BottomDockPane.FX_BROWSER, VantaColors.NodeFx),
+  HomeToolItem("Anime Lab", "32 AMV styles, aura & beat sync", Icons.Default.Bolt, BottomDockPane.ANIME_LAB, VantaColors.PlayheadNeedle),
+  HomeToolItem("Node Motion", "Procedural node studio", Icons.Default.Hub, BottomDockPane.NODES, VantaColors.AccentBlue),
+  HomeToolItem("Audio & SFX", "PCM stems & device import", Icons.Default.GraphicEq, BottomDockPane.AUDIO_LIB, VantaColors.AudioClipBorder),
+  HomeToolItem("VANTA AI", "Beat, cut, track & reframe", Icons.Default.AutoFixHigh, BottomDockPane.AI_TOOLS, VantaColors.ToolRose),
   HomeToolItem("Media Pool", "Import video, photo & audio", Icons.Default.FolderOpen, BottomDockPane.MEDIA_POOL, VantaColors.SilverPrimary),
-  HomeToolItem("MP4 Export", "Media3 H.264 / H.265 render", Icons.Default.MovieCreation, BottomDockPane.EXPORT, VantaColors.SilverPrimary),
+  HomeToolItem("MP4 Export", "Media3 H.264 / H.265 render", Icons.Default.MovieCreation, BottomDockPane.EXPORT, VantaColors.VideoClipBorder),
 )
 
 @Composable
@@ -203,7 +205,7 @@ fun VantaHomeScreen(
             modifier = Modifier
               .height(34.dp)
               .clip(RoundedCornerShape(2.dp))
-              .background(VantaColors.SilverPrimary)
+              .background(VantaColors.AccentBlue)
               .clickable(onClick = onNewProject)
               .padding(horizontal = 10.dp)
               .testTag("home_new_project_button"),
@@ -413,7 +415,7 @@ private fun ActiveProjectBanner(
           .weight(1f)
           .height(38.dp)
           .clip(RoundedCornerShape(2.dp))
-          .background(VantaColors.SilverPrimary)
+          .background(VantaColors.AccentBlue)
           .clickable(onClick = onContinueActiveProject)
           .testTag("home_continue_button"),
         verticalAlignment = Alignment.CenterVertically,
@@ -680,8 +682,8 @@ private fun ToolTile(
     Box(
       modifier = Modifier
         .size(32.dp)
-        .background(VantaColors.ControlSurface, RoundedCornerShape(2.dp))
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp)),
+        .background(tool.accent.copy(alpha = 0.12f), RoundedCornerShape(2.dp))
+        .border(1.dp, tool.accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
       contentAlignment = Alignment.Center,
     ) {
       Icon(

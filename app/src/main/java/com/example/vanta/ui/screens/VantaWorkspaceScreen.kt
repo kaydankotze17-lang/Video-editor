@@ -54,6 +54,7 @@ import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
 import com.example.vanta.core.model.MediaType
 import com.example.vanta.core.model.TrackType
+import com.example.vanta.ui.components.AnimeLabPanel
 import com.example.vanta.ui.components.CameraRigPanel
 import com.example.vanta.ui.components.CcStudioPanel
 import com.example.vanta.ui.components.CubeLutExportDialog
@@ -414,6 +415,18 @@ fun VantaWorkspaceScreen(
                 modifier = Modifier.fillMaxSize(),
               )
 
+              BottomDockPane.ANIME_LAB -> AnimeLabPanel(
+                clip = state.primarySelectedClip,
+                seqWidth = state.project.activeSequence.width,
+                seqHeight = state.project.activeSequence.height,
+                onApplyPreset = viewModel::applyAnimePreset,
+                onUpdateAnimeFx = viewModel::updateSelectedAnimeFx,
+                onRunBeatSync = viewModel::runBeatSyncAutoEdit,
+                onTriggerImpactFrame = viewModel::triggerImpactFrame,
+                onConvertTikTok9x16 = viewModel::convertProjectToTikTok9x16,
+                modifier = Modifier.fillMaxSize(),
+              )
+
               BottomDockPane.NODES -> NodeMotionStudioPanel(
                 state = state,
                 onSetMode = viewModel::setNodeStudioMode,
@@ -625,6 +638,7 @@ private fun StudioDockStrip(
       BottomDockPane.RIPPLE,
       BottomDockPane.CC_STUDIO,
       BottomDockPane.FX_BROWSER,
+      BottomDockPane.ANIME_LAB,
       BottomDockPane.NODES,
       BottomDockPane.AUDIO_LIB,
       BottomDockPane.AI_TOOLS,

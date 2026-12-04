@@ -147,6 +147,7 @@ data class TimelineClip(
   val ripple: RippleSettings = RippleSettings(),
   val quality: QualityEnhancementSettings = QualityEnhancementSettings(),
   val effects: List<ClipEffectItem> = emptyList(),
+  val animeFx: AnimeStyleConfig = AnimeStyleConfig(),
   val nodeGraph: NodeCompositorGraph = NodeCompositorGraph(),
   val keyframes: List<PropertyKeyframe> = emptyList(),
 ) {
@@ -265,6 +266,8 @@ data class EvaluatedClipState(
   val sourcePositionTicks: Long,
   val nodeFrame: com.example.vanta.engine.nodes.EvaluatedNodeFrame =
     com.example.vanta.engine.nodes.EvaluatedNodeFrame(),
+  val animeFrame: com.example.vanta.engine.anime.EvaluatedAnimeFrame =
+    com.example.vanta.engine.anime.EvaluatedAnimeFrame(),
 )
 
 data class DeviceCapabilities(

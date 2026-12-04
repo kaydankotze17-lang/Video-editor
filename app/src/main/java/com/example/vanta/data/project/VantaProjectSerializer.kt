@@ -1,5 +1,10 @@
 package com.example.vanta.data.project
 
+import com.example.vanta.core.model.AnimeAuraColor
+import com.example.vanta.core.model.AnimeCaptionStyle
+import com.example.vanta.core.model.AnimeParticleTheme
+import com.example.vanta.core.model.AnimeStyleConfig
+import com.example.vanta.core.model.AnimeTransitionStyle
 import com.example.vanta.core.model.AudioAdjustments
 import com.example.vanta.core.model.BlendMode
 import com.example.vanta.core.model.CameraMovementPreset
@@ -359,6 +364,7 @@ object VantaProjectSerializer {
         })
       }
     })
+    put("animeFx", animeStyleToJson(clip.animeFx))
     put("nodeGraph", nodeGraphToJson(clip.nodeGraph))
   }
 
@@ -553,6 +559,7 @@ object VantaProjectSerializer {
       }
     }
 
+    val animeFx = obj.optJSONObject("animeFx")?.let { animeStyleFromJson(it) } ?: AnimeStyleConfig()
     val nodeGraph = obj.optJSONObject("nodeGraph")?.let { nodeGraphFromJson(it) } ?: NodeCompositorGraph()
 
     return TimelineClip(
@@ -580,10 +587,55 @@ object VantaProjectSerializer {
       ripple = ripple,
       quality = quality,
       effects = effects,
+      animeFx = animeFx,
       nodeGraph = nodeGraph,
       keyframes = keyframes,
     )
   }
+
+  private fun animeStyleToJson(cfg: AnimeStyleConfig): JSONObject = JSONObject().apply {
+    if (cfg.activePresetId != null) put("activePresetId", cfg.activePresetId)
+    put("speedLines", cfg.speedLines.toDouble())
+    put("letterboxRatio", cfg.letterboxRatio.toDouble())
+    put("vhsRetro", cfg.vhsRetro.toDouble())
+    put("mangaInk", cfg.mangaInk.toDouble())
+    put("impactInvert", cfg.impactInvert.toDouble())
+    put("mirrorEdges", cfg.mirrorEdges)
+    put("auraColor", cfg.auraColor.name)
+    put("auraIntensity", cfg.auraIntensity.toDouble())
+    put("particleTheme", cfg.particleTheme.name)
+    put("particleDensity", cfg.particleDensity.toDouble())
+    put("introTransition", cfg.introTransition.name)
+    put("captionText", cfg.captionText)
+    put("captionStyle", cfg.captionStyle.name)
+    put("captionPositionY", cfg.captionPositionY.toDouble())
+    put("captionBounce", cfg.captionBounce)
+    put("beatPulseStrength", cfg.beatPulseStrength.toDouble())
+  }
+
+  private fun animeStyleFromJson(obj: JSONObject): AnimeStyleConfig = AnimeStyleConfig(
+    activePresetId = if (obj.has("activePresetId") && !obj.isNull("activePresetId")) obj.optString("activePresetId") else null,
+    speedLines = obj.optDouble("speedLines", 0.0).toFloat(),
+    letterboxRatio = obj.optDouble("letterboxRatio", 0.0).toFloat(),
+    vhsRetro = obj.optDouble("vhsRetro", 0.0).toFloat(),
+    mangaInk = obj.optDouble("mangaInk", 0.0).toFloat(),
+    impactInvert = obj.optDouble("impactInvert", 0.0).toFloat(),
+    mirrorEdges = obj.optBoolean("mirrorEdges", true),
+    auraColor = runCatching { AnimeAuraColor.valueOf(obj.optString("auraColor", "VIOLET")) }
+      .getOrDefault(AnimeAuraColor.VIOLET),
+    auraIntensity = obj.optDouble("auraIntensity", 0.0).toFloat(),
+    particleTheme = runCatching { AnimeParticleTheme.valueOf(obj.optString("particleTheme", "NONE")) }
+      .getOrDefault(AnimeParticleTheme.NONE),
+    particleDensity = obj.optDouble("particleDensity", 0.55).toFloat(),
+    introTransition = runCatching { AnimeTransitionStyle.valueOf(obj.optString("introTransition", "NONE")) }
+      .getOrDefault(AnimeTransitionStyle.NONE),
+    captionText = obj.optString("captionText", ""),
+    captionStyle = runCatching { AnimeCaptionStyle.valueOf(obj.optString("captionStyle", "NONE")) }
+      .getOrDefault(AnimeCaptionStyle.NONE),
+    captionPositionY = obj.optDouble("captionPositionY", 0.78).toFloat(),
+    captionBounce = obj.optBoolean("captionBounce", true),
+    beatPulseStrength = obj.optDouble("beatPulseStrength", 0.0).toFloat(),
+  )
 
   fun nodeGraphToJson(graph: NodeCompositorGraph): JSONObject = JSONObject().apply {
     put("schemaVersion", graph.schemaVersion)

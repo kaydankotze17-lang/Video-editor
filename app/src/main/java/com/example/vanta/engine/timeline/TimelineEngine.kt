@@ -16,6 +16,7 @@ import com.example.vanta.core.model.TrackType
 import com.example.vanta.core.model.VantaProject
 import com.example.vanta.core.model.VantaSequence
 import com.example.vanta.core.time.Timebase
+import com.example.vanta.engine.anime.TikTokAnimeEngine
 import com.example.vanta.engine.camera.CameraEngine
 import com.example.vanta.engine.nodes.NodeMotionEvaluator
 import com.example.vanta.engine.velocity.VelocityEngine
@@ -746,21 +747,33 @@ object TimelineEngine {
       markers = markers,
       previewScale = 1f,
     )
+    val animeFrame = TikTokAnimeEngine.evaluateAnimeFrame(
+      clip = clip,
+      normT = normT,
+      beatMarkers = markers,
+    )
 
     val evaluatedTransform = ClipTransform(
-      positionX = eval(KeyframedProperty.POSITION_X, clip.transform.positionX) + camFrame.translateX + nodeFrame.translateX,
-      positionY = eval(KeyframedProperty.POSITION_Y, clip.transform.positionY) + camFrame.translateY + nodeFrame.translateY,
+      positionX = eval(KeyframedProperty.POSITION_X, clip.transform.positionX) +
+        camFrame.translateX + nodeFrame.translateX + animeFrame.translateX,
+      positionY = eval(KeyframedProperty.POSITION_Y, clip.transform.positionY) +
+        camFrame.translateY + nodeFrame.translateY + animeFrame.translateY,
       scale = (eval(KeyframedProperty.SCALE, clip.transform.scale) * camFrame.scale *
-        ((nodeFrame.scaleX + nodeFrame.scaleY) * 0.5f) * nodeFrame.perspectiveScale).coerceIn(0.1f, 5.0f),
-      rotationDeg = eval(KeyframedProperty.ROTATION, clip.transform.rotationDeg) + camFrame.rollDeg + nodeFrame.rollZDeg,
+        ((nodeFrame.scaleX + nodeFrame.scaleY) * 0.5f) * nodeFrame.perspectiveScale * animeFrame.scaleMult)
+        .coerceIn(0.1f, 5.0f),
+      rotationDeg = eval(KeyframedProperty.ROTATION, clip.transform.rotationDeg) +
+        camFrame.rollDeg + nodeFrame.rollZDeg + animeFrame.rotationDeltaDeg,
       opacity = (eval(KeyframedProperty.OPACITY, clip.transform.opacity) * nodeFrame.opacity).coerceIn(0f, 1f),
       blendMode = clip.transform.blendMode,
     )
 
     val evaluatedColor = ColorAdjustments(
-      exposure = (eval(KeyframedProperty.EXPOSURE, clip.color.exposure) + nodeFrame.exposureDelta).coerceIn(-2f, 2f),
-      contrast = (eval(KeyframedProperty.CONTRAST, clip.color.contrast) * nodeFrame.contrastMult).coerceIn(0.2f, 2.2f),
-      saturation = (eval(KeyframedProperty.SATURATION, clip.color.saturation) * nodeFrame.saturationMult).coerceIn(0f, 2.2f),
+      exposure = (eval(KeyframedProperty.EXPOSURE, clip.color.exposure) +
+        nodeFrame.exposureDelta + animeFrame.flashBoost * 0.65f).coerceIn(-2f, 2f),
+      contrast = (eval(KeyframedProperty.CONTRAST, clip.color.contrast) *
+        nodeFrame.contrastMult * (1f + clip.animeFx.mangaInk * 0.25f)).coerceIn(0.2f, 2.2f),
+      saturation = (eval(KeyframedProperty.SATURATION, clip.color.saturation) *
+        nodeFrame.saturationMult * (1f - clip.animeFx.mangaInk * 0.35f)).coerceIn(0f, 2.2f),
       vibrance = clip.color.vibrance,
       temperature = clip.color.temperature,
       tint = clip.color.tint,
@@ -784,6 +797,7 @@ object TimelineEngine {
       audio = clip.audio,
       sourcePositionTicks = sourcePos,
       nodeFrame = nodeFrame,
+      animeFrame = animeFrame,
     )
   }
 

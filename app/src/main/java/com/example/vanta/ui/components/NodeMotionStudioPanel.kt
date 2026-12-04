@@ -182,7 +182,7 @@ fun NodeMotionStudioPanel(
           Box(
             modifier = Modifier
               .clip(RoundedCornerShape(2.dp))
-              .background(if (active) VantaColors.SilverPrimary else Color.Transparent)
+              .background(if (active) VantaColors.AccentBlue else Color.Transparent)
               .clickable { onSetMode(mode) }
               .padding(horizontal = 7.dp, vertical = 2.dp)
               .testTag("node_mode_${mode.name.lowercase()}"),
@@ -427,17 +427,24 @@ private fun SimpleNodeMotionView(
         editableNodes.forEach { node ->
           val isSel = node.id == activeNode?.id
           val sig = (signalLevels[node.id] ?: node.intensity).coerceIn(0f, 1f)
+          val catColor = nodeCategoryColor(node.type.nodeCategory)
           Row(
             modifier = Modifier
               .fillMaxWidth()
               .clip(RoundedCornerShape(2.dp))
-              .background(if (isSel) VantaColors.ControlSurfaceHover else VantaColors.PanelHeader)
-              .border(1.dp, if (isSel) VantaColors.SilverPrimary else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .background(if (isSel) VantaColors.AccentBlueMuted else VantaColors.PanelHeader)
+              .border(1.dp, if (isSel) catColor else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
               .clickable { onSelectNode(node.id) }
               .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
           ) {
+            Box(
+              modifier = Modifier
+                .width(3.dp)
+                .height(22.dp)
+                .background(if (node.isBypassed) VantaColors.SilverMuted else catColor, RoundedCornerShape(1.dp)),
+            )
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = node.label,
@@ -456,7 +463,7 @@ private fun SimpleNodeMotionView(
                   modifier = Modifier
                     .fillMaxWidth(sig)
                     .fillMaxHeight()
-                    .background(if (node.isBypassed) VantaColors.SilverMuted else VantaColors.SilverPrimary),
+                    .background(if (node.isBypassed) VantaColors.SilverMuted else catColor),
                 )
               }
             }
@@ -599,7 +606,7 @@ private fun AdvancedNodeCanvas(
           val isSignalWire = conn.toSocketId == "mod_in" || conn.fromSocketId == "sig_out"
           drawPath(
             path = path,
-            color = if (isSignalWire) VantaColors.SilverSecondary else VantaColors.SilverPrimary,
+            color = if (isSignalWire) VantaColors.NodeAnimation else VantaColors.AccentBlue,
             style = Stroke(width = (1.8f * zoom).dp.toPx().coerceAtLeast(1.2f)),
           )
         }
@@ -629,6 +636,7 @@ private fun AdvancedNodeCanvas(
     // Draggable Node Cards with Input / Output Sockets
     graph.nodes.forEach { node ->
       val isSelected = node.id in selectedNodeIds
+      val catColor = nodeCategoryColor(node.type.nodeCategory)
       val screenX = (node.x * zoom + panX).dp
       val screenY = (node.y * zoom + panY).dp
       val sig = (signalLevels[node.id] ?: node.intensity).coerceIn(0f, 1f)
@@ -657,7 +665,7 @@ private fun AdvancedNodeCanvas(
             .background(if (node.isBypassed) VantaColors.StudioCanvas else VantaColors.PanelHeader)
             .border(
               if (isSelected) 1.5.dp else 1.dp,
-              if (isSelected) VantaColors.SilverPrimary else VantaColors.ActiveBorder,
+              if (isSelected) VantaColors.AccentBlue else VantaColors.ActiveBorder,
               RoundedCornerShape(3.dp),
             )
             .clickable { onTapNode(node.id) }
@@ -672,7 +680,7 @@ private fun AdvancedNodeCanvas(
             Text(
               text = node.type.nodeCategory.label.uppercase(),
               style = VantaMonoSmallStyle,
-              color = VantaColors.SilverMuted,
+              color = if (node.isBypassed) VantaColors.SilverMuted else catColor,
               maxLines = 1,
             )
             Icon(
@@ -704,7 +712,7 @@ private fun AdvancedNodeCanvas(
               modifier = Modifier
                 .fillMaxWidth(sig)
                 .fillMaxHeight()
-                .background(if (node.isBypassed) VantaColors.SilverMuted else VantaColors.SilverPrimary),
+                .background(if (node.isBypassed) VantaColors.SilverMuted else catColor),
             )
           }
         }
@@ -720,10 +728,10 @@ private fun AdvancedNodeCanvas(
               modifier = Modifier
                 .size(13.dp)
                 .clip(CircleShape)
-                .background(if (waitingForInput) VantaColors.SilverPrimary else VantaColors.ControlSurface)
+                .background(if (waitingForInput) VantaColors.AccentBlue else VantaColors.ControlSurface)
                 .border(
                   1.5.dp,
-                  if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.SilverSecondary else VantaColors.SilverPrimary,
+                  if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.NodeAnimation else VantaColors.AccentBlue,
                   CircleShape,
                 )
                 .clickable { onTapInputSocket(node.id, sock.id) }
@@ -743,10 +751,10 @@ private fun AdvancedNodeCanvas(
               modifier = Modifier
                 .size(13.dp)
                 .clip(CircleShape)
-                .background(if (isWiringThis) VantaColors.SilverPrimary else VantaColors.PanelHeader)
+                .background(if (isWiringThis) VantaColors.AccentBlue else VantaColors.PanelHeader)
                 .border(
                   1.5.dp,
-                  if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.SilverSecondary else VantaColors.SilverPrimary,
+                  if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.NodeAnimation else VantaColors.AccentBlue,
                   CircleShape,
                 )
                 .clickable { onTapOutputSocket(node.id, sock.id) }
@@ -853,7 +861,11 @@ private fun NodePropertyInspector(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Column(modifier = Modifier.weight(1f)) {
-        Text(node.type.nodeCategory.label.uppercase(), style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+      Text(
+        text = node.type.nodeCategory.label.uppercase(),
+        style = VantaMonoSmallStyle,
+        color = nodeCategoryColor(node.type.nodeCategory),
+      )
         Text(node.label, style = MaterialTheme.typography.titleSmall, color = VantaColors.SilverPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       IconButton(onClick = { onRenameNode(node) }, modifier = Modifier.size(22.dp)) {
@@ -862,7 +874,7 @@ private fun NodePropertyInspector(
     }
 
     // Live signal readout bar
-    Text("EVALUATED OUT: ${(signalLevel * 100).toInt()}%", style = VantaMonoSmallStyle, color = VantaColors.SilverSecondary)
+    Text("EVALUATED OUT: ${(signalLevel * 100).toInt()}%", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
       Box(
@@ -876,8 +888,8 @@ private fun NodePropertyInspector(
           modifier = Modifier
             .size(7.dp)
             .rotate(45f)
-            .background(if (hasKf) VantaColors.SilverPrimary else VantaColors.ControlSurface)
-            .border(1.dp, VantaColors.SilverPrimary),
+            .background(if (hasKf) VantaColors.KeyframeDiamond else VantaColors.ControlSurface)
+            .border(1.dp, VantaColors.KeyframeDiamond),
         )
       }
       Box(modifier = Modifier.weight(1f)) {
@@ -971,8 +983,8 @@ private fun NodeActionChip(
     modifier = Modifier
       .height(22.dp)
       .clip(RoundedCornerShape(2.dp))
-      .background(if (active) VantaColors.SilverPrimary else VantaColors.ControlSurface)
-      .border(1.dp, if (active) VantaColors.SilverPrimary else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+      .background(if (active) VantaColors.AccentBlue else VantaColors.ControlSurface)
+      .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 6.dp)
       .testTag(tag),
@@ -1010,4 +1022,13 @@ private fun MiniCanvasBtn(
   ) {
     Icon(icon, contentDescription = desc, tint = VantaColors.SilverPrimary, modifier = Modifier.size(13.dp))
   }
+}
+
+private fun nodeCategoryColor(category: NodeCategory): Color = when (category) {
+  NodeCategory.MOTION -> VantaColors.NodeMotion
+  NodeCategory.ANIMATION -> VantaColors.NodeAnimation
+  NodeCategory.VISUAL_FX -> VantaColors.NodeFx
+  NodeCategory.COMPOSITING -> VantaColors.NodeComposite
+  NodeCategory.PROCEDURAL -> VantaColors.NodeProcedural
+  NodeCategory.ROUTING -> VantaColors.NodeRouting
 }

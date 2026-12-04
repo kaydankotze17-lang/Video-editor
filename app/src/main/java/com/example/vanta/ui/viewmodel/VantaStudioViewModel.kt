@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import com.example.vanta.core.model.AnimeStyleConfig
 import com.example.vanta.core.model.BlendMode
 import com.example.vanta.core.model.CameraMovementPreset
 import com.example.vanta.core.model.CameraRigSettings
@@ -49,6 +50,8 @@ import com.example.vanta.data.nodes.NodePresetRepository
 import com.example.vanta.data.project.ProjectRepository
 import com.example.vanta.data.project.SavedProjectSummary
 import com.example.vanta.engine.ai.VantaAiEngine
+import com.example.vanta.engine.anime.AnimeStylePreset
+import com.example.vanta.engine.anime.TikTokAnimeEngine
 import com.example.vanta.engine.camera.CameraEngine
 import com.example.vanta.engine.export.ExportUiProgress
 import com.example.vanta.engine.export.VantaExportEngine
@@ -86,6 +89,7 @@ enum class BottomDockPane(val label: String) {
   RIPPLE("Ripple"),
   CC_STUDIO("CC Studio"),
   FX_BROWSER("FX"),
+  ANIME_LAB("Anime Lab"),
   NODES("Nodes"),
   AUDIO_LIB("Audio"),
   AI_TOOLS("VANTA AI"),
@@ -728,6 +732,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           ripple = RippleSettings(),
           quality = QualityEnhancementSettings(),
           effects = emptyList(),
+          animeFx = AnimeStyleConfig(),
           keyframes = emptyList(),
         )
       }
@@ -888,6 +893,82 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       }
     }
     _uiState.update { it.copy(statusMessage = "Applied ${preset.name} stack") }
+  }
+
+  // --- TikTok Anime / AMV / Phonk Lab ---
+
+  fun applyAnimePreset(preset: AnimeStylePreset) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a timeline clip to apply '${preset.name}'") }
+      return
+    }
+    val fxItems = preset.effectIds.mapNotNull { fxId ->
+      VantaFxCatalog.allEffects.firstOrNull { it.fxId == fxId }?.let { VantaFxCatalog.instantiateEffect(it) }
+    }
+    mutateProject("Anime Preset: ${preset.name}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(
+          color = preset.color,
+          camera = preset.camera,
+          velocity = preset.velocity,
+          speed = VelocityEngine.averageSpeed(preset.velocity),
+          ripple = preset.ripple,
+          quality = preset.quality,
+          animeFx = preset.animeFx.copy(
+            captionText = clip.animeFx.captionText,
+            captionStyle = clip.animeFx.captionStyle,
+            captionPositionY = clip.animeFx.captionPositionY,
+          ),
+          effects = fxItems,
+        )
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    _uiState.update { it.copy(statusMessage = "Applied '${preset.name}'") }
+  }
+
+  fun updateSelectedAnimeFx(transformAnime: (AnimeStyleConfig) -> AnimeStyleConfig) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Anime FX") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(animeFx = transformAnime(clip.animeFx))
+      }
+    }
+  }
+
+  fun runBeatSyncAutoEdit(bpm: Int = 135) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a clip first for Beat Sync") }
+      return
+    }
+    mutateProject("Beat Sync ($bpm BPM)") { proj ->
+      TikTokAnimeEngine.applyBeatSyncEdit(proj, clipId, bpm)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    _uiState.update { it.copy(statusMessage = "Generated $bpm BPM beat-sync velocity & drops") }
+  }
+
+  fun triggerImpactFrame() {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a clip first to punch Impact Frame") }
+      return
+    }
+    val tick = _uiState.value.playheadTicks
+    mutateProject("Impact Frame") { proj ->
+      TikTokAnimeEngine.triggerImpactFrameAtTick(proj, clipId, tick)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    _uiState.update { it.copy(statusMessage = "Punched Impact Frame + Flash Slam") }
+  }
+
+  fun convertProjectToTikTok9x16() {
+    mutateProject("TikTok 9:16 60fps") { proj ->
+      TikTokAnimeEngine.convertToTikTokVertical9x16(proj)
+    }
+    _uiState.update { it.copy(statusMessage = "Sequence converted to 1080×1920 9:16 @ 60fps") }
   }
 
   fun toggleFxFavorite(fxId: String) {

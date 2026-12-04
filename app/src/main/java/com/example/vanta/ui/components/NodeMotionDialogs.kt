@@ -111,6 +111,14 @@ fun NodeCatalogDialog(
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           filtered.forEach { type ->
+            val catColor = when (type.nodeCategory) {
+              NodeCategory.MOTION -> VantaColors.NodeMotion
+              NodeCategory.ANIMATION -> VantaColors.NodeAnimation
+              NodeCategory.VISUAL_FX -> VantaColors.NodeFx
+              NodeCategory.COMPOSITING -> VantaColors.NodeComposite
+              NodeCategory.PROCEDURAL -> VantaColors.NodeProcedural
+              NodeCategory.ROUTING -> VantaColors.NodeRouting
+            }
             Row(
               modifier = Modifier
                 .fillMaxWidth()
@@ -124,17 +132,23 @@ fun NodeCatalogDialog(
                 .padding(horizontal = 8.dp, vertical = 7.dp)
                 .testTag("add_node_item_${type.name.lowercase()}"),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+              Box(
+                modifier = Modifier
+                  .width(3.dp)
+                  .height(24.dp)
+                  .background(catColor, RoundedCornerShape(1.dp)),
+              )
               Column(modifier = Modifier.weight(1f)) {
                 Text(type.label, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary)
                 Text(
                   text = "${type.nodeCategory.label.uppercase()} · ${type.inputSockets().size} IN / ${type.outputSockets().size} OUT",
                   style = VantaMonoSmallStyle,
-                  color = VantaColors.SilverMuted,
+                  color = catColor,
                 )
               }
-              Icon(Icons.Default.Add, contentDescription = "Add", tint = VantaColors.SilverPrimary, modifier = Modifier.size(16.dp))
+              Icon(Icons.Default.Add, contentDescription = "Add", tint = VantaColors.AccentBlue, modifier = Modifier.size(16.dp))
             }
           }
         }
