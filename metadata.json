@@ -1,0 +1,6 @@
+{
+  "name": "VANTA",
+  "description": "Professional mobile video editor for anime edits, AMVs, velocity edits, and cinematic grading.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

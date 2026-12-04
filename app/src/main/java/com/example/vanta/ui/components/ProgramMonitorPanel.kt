@@ -1,0 +1,790 @@
+package com.example.vanta.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Compare
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.media3.common.Player
+import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import coil.compose.AsyncImage
+import com.example.ui.theme.VantaColors
+import com.example.ui.theme.VantaMonoSmallStyle
+import com.example.ui.theme.VantaMonoTimecodeStyle
+import com.example.vanta.core.model.ColorAdjustments
+import com.example.vanta.core.model.MediaType
+import com.example.vanta.core.model.PreviewResolution
+import com.example.vanta.core.model.RippleSettings
+import com.example.vanta.core.time.Timebase
+import com.example.vanta.engine.camera.CameraEngine
+import com.example.vanta.engine.camera.EvaluatedCameraFrame
+import com.example.vanta.engine.nodes.NodeCompositorEngine
+import com.example.vanta.ui.viewmodel.VantaStudioUiState
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.sin
+
+@Composable
+fun ProgramMonitorPanel(
+  state: VantaStudioUiState,
+  videoPlayer: Player,
+  onTogglePlayPause: () -> Unit,
+  onStepFrames: (Int) -> Unit,
+  onJumpToStart: () -> Unit,
+  onJumpEditPoint: (Boolean) -> Unit,
+  onToggleLoop: () -> Unit,
+  onToggleBeforeAfter: () -> Unit,
+  onToggleSafeGuides: () -> Unit,
+  onSelectPreviewResolution: (PreviewResolution) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val seq = state.project.activeSequence
+  val visualState = state.activeVisualState
+  val aspectRatio = (seq.width.toFloat() / seq.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 2.4f)
+
+  Column(
+    modifier = modifier
+      .background(VantaColors.PanelSurface)
+      .border(1.dp, VantaColors.HairlineBorder),
+  ) {
+    // Program Monitor Header
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(30.dp)
+        .background(VantaColors.PanelHeader)
+        .border(1.dp, VantaColors.HairlineBorder)
+        .padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = "Program: ${seq.name}",
+          style = MaterialTheme.typography.labelMedium,
+          color = VantaColors.SilverPrimary,
+        )
+        visualState?.let { vs ->
+          Text(
+            text = vs.clip.label,
+            style = VantaMonoSmallStyle,
+            color = VantaColors.SilverMuted,
+          )
+        }
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        // Before / After toggle
+        MonitorToggleChip(
+          active = state.beforeAfterEnabled,
+          onClick = onToggleBeforeAfter,
+          tag = "before_after_toggle",
+        ) {
+          Icon(
+            imageVector = Icons.Default.Compare,
+            contentDescription = "Before/After Comparison",
+            tint = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
+            modifier = Modifier.size(13.dp),
+          )
+          Spacer(Modifier.width(3.dp))
+          Text(
+            text = if (state.beforeAfterEnabled) "RAW" else "FX",
+            style = VantaMonoSmallStyle,
+            color = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
+          )
+        }
+
+        // Safe Guides toggle
+        MonitorToggleChip(
+          active = state.showSafeGuides,
+          onClick = onToggleSafeGuides,
+          tag = "safe_guides_toggle",
+        ) {
+          Icon(
+            imageVector = Icons.Default.GridOn,
+            contentDescription = "Safe Margin Guides",
+            tint = if (state.showSafeGuides) VantaColors.AccentBlue else VantaColors.SilverSecondary,
+            modifier = Modifier.size(13.dp),
+          )
+        }
+
+        // Preview Resolution selector
+        PreviewResolutionSelector(
+          current = state.previewResolution,
+          onSelect = onSelectPreviewResolution,
+        )
+      }
+    }
+
+    // Video Viewport Canvas
+    Box(
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth()
+        .background(VantaColors.OledBlack)
+        .padding(6.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier = Modifier
+          .aspectRatio(aspectRatio)
+          .fillMaxSize()
+          .background(Color.Black)
+          .border(1.dp, VantaColors.HairlineBorder)
+          .clipToBounds(),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (visualState != null && visualState.asset != null) {
+          val applyFx = !state.beforeAfterEnabled
+          val tr = if (applyFx) visualState.transform else com.example.vanta.core.model.ClipTransform()
+          val col = if (applyFx) visualState.color else ColorAdjustments()
+          val normT = ((state.playheadTicks - visualState.clip.timelineStartTicks).toFloat() /
+            visualState.clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+          val camFrame = if (applyFx) {
+            CameraEngine.evaluate(visualState.clip.camera, normT, visualState.clip.speed)
+          } else {
+            EvaluatedCameraFrame()
+          }
+          val nodeFrame = if (applyFx) {
+            visualState.nodeFrame
+          } else {
+            com.example.vanta.engine.nodes.EvaluatedNodeFrame()
+          }
+          val compiledFx = if (applyFx) NodeCompositorEngine.compileGraphToEffects(visualState.clip) else emptyList()
+          val resScale = state.previewResolution.scaleFactor
+          val density = LocalDensity.current.density
+
+          val layerMod = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+              transformOrigin = TransformOrigin(nodeFrame.anchorX, nodeFrame.anchorY)
+              translationX = tr.positionX
+              translationY = tr.positionY
+              scaleX = tr.scale
+              scaleY = tr.scale
+              rotationZ = tr.rotationDeg
+              rotationX = (camFrame.pitchXDeg + nodeFrame.pitchXDeg).coerceIn(-65f, 65f)
+              rotationY = (camFrame.yawYDeg + nodeFrame.yawYDeg).coerceIn(-65f, 65f)
+              cameraDistance = (14f / nodeFrame.perspectiveScale.coerceIn(0.4f, 2.2f)) * density
+              alpha = tr.opacity
+            }
+
+          when (visualState.asset.type) {
+            MediaType.VIDEO -> {
+              PlayerSurface(
+                player = videoPlayer,
+                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                modifier = layerMod,
+              )
+              VideoColorPreviewOverlay(color = col)
+            }
+            MediaType.IMAGE -> {
+              AsyncImage(
+                model = visualState.asset.uriString.toUri(),
+                contentDescription = visualState.clip.label,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.colorMatrix(buildColorMatrix(col)),
+                modifier = layerMod,
+              )
+            }
+            MediaType.AUDIO -> Unit
+          }
+
+          if (applyFx) {
+            VantaPreviewFxOverlay(
+              ripple = visualState.clip.ripple,
+              camFrame = camFrame,
+              nodeFrame = nodeFrame,
+              effects = compiledFx,
+              normT = normT,
+            )
+            nodeFrame.overlayText?.let { txt ->
+              Text(
+                text = txt,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White.copy(alpha = tr.opacity),
+                modifier = Modifier
+                  .align(Alignment.Center)
+                  .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                  .padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+            }
+          }
+
+          if (resScale < 1.0f) {
+            Text(
+              text = "PROXY ${state.previewResolution.label}",
+              style = VantaMonoSmallStyle,
+              color = VantaColors.SilverMuted,
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .background(VantaColors.OledBlack.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+          }
+
+          if (state.beforeAfterEnabled) {
+            Text(
+              text = "BEFORE (BYPASS)",
+              style = VantaMonoSmallStyle,
+              color = VantaColors.MarkerAmber,
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+                .background(VantaColors.OledBlack.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
+                .border(1.dp, VantaColors.MarkerAmber.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                .padding(horizontal = 5.dp, vertical = 2.dp),
+            )
+          }
+        } else {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = if (state.project.mediaPool.isEmpty()) "VANTA MONITOR" else "BLANK FRAME",
+              style = VantaMonoTimecodeStyle,
+              color = VantaColors.SilverMuted,
+            )
+            Text(
+              text = if (state.project.mediaPool.isEmpty()) {
+                "Import media & add to timeline"
+              } else {
+                "Move playhead over a video or image clip"
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = VantaColors.SilverMuted.copy(alpha = 0.7f),
+            )
+          }
+        }
+
+        if (state.showSafeGuides) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // 90% Action Safe & 80% Title Safe
+            drawRect(
+              color = Color.White.copy(alpha = 0.25f),
+              topLeft = Offset(w * 0.05f, h * 0.05f),
+              size = Size(w * 0.9f, h * 0.9f),
+              style = Stroke(1.dp.toPx()),
+            )
+            drawRect(
+              color = VantaColors.AccentBlue.copy(alpha = 0.35f),
+              topLeft = Offset(w * 0.1f, h * 0.1f),
+              size = Size(w * 0.8f, h * 0.8f),
+              style = Stroke(1.dp.toPx()),
+            )
+            drawLine(
+              color = Color.White.copy(alpha = 0.2f),
+              start = Offset(w / 2f, 0f),
+              end = Offset(w / 2f, h),
+              strokeWidth = 1f,
+            )
+            drawLine(
+              color = Color.White.copy(alpha = 0.2f),
+              start = Offset(0f, h / 2f),
+              end = Offset(w, h / 2f),
+              strokeWidth = 1f,
+            )
+          }
+        }
+      }
+    }
+
+    // Timecode & Transport Bar
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(38.dp)
+        .background(VantaColors.PanelHeader)
+        .border(1.dp, VantaColors.HairlineBorder)
+        .padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      // Tabular Timecode Readout
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = Timebase.formatTimecode(state.playheadTicks, seq.frameRate),
+          style = VantaMonoTimecodeStyle,
+          color = VantaColors.AccentBlue,
+          modifier = Modifier.testTag("monitor_timecode"),
+        )
+        Text(
+          text = "/ ${Timebase.formatTimecode(seq.durationTicks, seq.frameRate)}",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverMuted,
+        )
+      }
+
+      // Transport Controls
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        TransportButton(Icons.Default.SkipPrevious, "Jump to Start", "transport_start", onJumpToStart)
+        TransportButton(Icons.Default.FastRewind, "Previous Edit Point", "transport_prev_edit") {
+          onJumpEditPoint(false)
+        }
+        TransportButton(Icons.Default.ChevronLeft, "Step Back 1 Frame", "transport_step_back") {
+          onStepFrames(-1)
+        }
+        Box(
+          modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (state.isPlaying) VantaColors.AccentBlue else VantaColors.ControlSurface)
+            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp))
+            .clickable(onClick = onTogglePlayPause)
+            .testTag("transport_play_pause"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+            contentDescription = if (state.isPlaying) "Pause" else "Play",
+            tint = if (state.isPlaying) VantaColors.OledBlack else VantaColors.SilverPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+        TransportButton(Icons.Default.ChevronRight, "Step Forward 1 Frame", "transport_step_fwd") {
+          onStepFrames(1)
+        }
+        TransportButton(Icons.Default.FastForward, "Next Edit Point", "transport_next_edit") {
+          onJumpEditPoint(true)
+        }
+        IconButton(
+          onClick = onToggleLoop,
+          modifier = Modifier
+            .size(28.dp)
+            .testTag("transport_loop"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Repeat,
+            contentDescription = "Toggle Loop",
+            tint = if (state.isLoopEnabled) VantaColors.AccentBlue else VantaColors.SilverMuted,
+            modifier = Modifier.size(15.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TransportButton(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  desc: String,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  IconButton(
+    onClick = onClick,
+    modifier = Modifier
+      .size(28.dp)
+      .testTag(tag),
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = desc,
+      tint = VantaColors.SilverSecondary,
+      modifier = Modifier.size(17.dp),
+    )
+  }
+}
+
+@Composable
+private fun MonitorToggleChip(
+  active: Boolean,
+  onClick: () -> Unit,
+  tag: String,
+  content: @Composable () -> Unit,
+) {
+  Row(
+    modifier = Modifier
+      .height(22.dp)
+      .clip(RoundedCornerShape(2.dp))
+      .background(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
+      .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+      .clickable(onClick = onClick)
+      .padding(horizontal = 5.dp)
+      .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    content()
+  }
+}
+
+@Composable
+private fun PreviewResolutionSelector(
+  current: PreviewResolution,
+  onSelect: (PreviewResolution) -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  Box {
+    Box(
+      modifier = Modifier
+        .height(22.dp)
+        .clip(RoundedCornerShape(2.dp))
+        .background(VantaColors.ControlSurface)
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+        .clickable { expanded = true }
+        .padding(horizontal = 6.dp)
+        .testTag("preview_resolution_button"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = current.label,
+        style = VantaMonoSmallStyle,
+        color = VantaColors.SilverPrimary,
+      )
+    }
+    DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { expanded = false },
+      modifier = Modifier
+        .background(VantaColors.PanelHeader)
+        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp)),
+    ) {
+      PreviewResolution.entries.forEach { res ->
+        DropdownMenuItem(
+          text = {
+            Text(
+              text = "${res.label} (${(res.scaleFactor * 100).toInt()}%)",
+              style = MaterialTheme.typography.bodySmall,
+              color = VantaColors.SilverPrimary,
+            )
+          },
+          onClick = {
+            expanded = false
+            onSelect(res)
+          },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun VantaPreviewFxOverlay(
+  ripple: RippleSettings,
+  camFrame: EvaluatedCameraFrame,
+  nodeFrame: com.example.vanta.engine.nodes.EvaluatedNodeFrame,
+  effects: List<com.example.vanta.core.model.ClipEffectItem>,
+  normT: Float,
+) {
+  val activeEffects = effects.filter { it.isEnabled }
+  val flashFx = activeEffects.firstOrNull { it.fxId.contains("flash") }
+  val glowFx = activeEffects.firstOrNull { it.fxId.contains("glow") || it.fxId.contains("bloom") || it.fxId.contains("aura") }
+  val vignetteFx = activeEffects.firstOrNull { it.fxId == "col_vignette" }
+  val rgbFx = activeEffects.firstOrNull { it.fxId == "dst_rgb_split" }
+  val scanlinesFx = activeEffects.firstOrNull { it.fxId == "col_crt_scanlines" }
+  val rgbSplit = maxOf(
+    camFrame.rgbSplitAmount,
+    rgbFx?.intensity ?: 0f,
+    nodeFrame.rgbSplit,
+    nodeFrame.chromaticAberration,
+    if (ripple.enabled) ripple.chromaticShift * 0.6f else 0f,
+  )
+
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    val w = size.width
+    val h = size.height
+
+    // Color Input overlay wash
+    if (nodeFrame.overlayColorStrength > 0.01f) {
+      drawRect(Color.White.copy(alpha = (nodeFrame.overlayColorStrength * 0.35f).coerceIn(0f, 0.45f)))
+    }
+
+    // Ripple & Node Shockwave concentric wavefront visualization
+    val waveStrength = maxOf(
+      if (ripple.enabled) ripple.strength else 0f,
+      nodeFrame.rippleAmount,
+      nodeFrame.shockwaveAmount,
+      nodeFrame.waveWarpAmount * 0.8f,
+    )
+    if (waveStrength > 0.02f) {
+      val cx = (if (ripple.enabled) ripple.centerX else 0.5f) * w
+      val cy = (if (ripple.enabled) ripple.centerY else 0.5f) * h
+      val maxR = (if (ripple.enabled) ripple.radius else 0.7f) * maxOf(w, h) * 0.65f
+      val phase = (normT * (if (ripple.enabled) ripple.speed else 4f) * 3f) % 1f
+      val ringCount = if (nodeFrame.shockwaveAmount > 0.05f) 3 else 5
+      for (i in 0 until ringCount) {
+        val frac = ((i.toFloat() / ringCount.toFloat()) + phase) % 1f
+        val r = (frac * maxR).coerceAtLeast(4f)
+        val alpha = ((1f - frac * 0.5f) * waveStrength * 0.65f).coerceIn(0.04f, 0.7f)
+        val strokeColor = if (ripple.enabled && ripple.style == com.example.vanta.core.model.RippleStyle.RGB) {
+          if (i % 2 == 0) Color(0xFFEF4444) else Color(0xFF06B6D4)
+        } else {
+          Color.White
+        }
+        drawCircle(
+          color = strokeColor.copy(alpha = alpha),
+          radius = r,
+          center = Offset(cx, cy),
+          style = Stroke(width = (2.5f + waveStrength * 3f).dp.toPx()),
+        )
+      }
+    }
+
+    // RGB chromatic aberration edge bars
+    if (rgbSplit > 0.05f) {
+      val edgeW = (rgbSplit * 11f).dp.toPx()
+      drawRect(Color(0xFFEF4444).copy(alpha = (rgbSplit * 0.25f).coerceIn(0f, 0.38f)), topLeft = Offset.Zero, size = Size(edgeW, h))
+      drawRect(Color(0xFF06B6D4).copy(alpha = (rgbSplit * 0.25f).coerceIn(0f, 0.38f)), topLeft = Offset(w - edgeW, 0f), size = Size(edgeW, h))
+    }
+
+    // Echo Trails motion frame brackets
+    if (nodeFrame.echoTrailsAmount > 0.05f) {
+      val ghostShift = nodeFrame.echoTrailsAmount * 14.dp.toPx()
+      drawRect(
+        color = Color.White.copy(alpha = (nodeFrame.echoTrailsAmount * 0.28f).coerceIn(0f, 0.35f)),
+        topLeft = Offset(ghostShift, ghostShift * 0.5f),
+        size = Size((w - ghostShift * 2f).coerceAtLeast(10f), (h - ghostShift).coerceAtLeast(10f)),
+        style = Stroke(width = 1.5.dp.toPx()),
+      )
+    }
+
+    // Procedural Particle Generator
+    if (nodeFrame.particleIntensity > 0.05f) {
+      val count = (10 + nodeFrame.particleIntensity * 26).toInt()
+      for (i in 0 until count) {
+        val seed = i * 197 + 13
+        val px = (((seed * 37 % 1000) / 1000f + normT * (0.25f + (i % 3) * 0.15f)) % 1f) * w
+        val py = (((seed * 73 % 1000) / 1000f + normT * 0.35f * nodeFrame.particleSpread) % 1f) * h
+        val rad = (1.5f + (i % 4) * 0.9f) * nodeFrame.particleIntensity.coerceIn(0.4f, 1.4f)
+        drawCircle(
+          color = Color.White.copy(alpha = (0.35f + 0.45f * nodeFrame.particleIntensity).coerceIn(0f, 0.85f)),
+          radius = rad.dp.toPx(),
+          center = Offset(px, py),
+        )
+      }
+    }
+
+    // Light Rays diagonal sheen
+    if (nodeFrame.lightRays > 0.05f) {
+      for (r in 0..3) {
+        val rx = w * (0.15f + r * 0.22f + normT * 0.08f)
+        drawLine(
+          color = Color.White.copy(alpha = (nodeFrame.lightRays * 0.16f).coerceIn(0f, 0.28f)),
+          start = Offset(rx, 0f),
+          end = Offset(rx - w * 0.25f, h),
+          strokeWidth = (18f * nodeFrame.lightRays).dp.toPx(),
+        )
+      }
+    }
+
+    // Deep Glow / Bloom
+    val glowStrength = maxOf(glowFx?.intensity ?: 0f, nodeFrame.glowAmount, nodeFrame.deepGlowAmount)
+    if (glowStrength > 0.02f) {
+      drawRect(
+        brush = Brush.radialGradient(
+          colors = listOf(Color.White.copy(alpha = (glowStrength * 0.26f).coerceIn(0f, 0.38f)), Color.Transparent),
+          center = Offset(w / 2f, h / 2f),
+          radius = maxOf(w, h) * 0.68f,
+        ),
+      )
+    }
+
+    // White / RGB Impact Flash pulse
+    val flashStrength = maxOf(
+      if (flashFx != null) flashFx.intensity * exp(-normT * 5.5f) else 0f,
+      nodeFrame.whiteFlash,
+      nodeFrame.rgbFlash,
+    )
+    if (flashStrength > 0.02f) {
+      val flashColor = when {
+        nodeFrame.rgbFlash > nodeFrame.whiteFlash -> Color(0xFF93C5FD)
+        flashFx?.fxId?.contains("black") == true -> Color.Black
+        else -> Color.White
+      }
+      drawRect(color = flashColor.copy(alpha = (flashStrength * 0.78f).coerceIn(0f, 0.85f)))
+    }
+
+    // Halftone dot grid
+    if (nodeFrame.halftoneAmount > 0.05f) {
+      val step = 12.dp.toPx()
+      var hx = step / 2f
+      while (hx < w) {
+        var hy = step / 2f
+        while (hy < h) {
+          drawCircle(
+            color = Color.Black.copy(alpha = (nodeFrame.halftoneAmount * 0.42f).coerceIn(0f, 0.55f)),
+            radius = (2.2f * nodeFrame.halftoneAmount).dp.toPx(),
+            center = Offset(hx, hy),
+          )
+          hy += step
+        }
+        hx += step
+      }
+    }
+
+    // CRT Scanlines / Film Grain
+    val grainAmt = maxOf(scanlinesFx?.intensity ?: 0f, nodeFrame.filmGrain)
+    if (grainAmt > 0.04f) {
+      var y = 0f
+      val step = 6.dp.toPx()
+      while (y < h) {
+        drawLine(Color.Black.copy(alpha = 0.24f * grainAmt), Offset(0f, y), Offset(w, y), strokeWidth = 1.2f)
+        y += step
+      }
+    }
+
+    // Vignette / Mask
+    val vigStrength = maxOf(vignetteFx?.intensity ?: 0f, nodeFrame.vignette, nodeFrame.maskAmount * 0.85f)
+    if (vigStrength > 0.02f) {
+      drawRect(
+        brush = Brush.radialGradient(
+          colors = listOf(Color.Transparent, Color.Black.copy(alpha = (vigStrength * 0.78f).coerceIn(0f, 0.88f))),
+          center = Offset(w / 2f, h / 2f),
+          radius = maxOf(w, h) * 0.68f,
+        ),
+      )
+    }
+  }
+}
+
+@Composable
+private fun VideoColorPreviewOverlay(color: ColorAdjustments) {
+  val expVal = color.exposure
+  val temp = color.temperature
+  val tint = color.tint
+  val highlights = color.highlights
+  val shadows = color.shadows
+  val hue = color.hueShift
+  if (expVal != 0f || temp != 0f || tint != 0f || highlights != 0f || shadows != 0f || hue != 0f) {
+    Box(modifier = Modifier.fillMaxSize()) {
+      val lumDelta = expVal + highlights * 0.25f - shadows * 0.2f
+      if (lumDelta > 0f) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White.copy(alpha = (lumDelta * 0.24f).coerceIn(0f, 0.6f))),
+        )
+      } else if (lumDelta < 0f) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = (-lumDelta * 0.34f).coerceIn(0f, 0.75f))),
+        )
+      }
+      if (temp != 0f) {
+        val warmColor = if (temp > 0f) Color(0xFFFFA040) else Color(0xFF4090FF)
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(warmColor.copy(alpha = (abs(temp) * 0.2f).coerceIn(0f, 0.28f))),
+        )
+      }
+      if (tint != 0f) {
+        val tintColor = if (tint > 0f) Color(0xFFD946EF) else Color(0xFF22C55E)
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(tintColor.copy(alpha = (abs(tint) * 0.16f).coerceIn(0f, 0.24f))),
+        )
+      }
+      if (abs(hue) > 4f) {
+        val rad = (hue / 180f) * 3.14159f
+        val hueColor = Color(
+          red = ((sin(rad) * 0.5f + 0.5f)).coerceIn(0f, 1f),
+          green = ((cos(rad) * 0.5f + 0.5f)).coerceIn(0f, 1f),
+          blue = ((sin(rad + 2.1f) * 0.5f + 0.5f)).coerceIn(0f, 1f),
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(hueColor.copy(alpha = (abs(hue) / 180f * 0.14f).coerceIn(0f, 0.18f))),
+        )
+      }
+    }
+  }
+}
+
+private fun buildColorMatrix(color: ColorAdjustments): ColorMatrix {
+  val effSat = (color.saturation + color.vibrance * 0.35f).coerceIn(0f, 2.5f)
+  val satMatrix = ColorMatrix().apply { setToSaturation(effSat) }
+  val exposureGain = 2f.pow(color.exposure + color.highlights * 0.18f) * color.gammaGain.coerceIn(0.5f, 1.8f)
+  val c = color.contrast.coerceIn(0.2f, 2f)
+  val translate = (1f - c) * 128f + color.shadows * 18f
+  val rGain = exposureGain * c * (1f + color.temperature * 0.18f)
+  val gGain = exposureGain * c * (1f - color.tint * 0.14f)
+  val bGain = exposureGain * c * (1f - color.temperature * 0.18f)
+
+  val contrastMatrix = ColorMatrix(
+    floatArrayOf(
+      rGain, 0f, 0f, 0f, translate,
+      0f, gGain, 0f, 0f, translate,
+      0f, 0f, bGain, 0f, translate,
+      0f, 0f, 0f, 1f, 0f,
+    ),
+  )
+  contrastMatrix.timesAssign(satMatrix)
+  return contrastMatrix
+}

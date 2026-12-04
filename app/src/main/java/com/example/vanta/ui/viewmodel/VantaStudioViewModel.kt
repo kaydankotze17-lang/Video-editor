@@ -1,0 +1,1683 @@
+package com.example.vanta.ui.viewmodel
+
+import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Player
+import com.example.vanta.core.model.BlendMode
+import com.example.vanta.core.model.CameraMovementPreset
+import com.example.vanta.core.model.CameraRigSettings
+import com.example.vanta.core.model.ClipEffectItem
+import com.example.vanta.core.model.ColorAdjustments
+import com.example.vanta.core.model.CompositorNode
+import com.example.vanta.core.model.CompositorNodeType
+import com.example.vanta.core.model.DeviceCapabilities
+import com.example.vanta.core.model.EvaluatedClipState
+import com.example.vanta.core.model.ExportConfig
+import com.example.vanta.core.model.FrameInterpolationMode
+import com.example.vanta.core.model.InterpolationMode
+import com.example.vanta.core.model.KeyframedProperty
+import com.example.vanta.core.model.MediaAsset
+import com.example.vanta.core.model.MediaType
+import com.example.vanta.core.model.NodeCompositorGraph
+import com.example.vanta.core.model.NodeConnection
+import com.example.vanta.core.model.NodeGraphPreset
+import com.example.vanta.core.model.NodeParamKeyframe
+import com.example.vanta.core.model.NodeStudioMode
+import com.example.vanta.core.model.PreviewResolution
+import com.example.vanta.core.model.QualityEnhancementSettings
+import com.example.vanta.core.model.RippleSettings
+import com.example.vanta.core.model.RippleStyle
+import com.example.vanta.core.model.SaveStatus
+import com.example.vanta.core.model.TimelineClip
+import com.example.vanta.core.model.TrackType
+import com.example.vanta.core.model.VantaProject
+import com.example.vanta.core.model.VelocityKeyframePoint
+import com.example.vanta.core.model.VelocityPreset
+import com.example.vanta.core.model.VelocityProfile
+import com.example.vanta.core.model.WorkspaceMode
+import com.example.vanta.core.time.RationalRate
+import com.example.vanta.core.time.Timebase
+import com.example.vanta.data.audio.VantaAudioCategory
+import com.example.vanta.data.audio.VantaAudioLibrary
+import com.example.vanta.data.audio.VantaLibraryTrack
+import com.example.vanta.data.device.DeviceCapabilityDetector
+import com.example.vanta.data.media.MediaInspector
+import com.example.vanta.data.nodes.NodePresetRepository
+import com.example.vanta.data.project.ProjectRepository
+import com.example.vanta.data.project.SavedProjectSummary
+import com.example.vanta.engine.ai.VantaAiEngine
+import com.example.vanta.engine.camera.CameraEngine
+import com.example.vanta.engine.export.ExportUiProgress
+import com.example.vanta.engine.export.VantaExportEngine
+import com.example.vanta.engine.fx.FxCatalogEntry
+import com.example.vanta.engine.fx.SignaturePresetDefinition
+import com.example.vanta.engine.fx.VantaFxCatalog
+import com.example.vanta.engine.history.UndoRedoManager
+import com.example.vanta.engine.nodes.NodeCompositorEngine
+import com.example.vanta.engine.playback.VantaPlaybackController
+import com.example.vanta.engine.timeline.TimelineEngine
+import com.example.vanta.engine.velocity.VelocityEngine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import kotlin.math.abs
+
+enum class VantaDestination {
+  HOME,
+  EDITOR,
+}
+
+enum class BottomDockPane(val label: String) {
+  TIMELINE("Timeline"),
+  MEDIA_POOL("Media Pool"),
+  INSPECTOR("Controls"),
+  CAMERA("Camera"),
+  VELOCITY("Velocity"),
+  RIPPLE("Ripple"),
+  CC_STUDIO("CC Studio"),
+  FX_BROWSER("FX"),
+  NODES("Nodes"),
+  AUDIO_LIB("Audio"),
+  AI_TOOLS("VANTA AI"),
+  EXPORT("Export"),
+}
+
+enum class LeftPanelTab(val label: String) {
+  MEDIA("Media"),
+  MARKERS("Markers"),
+  SYSTEM("System"),
+}
+
+enum class InspectorTab(val label: String) {
+  TRANSFORM("Transform"),
+  COLOR("Color"),
+  AUDIO("Audio"),
+  CLIP("Clip"),
+}
+
+data class VantaStudioUiState(
+  val isLoading: Boolean = true,
+  val destination: VantaDestination = VantaDestination.HOME,
+  val project: VantaProject = VantaProject.createNew(),
+  val playheadTicks: Long = 0L,
+  val isPlaying: Boolean = false,
+  val isLoopEnabled: Boolean = false,
+  val snapEnabled: Boolean = true,
+  val beforeAfterEnabled: Boolean = false,
+  val showSafeGuides: Boolean = false,
+  val previewResolution: PreviewResolution = PreviewResolution.HALF,
+  val workspaceMode: WorkspaceMode = WorkspaceMode.EDITING,
+  val bottomPane: BottomDockPane = BottomDockPane.TIMELINE,
+  val showRightInspectorOnWide: Boolean = true,
+  val leftTab: LeftPanelTab = LeftPanelTab.MEDIA,
+  val inspectorTab: InspectorTab = InspectorTab.TRANSFORM,
+  val selectedClipIds: Set<String> = emptySet(),
+  val selectedMediaId: String? = null,
+  val pixelsPerSecond: Float = 84f,
+  val saveStatus: SaveStatus = SaveStatus.SAVED,
+  val canUndo: Boolean = false,
+  val canRedo: Boolean = false,
+  val undoLabel: String? = null,
+  val redoLabel: String? = null,
+  val isImportingMedia: Boolean = false,
+  val isRunningAiTask: Boolean = false,
+  val statusMessage: String? = null,
+  val savedProjects: List<SavedProjectSummary> = emptyList(),
+  val deviceCapabilities: DeviceCapabilities? = null,
+  val exportedJsonPreview: String? = null,
+  val audioCatalog: List<VantaLibraryTrack> = emptyList(),
+  val audioCategoryFilter: VantaAudioCategory = VantaAudioCategory.ALL,
+  val favoriteAudioIds: Set<String> = emptySet(),
+  val favoriteFxIds: Set<String> = emptySet(),
+  val recentFxIds: List<String> = emptyList(),
+  val copiedEffectsStack: List<ClipEffectItem> = emptyList(),
+  val nodePresets: List<NodeGraphPreset> = NodePresetRepository.builtInPresets,
+  val copiedNodes: List<CompositorNode> = emptyList(),
+  val copiedNodeConnections: List<NodeConnection> = emptyList(),
+  val copiedClipNodeGraph: NodeCompositorGraph? = null,
+  val exportedNodePresetJson: String? = null,
+  val isNodeWorkspaceExpanded: Boolean = false,
+  val exportConfig: ExportConfig = ExportConfig(),
+  val exportProgress: ExportUiProgress = ExportUiProgress(),
+) {
+  val primarySelectedClip: TimelineClip?
+    get() {
+      val id = selectedClipIds.firstOrNull() ?: return null
+      return project.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == id }
+    }
+
+  val activeVisualState: EvaluatedClipState?
+    get() = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
+}
+
+class VantaStudioViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val repository = ProjectRepository(application)
+  private val nodePresetRepo = NodePresetRepository(application)
+  private val mediaInspector = MediaInspector(application)
+  private val audioLibrary = VantaAudioLibrary(application)
+  private val exportEngine = VantaExportEngine(application)
+  private val undoRedo = UndoRedoManager()
+  val playbackController = VantaPlaybackController(application)
+
+  private val _uiState = MutableStateFlow(
+    VantaStudioUiState(audioCatalog = audioLibrary.builtInCatalog),
+  )
+  val uiState: StateFlow<VantaStudioUiState> = _uiState.asStateFlow()
+
+  private var playbackJob: Job? = null
+  private var autosaveJob: Job? = null
+
+  init {
+    viewModelScope.launch {
+      val caps = DeviceCapabilityDetector.detect(application)
+      val initial = repository.loadInitialProject()
+      val savedList = repository.listSavedProjects()
+      val customNodePresets = nodePresetRepo.loadCustomPresets()
+      val firstClip = initial.project.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
+      _uiState.update {
+        it.copy(
+          isLoading = false,
+          project = initial.project,
+          playheadTicks = initial.project.playheadTicks,
+          previewResolution = caps.maxRecommendedPreviewResolution,
+          saveStatus = if (initial.recoveredFromAutosave) SaveStatus.RECOVERED else SaveStatus.SAVED,
+          savedProjects = savedList,
+          nodePresets = NodePresetRepository.builtInPresets + customNodePresets,
+          deviceCapabilities = caps,
+          selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = if (initial.recoveredFromAutosave) {
+            "Recovered unsaved session from autosave"
+          } else {
+            null
+          },
+        )
+      }
+      playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true)
+    }
+  }
+
+  val videoPlayer: Player
+    get() = playbackController.videoPlayer
+
+  // --- Home & Bottom Dock Navigation ---
+
+  fun openHomeScreen() {
+    pausePlayback()
+    viewModelScope.launch {
+      val current = _uiState.value.project.copy(
+        playheadTicks = _uiState.value.playheadTicks,
+        updatedAtEpochMs = System.currentTimeMillis(),
+      )
+      repository.saveProject(current)
+      val list = repository.listSavedProjects()
+      _uiState.update {
+        it.copy(
+          project = current,
+          destination = VantaDestination.HOME,
+          saveStatus = SaveStatus.SAVED,
+          savedProjects = list,
+        )
+      }
+    }
+  }
+
+  fun openEditor(targetPane: BottomDockPane = BottomDockPane.TIMELINE) {
+    _uiState.update {
+      it.copy(
+        destination = VantaDestination.EDITOR,
+        bottomPane = targetPane,
+      )
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun setBottomPane(pane: BottomDockPane) {
+    _uiState.update { it.copy(bottomPane = pane) }
+  }
+
+  fun toggleRightInspectorOnWide() {
+    _uiState.update { it.copy(showRightInspectorOnWide = !it.showRightInspectorOnWide) }
+  }
+
+  // --- Media Import (auto-returns from Media Pool to Timeline after import) ---
+
+  fun importMediaUris(uris: List<Uri>, forcedType: MediaType? = null) {
+    if (uris.isEmpty()) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isImportingMedia = true, statusMessage = "Inspecting ${uris.size} file(s)...") }
+      val imported = mutableListOf<MediaAsset>()
+      for (uri in uris) {
+        val asset = mediaInspector.inspectUri(uri, forcedType)
+        if (asset != null) imported += asset
+      }
+      if (imported.isEmpty()) {
+        _uiState.update {
+          it.copy(isImportingMedia = false, statusMessage = "Could not decode selected media")
+        }
+        return@launch
+      }
+      var firstAddedClipId: String? = null
+      mutateProject("Import Media") { proj ->
+        var acc = proj.copy(
+          mediaPool = proj.mediaPool + imported,
+          updatedAtEpochMs = System.currentTimeMillis(),
+        )
+        // If timeline is empty, automatically drop the first imported clip onto timeline
+        if (acc.activeSequence.tracks.all { it.clips.isEmpty() }) {
+          val (withClip, clip) = TimelineEngine.addAssetToTimeline(acc, imported.first())
+          acc = withClip
+          firstAddedClipId = clip?.id
+        }
+        acc
+      }
+      _uiState.update {
+        it.copy(
+          isImportingMedia = false,
+          destination = VantaDestination.EDITOR,
+          selectedMediaId = imported.first().id,
+          selectedClipIds = firstAddedClipId?.let { id -> setOf(id) } ?: it.selectedClipIds,
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Imported ${imported.size} asset(s)",
+        )
+      }
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+    }
+  }
+
+  fun selectMediaAsset(assetId: String) {
+    _uiState.update { it.copy(selectedMediaId = assetId) }
+  }
+
+  fun addMediaToTimeline(asset: MediaAsset, atPlayhead: Boolean = false) {
+    val targetTick = if (atPlayhead) _uiState.value.playheadTicks else null
+    var createdClipId: String? = null
+    mutateProject("Add ${asset.displayName}") { proj ->
+      val (updated, clip) = TimelineEngine.addAssetToTimeline(proj, asset, atTick = targetTick)
+      createdClipId = clip?.id
+      updated
+    }
+    createdClipId?.let { id ->
+      _uiState.update {
+        it.copy(
+          selectedClipIds = setOf(id),
+          bottomPane = BottomDockPane.TIMELINE,
+        )
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  // --- Built-in Audio & SFX Library ---
+
+  fun setAudioCategoryFilter(category: VantaAudioCategory) {
+    _uiState.update { it.copy(audioCategoryFilter = category) }
+  }
+
+  fun toggleAudioFavorite(trackId: String) {
+    _uiState.update { s ->
+      val next = if (trackId in s.favoriteAudioIds) s.favoriteAudioIds - trackId else s.favoriteAudioIds + trackId
+      s.copy(favoriteAudioIds = next)
+    }
+  }
+
+  fun addLibraryTrackToTimeline(track: VantaLibraryTrack) {
+    viewModelScope.launch {
+      val asset = audioLibrary.materializeAsset(track)
+      mutateProject("Add ${track.title}") { proj ->
+        val pool = if (proj.mediaPool.any { it.id == asset.id }) proj.mediaPool else proj.mediaPool + asset
+        val (updated, _) = TimelineEngine.addAssetToTimeline(
+          proj.copy(mediaPool = pool),
+          asset,
+          atTick = _uiState.value.playheadTicks,
+        )
+        updated
+      }
+      _uiState.update {
+        it.copy(
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Added '${track.title}' to timeline",
+        )
+      }
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+    }
+  }
+
+  // --- Playback & Transport ---
+
+  fun togglePlayPause() {
+    if (_uiState.value.isPlaying) pausePlayback() else startPlayback()
+  }
+
+  fun startPlayback() {
+    val state = _uiState.value
+    val seqDuration = state.project.activeSequence.durationTicks
+    if (seqDuration <= 0L) {
+      _uiState.update { it.copy(statusMessage = "Import & add media to timeline to play") }
+      return
+    }
+    val startTick = if (state.playheadTicks >= seqDuration) 0L else state.playheadTicks
+    _uiState.update { it.copy(isPlaying = true, playheadTicks = startTick) }
+    playbackController.syncState(_uiState.value.project, startTick, isPlaying = true, forceSeek = true)
+
+    playbackJob?.cancel()
+    playbackJob = viewModelScope.launch {
+      var lastNanos = SystemClock.elapsedRealtimeNanos()
+      while (isActive && _uiState.value.isPlaying) {
+        delay(16L)
+        val now = SystemClock.elapsedRealtimeNanos()
+        val deltaSec = (now - lastNanos) / 1_000_000_000.0
+        lastNanos = now
+
+        val cur = _uiState.value
+        val maxTicks = cur.project.activeSequence.durationTicks
+        val nextTick = cur.playheadTicks + Timebase.secondsToTicks(deltaSec)
+
+        if (nextTick >= maxTicks) {
+          if (cur.isLoopEnabled && maxTicks > 0L) {
+            _uiState.update { it.copy(playheadTicks = 0L) }
+            playbackController.syncState(cur.project, 0L, isPlaying = true, forceSeek = true)
+          } else {
+            _uiState.update { it.copy(playheadTicks = maxTicks, isPlaying = false) }
+            playbackController.pauseAll()
+            break
+          }
+        } else {
+          _uiState.update { it.copy(playheadTicks = nextTick) }
+          playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false)
+        }
+      }
+    }
+  }
+
+  fun pausePlayback() {
+    playbackJob?.cancel()
+    playbackJob = null
+    _uiState.update { it.copy(isPlaying = false) }
+    playbackController.pauseAll()
+  }
+
+  fun seekToTicks(rawTicks: Long) {
+    val state = _uiState.value
+    val maxTicks = state.project.activeSequence.durationTicks.coerceAtLeast(Timebase.secondsToTicks(10.0))
+    val snapped = Timebase.snapTicksToFrame(rawTicks.coerceIn(0L, maxTicks), state.project.activeSequence.frameRate)
+    _uiState.update {
+      it.copy(
+        playheadTicks = snapped,
+        project = it.project.copy(playheadTicks = snapped),
+      )
+    }
+    playbackController.syncState(_uiState.value.project, snapped, isPlaying = _uiState.value.isPlaying, forceSeek = true)
+  }
+
+  fun stepFrames(frameDelta: Int) {
+    pausePlayback()
+    val state = _uiState.value
+    val rate = state.project.activeSequence.frameRate
+    val curFrame = Timebase.ticksToFrameIndex(state.playheadTicks, rate)
+    val nextFrame = (curFrame + frameDelta).coerceAtLeast(0L)
+    seekToTicks(Timebase.frameIndexToTicks(nextFrame, rate))
+  }
+
+  fun jumpToEditPoint(forward: Boolean) {
+    pausePlayback()
+    val state = _uiState.value
+    val points = TimelineEngine.collectEditPoints(state.project.activeSequence)
+    val cur = state.playheadTicks
+    val target = if (forward) {
+      points.firstOrNull { it > cur + 100L } ?: state.project.activeSequence.durationTicks
+    } else {
+      points.lastOrNull { it < cur - 100L } ?: 0L
+    }
+    seekToTicks(target)
+  }
+
+  fun toggleLoop() {
+    _uiState.update { it.copy(isLoopEnabled = !it.isLoopEnabled) }
+  }
+
+  // --- Timeline Editing ---
+
+  fun selectClip(clipId: String, additive: Boolean = false) {
+    _uiState.update { state ->
+      val next = if (additive) {
+        if (clipId in state.selectedClipIds) state.selectedClipIds - clipId else state.selectedClipIds + clipId
+      } else {
+        setOf(clipId)
+      }
+      state.copy(selectedClipIds = next)
+    }
+  }
+
+  fun moveClip(clipId: String, targetTrackId: String?, newStartTicks: Long) {
+    val snap = _uiState.value.snapEnabled
+    val threshold = computeSnapThresholdTicks()
+    mutateProject("Move Clip") { proj ->
+      TimelineEngine.moveClip(proj, clipId, targetTrackId, newStartTicks, snap, threshold)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun trimClipIn(clipId: String, newStartTicks: Long) {
+    val snap = _uiState.value.snapEnabled
+    val threshold = computeSnapThresholdTicks()
+    mutateProject("Trim Clip In") { proj ->
+      TimelineEngine.trimClipIn(proj, clipId, newStartTicks, snap, threshold)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun trimClipOut(clipId: String, newEndTicks: Long) {
+    val snap = _uiState.value.snapEnabled
+    val threshold = computeSnapThresholdTicks()
+    mutateProject("Trim Clip Out") { proj ->
+      TimelineEngine.trimClipOut(proj, clipId, newEndTicks, snap, threshold)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun splitSelectedOrPlayhead() {
+    val state = _uiState.value
+    val tick = state.playheadTicks
+    val targetIds = if (state.selectedClipIds.isNotEmpty()) {
+      state.selectedClipIds
+    } else {
+      state.project.activeSequence.tracks.flatMap { it.clips }
+        .filter { tick > it.timelineStartTicks && tick < it.timelineEndTicks }
+        .map { it.id }
+        .toSet()
+    }
+    if (targetIds.isEmpty()) {
+      _uiState.update { it.copy(statusMessage = "Move playhead inside a clip to split") }
+      return
+    }
+    var splitCount = 0
+    mutateProject("Split Clip") { proj ->
+      var acc = proj
+      for (id in targetIds) {
+        val (next, right) = TimelineEngine.splitClipAtTick(acc, id, tick)
+        if (right != null) splitCount++
+        acc = next
+      }
+      acc
+    }
+    if (splitCount == 0) {
+      _uiState.update { it.copy(statusMessage = "Playhead must be inside clip bounds to split") }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun deleteSelectedClips(ripple: Boolean) {
+    val ids = _uiState.value.selectedClipIds
+    if (ids.isEmpty()) return
+    mutateProject(if (ripple) "Ripple Delete" else "Delete Clip") { proj ->
+      var acc = proj
+      for (id in ids) {
+        acc = TimelineEngine.deleteClip(acc, id, ripple = ripple)
+      }
+      acc
+    }
+    _uiState.update { it.copy(selectedClipIds = emptySet()) }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun duplicateSelectedClip() {
+    val id = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    var newId: String? = null
+    mutateProject("Duplicate Clip") { proj ->
+      val (updated, copyClip) = TimelineEngine.duplicateClip(proj, id)
+      newId = copyClip?.id
+      updated
+    }
+    newId?.let { created -> _uiState.update { it.copy(selectedClipIds = setOf(created)) } }
+  }
+
+  fun toggleGroupSelectedClips() {
+    val ids = _uiState.value.selectedClipIds
+    if (ids.size < 2) {
+      _uiState.update { it.copy(statusMessage = "Long-press 2+ clips to group") }
+      return
+    }
+    mutateProject("Group / Ungroup") { proj ->
+      TimelineEngine.toggleGroupClips(proj, ids)
+    }
+  }
+
+  fun nestSelectedClips() {
+    val ids = _uiState.value.selectedClipIds
+    if (ids.isEmpty()) return
+    val count = _uiState.value.project.sequences.size
+    mutateProject("Nest Sequence") { proj ->
+      TimelineEngine.createNestedSequenceFromClips(proj, ids, "Nested Comp $count")
+    }
+    _uiState.update { it.copy(selectedClipIds = emptySet(), statusMessage = "Created nested sequence") }
+  }
+
+  fun addTrack(type: TrackType) = mutateProject("Add ${type.name} Track") { TimelineEngine.addTrack(it, type) }
+
+  fun toggleTrackMute(trackId: String) {
+    mutateProject("Toggle Track Mute") { TimelineEngine.updateTrack(it, trackId) { t -> t.copy(isMuted = !t.isMuted) } }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun toggleTrackSolo(trackId: String) {
+    mutateProject("Toggle Track Solo") { TimelineEngine.updateTrack(it, trackId) { t -> t.copy(isSolo = !t.isSolo) } }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun toggleTrackLock(trackId: String) {
+    mutateProject("Toggle Track Lock") { TimelineEngine.updateTrack(it, trackId) { t -> t.copy(isLocked = !t.isLocked) } }
+  }
+
+  fun toggleTrackVisibility(trackId: String) {
+    mutateProject("Toggle Track Visibility") { TimelineEngine.updateTrack(it, trackId) { t -> t.copy(isVisible = !t.isVisible) } }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun adjustTrackHeight(trackId: String, deltaDp: Float) {
+    _uiState.update { state ->
+      val updated = TimelineEngine.updateTrack(state.project, trackId) {
+        it.copy(heightDp = (it.heightDp + deltaDp).coerceIn(36f, 128f))
+      }
+      state.copy(project = updated)
+    }
+    scheduleAutosave()
+  }
+
+  fun addMarkerAtPlayhead(label: String = "") {
+    val tick = _uiState.value.playheadTicks
+    mutateProject("Add Marker") { TimelineEngine.addMarker(it, tick, label) }
+  }
+
+  fun removeMarker(markerId: String) {
+    mutateProject("Remove Marker") { TimelineEngine.removeMarker(it, markerId) }
+  }
+
+  // --- Transform, Color, Audio, Speed, Keyframes ---
+
+  fun updateSelectedTransform(
+    positionX: Float? = null,
+    positionY: Float? = null,
+    scale: Float? = null,
+    rotationDeg: Float? = null,
+    opacity: Float? = null,
+    blendMode: BlendMode? = null,
+  ) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Adjust Transform") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val t = clip.transform
+        clip.copy(
+          transform = t.copy(
+            positionX = positionX ?: t.positionX,
+            positionY = positionY ?: t.positionY,
+            scale = scale ?: t.scale,
+            rotationDeg = rotationDeg ?: t.rotationDeg,
+            opacity = opacity ?: t.opacity,
+            blendMode = blendMode ?: t.blendMode,
+          ),
+        )
+      }
+    }
+  }
+
+  fun updateSelectedColor(transformColor: (ColorAdjustments) -> ColorAdjustments) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Adjust CC") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(color = transformColor(clip.color))
+      }
+    }
+  }
+
+  fun applyCcPreset(presetName: String) {
+    val preset = VantaFxCatalog.ccPresets.firstOrNull { it.name == presetName } ?: return
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Apply CC: $presetName") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(color = preset.adjustments)
+      }
+    }
+    _uiState.update { it.copy(statusMessage = "Applied CC preset '$presetName'") }
+  }
+
+  fun importCubeLutFromUri(uri: Uri) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a clip first to apply .cube LUT") }
+      return
+    }
+    viewModelScope.launch {
+      val content = runCatching {
+        getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+          BufferedReader(InputStreamReader(stream)).readText()
+        }
+      }.getOrNull() ?: return@launch
+      val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Custom.cube"
+      val graded = VantaFxCatalog.parseCubeLutToColorAdjustments(content, name)
+      mutateProject("Import LUT") { proj ->
+        TimelineEngine.updateClip(proj, clipId) { it.copy(color = graded) }
+      }
+      _uiState.update { it.copy(statusMessage = "Applied LUT '$name'") }
+    }
+  }
+
+  fun exportCubeLutForSelected(): String? {
+    val clip = _uiState.value.primarySelectedClip ?: return null
+    return VantaFxCatalog.exportColorToCubeLut(clip.label, clip.color)
+  }
+
+  fun updateSelectedAudio(
+    volumeDb: Float? = null,
+    pitch: Float? = null,
+    fadeInMs: Long? = null,
+    fadeOutMs: Long? = null,
+    noiseGate: Float? = null,
+    isMuted: Boolean? = null,
+  ) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Adjust Audio") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val a = clip.audio
+        clip.copy(
+          audio = a.copy(
+            volumeDb = volumeDb ?: a.volumeDb,
+            pitch = pitch ?: a.pitch,
+            fadeInTicks = fadeInMs?.let { Timebase.millisToTicks(it) } ?: a.fadeInTicks,
+            fadeOutTicks = fadeOutMs?.let { Timebase.millisToTicks(it) } ?: a.fadeOutTicks,
+            noiseGate = noiseGate ?: a.noiseGate,
+            isMuted = isMuted ?: a.isMuted,
+          ),
+        )
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun updateSelectedSpeed(speed: Float) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val clamped = speed.coerceIn(0.25f, 4.0f)
+    mutateProject("Change Speed") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(speed = clamped) }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun resetSelectedClipAdjustments() {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Reset Clip") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(
+          speed = 1.0f,
+          transform = com.example.vanta.core.model.ClipTransform(),
+          color = ColorAdjustments(),
+          audio = com.example.vanta.core.model.AudioAdjustments(),
+          camera = CameraRigSettings(),
+          velocity = VelocityProfile(),
+          ripple = RippleSettings(),
+          quality = QualityEnhancementSettings(),
+          effects = emptyList(),
+          keyframes = emptyList(),
+        )
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun toggleKeyframeAtPlayhead(property: KeyframedProperty, value: Float) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val tick = _uiState.value.playheadTicks
+    mutateProject("Toggle ${property.label} Keyframe") { proj ->
+      TimelineEngine.toggleKeyframe(proj, clipId, property, tick, value)
+    }
+  }
+
+  // --- Camera Engine Controls ---
+
+  fun applyCameraPreset(preset: CameraMovementPreset) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val rig = CameraEngine.presetDefaults(preset)
+    mutateProject("Camera: ${preset.label}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(camera = rig) }
+    }
+  }
+
+  fun updateSelectedCamera(transformRig: (CameraRigSettings) -> CameraRigSettings) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Adjust Camera Rig") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(camera = transformRig(it.camera)) }
+    }
+  }
+
+  // --- Velocity Engine & Graph Editor ---
+
+  fun applyVelocityPreset(preset: VelocityPreset) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val profile = VelocityEngine.presetProfile(preset)
+    val avg = VelocityEngine.averageSpeed(profile)
+    mutateProject("Velocity: ${preset.label}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(velocity = profile, speed = avg) }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun updateSelectedVelocity(transformVel: (VelocityProfile) -> VelocityProfile) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Edit Velocity Curve") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val updatedVel = transformVel(clip.velocity)
+        clip.copy(velocity = updatedVel, speed = VelocityEngine.averageSpeed(updatedVel))
+      }
+    }
+  }
+
+  fun addVelocityPoint(normalizedTime: Float, speedMultiplier: Float) {
+    updateSelectedVelocity { profile ->
+      val pt = VelocityKeyframePoint(
+        normalizedTime = normalizedTime.coerceIn(0.05f, 0.95f),
+        speedMultiplier = speedMultiplier.coerceIn(0.15f, 5.0f),
+      )
+      profile.copy(points = (profile.points + pt).sortedBy { it.normalizedTime })
+    }
+  }
+
+  fun copyVelocityGraph() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    VelocityEngine.copyGraph(clip.velocity)
+    _uiState.update { it.copy(statusMessage = "Copied velocity graph") }
+  }
+
+  fun pasteVelocityGraph() {
+    val pasted = VelocityEngine.pasteGraph() ?: return
+    updateSelectedVelocity { pasted }
+    _uiState.update { it.copy(statusMessage = "Pasted velocity graph") }
+  }
+
+  // --- Ripple Engine Controls ---
+
+  fun updateSelectedRipple(transformRipple: (RippleSettings) -> RippleSettings) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Adjust Ripple") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(ripple = transformRipple(it.ripple)) }
+    }
+  }
+
+  fun applyRippleImpactCombo(style: RippleStyle) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Ripple + Shake + Flash") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val flashFx = VantaFxCatalog.allEffects.first { it.fxId == "lit_white_flash" }
+        clip.copy(
+          ripple = clip.ripple.copy(enabled = true, style = style, strength = 0.55f, chromaticShift = 0.45f),
+          camera = CameraEngine.presetDefaults(CameraMovementPreset.RGB_IMPACT_SHAKE),
+          effects = (clip.effects.filterNot { it.fxId == "lit_white_flash" } +
+            VantaFxCatalog.instantiateEffect(flashFx)),
+        )
+      }
+    }
+  }
+
+  // --- Quality Engine ---
+
+  fun updateSelectedQuality(transformQ: (QualityEnhancementSettings) -> QualityEnhancementSettings) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Quality Enhance") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(quality = transformQ(it.quality)) }
+    }
+  }
+
+  // --- FX Browser & Stack ---
+
+  fun addFxToSelectedClip(entry: FxCatalogEntry) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a timeline clip to apply '${entry.name}'") }
+      return
+    }
+    val item = VantaFxCatalog.instantiateEffect(entry)
+    mutateProject("Add FX: ${entry.name}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(effects = it.effects + item) }
+    }
+    _uiState.update { s ->
+      s.copy(
+        recentFxIds = (listOf(entry.fxId) + s.recentFxIds.filterNot { id -> id == entry.fxId }).take(10),
+        statusMessage = "Added '${entry.name}'",
+      )
+    }
+  }
+
+  fun applySignaturePreset(preset: SignaturePresetDefinition) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a timeline clip to apply '${preset.name}'") }
+      return
+    }
+    val fxItems = preset.effectIds.mapNotNull { fxId ->
+      VantaFxCatalog.allEffects.firstOrNull { it.fxId == fxId }?.let { VantaFxCatalog.instantiateEffect(it) }
+    }
+    val cc = preset.colorPresetName?.let { name ->
+      VantaFxCatalog.ccPresets.firstOrNull { it.name == name }?.adjustments
+    }
+    mutateProject("Preset: ${preset.name}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(
+          effects = clip.effects + fxItems,
+          color = cc ?: clip.color,
+          ripple = if ("dst_ripple" in preset.effectIds || "dst_shockwave" in preset.effectIds) {
+            clip.ripple.copy(enabled = true, style = RippleStyle.SHOCKWAVE)
+          } else {
+            clip.ripple
+          },
+          camera = if ("cam_impact_shake" in preset.effectIds || "cam_zoom_punch" in preset.effectIds) {
+            CameraEngine.presetDefaults(CameraMovementPreset.IMPACT_ZOOM)
+          } else {
+            clip.camera
+          },
+        )
+      }
+    }
+    _uiState.update { it.copy(statusMessage = "Applied ${preset.name} stack") }
+  }
+
+  fun toggleFxFavorite(fxId: String) {
+    _uiState.update { s ->
+      val next = if (fxId in s.favoriteFxIds) s.favoriteFxIds - fxId else s.favoriteFxIds + fxId
+      s.copy(favoriteFxIds = next)
+    }
+  }
+
+  fun updateEffectItem(effectId: String, transformItem: (ClipEffectItem) -> ClipEffectItem) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Update Effect") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(effects = clip.effects.map { if (it.id == effectId) transformItem(it) else it })
+      }
+    }
+  }
+
+  fun removeEffectItem(effectId: String) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Remove Effect") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(effects = clip.effects.filterNot { it.id == effectId })
+      }
+    }
+  }
+
+  fun moveEffectItem(effectId: String, delta: Int) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Reorder Effect") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val idx = clip.effects.indexOfFirst { it.id == effectId }
+        val target = idx + delta
+        if (idx < 0 || target !in clip.effects.indices) clip else {
+          val mutable = clip.effects.toMutableList()
+          val item = mutable.removeAt(idx)
+          mutable.add(target, item)
+          clip.copy(effects = mutable)
+        }
+      }
+    }
+  }
+
+  fun copyEffectsStack() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    _uiState.update {
+      it.copy(
+        copiedEffectsStack = clip.effects.map { fx -> fx.copy() },
+        statusMessage = "Copied ${clip.effects.size} effect(s)",
+      )
+    }
+  }
+
+  fun pasteEffectsStack() {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val copied = _uiState.value.copiedEffectsStack
+    if (copied.isEmpty()) return
+    mutateProject("Paste Effects") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(effects = clip.effects + copied.map { it.copy(id = java.util.UUID.randomUUID().toString()) })
+      }
+    }
+  }
+
+  // --- Node Motion Studio Engine ---
+
+  fun toggleNodeWorkspaceExpanded() {
+    _uiState.update { it.copy(isNodeWorkspaceExpanded = !it.isNodeWorkspaceExpanded) }
+  }
+
+  fun setNodeStudioMode(mode: NodeStudioMode) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Node Mode: ${mode.label}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.switchModePreservingWork(clip, mode))
+      }
+    }
+  }
+
+  fun addCompositorNode(
+    type: CompositorNodeType,
+    x: Float? = null,
+    y: Float? = null,
+    attachTargetNodeId: String? = null,
+  ) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Add Node: ${type.label}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.addNode(clip.nodeGraph, type, x, y, attachTargetNodeId))
+      }
+    }
+  }
+
+  fun removeCompositorNode(nodeId: String) = removeCompositorNodes(setOf(nodeId))
+
+  fun removeCompositorNodes(nodeIds: Set<String>) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    if (nodeIds.isEmpty()) return
+    mutateProject("Delete Node(s)") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.removeNodes(clip.nodeGraph, nodeIds))
+      }
+    }
+  }
+
+  fun duplicateCompositorNodes(nodeIds: Set<String>) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    if (nodeIds.isEmpty()) return
+    mutateProject("Duplicate Node(s)") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val (updated, _) = NodeCompositorEngine.duplicateNodes(clip.nodeGraph, nodeIds)
+        clip.copy(nodeGraph = updated)
+      }
+    }
+  }
+
+  fun copyCompositorNodes(nodeIds: Set<String>) {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val nodes = clip.nodeGraph.nodes.filter {
+      it.id in nodeIds && it.type != CompositorNodeType.FOOTAGE_INPUT && it.type != CompositorNodeType.OUTPUT
+    }
+    if (nodes.isEmpty()) {
+      _uiState.update { it.copy(statusMessage = "Select 1+ non-root nodes to copy") }
+      return
+    }
+    val ids = nodes.map { it.id }.toSet()
+    val conns = clip.nodeGraph.connections.filter { it.fromNodeId in ids && it.toNodeId in ids }
+    _uiState.update {
+      it.copy(
+        copiedNodes = nodes,
+        copiedNodeConnections = conns,
+        statusMessage = "Copied ${nodes.size} node(s)",
+      )
+    }
+  }
+
+  fun pasteCompositorNodes() {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val copied = _uiState.value.copiedNodes
+    if (copied.isEmpty()) return
+    mutateProject("Paste Node(s)") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val (updated, _) = NodeCompositorEngine.pasteNodes(
+          clip.nodeGraph,
+          copied,
+          _uiState.value.copiedNodeConnections,
+        )
+        clip.copy(nodeGraph = updated)
+      }
+    }
+  }
+
+  fun connectCompositorSockets(
+    fromNodeId: String,
+    fromSocketId: String,
+    toNodeId: String,
+    toSocketId: String,
+  ) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val (nextGraph, validation) = NodeCompositorEngine.connectNodes(
+      clip.nodeGraph,
+      fromNodeId,
+      toNodeId,
+      fromSocketId,
+      toSocketId,
+    )
+    if (!validation.isValid) {
+      _uiState.update { it.copy(statusMessage = validation.reason ?: "Invalid connection") }
+      return
+    }
+    mutateProject("Connect Nodes") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(nodeGraph = nextGraph) }
+    }
+  }
+
+  fun disconnectCompositorConnection(connectionId: String) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Disconnect Node Wire") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.disconnectConnection(clip.nodeGraph, connectionId))
+      }
+    }
+  }
+
+  fun updateCompositorNode(nodeId: String, transformNode: (CompositorNode) -> CompositorNode) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Update Node") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val updated = clip.nodeGraph.copy(
+          nodes = clip.nodeGraph.nodes.map { if (it.id == nodeId) transformNode(it) else it },
+        )
+        clip.copy(nodeGraph = updated)
+      }
+    }
+  }
+
+  fun toggleNodeKeyframe(nodeId: String, paramKey: String, currentValue: Float) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val dur = clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()
+    val normT = ((_uiState.value.playheadTicks - clip.timelineStartTicks).toFloat() / dur).coerceIn(0f, 1f)
+    updateCompositorNode(nodeId) { node ->
+      val existing = node.keyframes.firstOrNull {
+        it.paramKey == paramKey && abs(it.normalizedTime - normT) < 0.025f
+      }
+      val nextKfs = if (existing != null) {
+        node.keyframes.filterNot { it.id == existing.id }
+      } else {
+        (node.keyframes + NodeParamKeyframe(
+          paramKey = paramKey,
+          normalizedTime = normT,
+          value = currentValue,
+          interpolation = InterpolationMode.EASE_IN_OUT,
+        )).sortedBy { it.normalizedTime }
+      }
+      node.copy(keyframes = nextKfs)
+    }
+  }
+
+  fun groupSelectedCompositorNodes(nodeIds: Set<String>, groupName: String) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    if (nodeIds.size < 2) {
+      _uiState.update { it.copy(statusMessage = "Select 2+ nodes to create a group") }
+      return
+    }
+    mutateProject("Group Nodes") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.groupSelectedNodes(clip.nodeGraph, nodeIds, groupName))
+      }
+    }
+  }
+
+  fun ungroupCompositorGroup(groupId: String) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Ungroup Nodes") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.ungroup(clip.nodeGraph, groupId))
+      }
+    }
+  }
+
+  fun autoLayoutCompositorNodes() {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    mutateProject("Auto Layout Nodes") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(nodeGraph = NodeCompositorEngine.autoLayout(clip.nodeGraph))
+      }
+    }
+    _uiState.update { it.copy(statusMessage = "Arranged node graph") }
+  }
+
+  fun applyNodePreset(preset: NodeGraphPreset) {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val currentMode = _uiState.value.primarySelectedClip?.nodeGraph?.mode ?: NodeStudioMode.SIMPLE
+    mutateProject("Node Preset: ${preset.name}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(
+          nodeGraph = preset.graph.copy(
+            mode = currentMode,
+            activePresetName = preset.name,
+          ),
+        )
+      }
+    }
+    _uiState.update { it.copy(statusMessage = "Applied '${preset.name}'") }
+  }
+
+  fun copyClipNodeGraph() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    _uiState.update {
+      it.copy(
+        copiedClipNodeGraph = clip.nodeGraph.copy(),
+        statusMessage = "Copied node graph from '${clip.label}'",
+      )
+    }
+  }
+
+  fun pasteClipNodeGraph() {
+    val clipId = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val copied = _uiState.value.copiedClipNodeGraph ?: return
+    mutateProject("Paste Node Graph") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { it.copy(nodeGraph = copied.copy()) }
+    }
+    _uiState.update { it.copy(statusMessage = "Pasted node graph to clip") }
+  }
+
+  fun saveCustomNodePreset(name: String, description: String) {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val cleanName = name.trim().ifEmpty { "Custom Rig ${_uiState.value.nodePresets.size + 1}" }
+    val newPreset = NodeGraphPreset(
+      name = cleanName,
+      description = description.ifBlank { "Saved user node rig" },
+      category = "Custom",
+      isBuiltIn = false,
+      graph = clip.nodeGraph.copy(activePresetName = cleanName),
+    )
+    viewModelScope.launch {
+      val nextList = _uiState.value.nodePresets + newPreset
+      nodePresetRepo.saveCustomPresets(nextList)
+      _uiState.update {
+        it.copy(
+          nodePresets = nextList,
+          statusMessage = "Saved node preset '$cleanName'",
+        )
+      }
+    }
+  }
+
+  fun renameCustomNodePreset(presetId: String, newName: String) {
+    val clean = newName.trim().ifEmpty { return }
+    viewModelScope.launch {
+      val nextList = _uiState.value.nodePresets.map {
+        if (it.id == presetId && !it.isBuiltIn) it.copy(name = clean) else it
+      }
+      nodePresetRepo.saveCustomPresets(nextList)
+      _uiState.update { it.copy(nodePresets = nextList, statusMessage = "Renamed preset to '$clean'") }
+    }
+  }
+
+  fun deleteCustomNodePreset(presetId: String) {
+    viewModelScope.launch {
+      val nextList = _uiState.value.nodePresets.filterNot { it.id == presetId && !it.isBuiltIn }
+      nodePresetRepo.saveCustomPresets(nextList)
+      _uiState.update { it.copy(nodePresets = nextList, statusMessage = "Deleted custom preset") }
+    }
+  }
+
+  fun showExportNodePresetJson() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val name = clip.nodeGraph.activePresetName ?: "${clip.label} Rig"
+    val json = nodePresetRepo.exportPresetJson(name, clip.nodeGraph)
+    _uiState.update { it.copy(exportedNodePresetJson = json) }
+  }
+
+  fun dismissExportNodePresetJson() {
+    _uiState.update { it.copy(exportedNodePresetJson = null) }
+  }
+
+  fun importNodePresetJson(rawJson: String) {
+    val imported = nodePresetRepo.importPresetJson(rawJson)
+    if (imported == null) {
+      _uiState.update { it.copy(statusMessage = "Invalid node preset JSON") }
+      return
+    }
+    viewModelScope.launch {
+      val nextList = _uiState.value.nodePresets + imported
+      nodePresetRepo.saveCustomPresets(nextList)
+      _uiState.update {
+        it.copy(
+          nodePresets = nextList,
+          statusMessage = "Imported preset '${imported.name}'",
+        )
+      }
+      applyNodePreset(imported)
+    }
+  }
+
+  // --- VANTA AI Tools (Real On-Device Processing) ---
+
+  fun runBeatDetectionOnSelected() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val asset = _uiState.value.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Analyzing audio flux for beats...") }
+      val result = VantaAiEngine.detectBeats(getApplication(), asset, clip)
+      if (result.beatTicks.isEmpty()) {
+        _uiState.update { it.copy(isRunningAiTask = false, statusMessage = "No beat transients found in clip") }
+        return@launch
+      }
+      mutateProject("AI Beat Markers") { proj ->
+        var acc = proj
+        result.beatTicks.forEachIndexed { idx, tick ->
+          acc = TimelineEngine.addMarker(acc, tick, "Beat ${idx + 1}")
+        }
+        acc
+      }
+      _uiState.update {
+        it.copy(
+          isRunningAiTask = false,
+          statusMessage = "Detected ~${result.estimatedBpm} BPM · Placed ${result.beatTicks.size} beat markers",
+        )
+      }
+    }
+  }
+
+  fun runSceneDetectionOnSelected() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val asset = _uiState.value.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    if (asset.type != MediaType.VIDEO) {
+      _uiState.update { it.copy(statusMessage = "Select a video clip for Scene Cut Detection") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Scanning frames for scene cuts...") }
+      val cuts = VantaAiEngine.detectSceneCuts(getApplication(), asset, clip)
+      if (cuts.isEmpty()) {
+        _uiState.update { it.copy(isRunningAiTask = false, statusMessage = "No hard scene cuts detected") }
+        return@launch
+      }
+      mutateProject("AI Scene Cuts") { proj ->
+        var acc = proj
+        cuts.forEachIndexed { idx, tick ->
+          acc = TimelineEngine.addMarker(acc, tick, "Cut ${idx + 1}")
+        }
+        acc
+      }
+      _uiState.update {
+        it.copy(isRunningAiTask = false, statusMessage = "Marked ${cuts.size} scene transition(s)")
+      }
+    }
+  }
+
+  fun runMotionTrackingOnSelected() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val asset = _uiState.value.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    if (asset.type != MediaType.VIDEO) {
+      _uiState.update { it.copy(statusMessage = "Select a video clip for Motion Tracking") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Tracking subject motion across frames...") }
+      val tracked = VantaAiEngine.trackSubjectMotion(getApplication(), asset, clip)
+      if (tracked.isEmpty()) {
+        _uiState.update { it.copy(isRunningAiTask = false, statusMessage = "Tracking could not extract frames") }
+        return@launch
+      }
+      mutateProject("AI Motion Track") { proj ->
+        TimelineEngine.updateClip(proj, clip.id) { c ->
+          val nonPos = c.keyframes.filterNot {
+            it.property == KeyframedProperty.POSITION_X || it.property == KeyframedProperty.POSITION_Y
+          }
+          c.copy(keyframes = (nonPos + tracked).sortedBy { it.relativeTick })
+        }
+      }
+      _uiState.update {
+        it.copy(isRunningAiTask = false, statusMessage = "Generated ${tracked.size} tracking keyframes")
+      }
+    }
+  }
+
+  fun runAutoReframeOnSelected() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val asset = _uiState.value.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    val seq = _uiState.value.project.activeSequence
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Computing subject saliency center...") }
+      val res = VantaAiEngine.autoReframe(getApplication(), asset, clip, seq.width, seq.height)
+      mutateProject("AI Auto Reframe") { proj ->
+        TimelineEngine.updateClip(proj, clip.id) { c ->
+          c.copy(
+            transform = c.transform.copy(
+              positionX = res.positionX,
+              positionY = res.positionY,
+              scale = res.scale,
+            ),
+          )
+        }
+      }
+      _uiState.update { it.copy(isRunningAiTask = false, statusMessage = "Reframed clip to ${seq.width}×${seq.height}") }
+    }
+  }
+
+  fun runColorMatchOnSelected() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val pool = _uiState.value.project.mediaPool.filter { it.type == MediaType.VIDEO || it.type == MediaType.IMAGE }
+    val targetAsset = pool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    val refAsset = pool.firstOrNull { it.id != targetAsset.id } ?: run {
+      _uiState.update { it.copy(statusMessage = "Import 2+ visual clips to color match against a reference") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Matching grade to '${refAsset.displayName}'...") }
+      val matched = VantaAiEngine.matchColor(getApplication(), targetAsset, refAsset)
+      mutateProject("AI Color Match") { proj ->
+        TimelineEngine.updateClip(proj, clip.id) { it.copy(color = matched) }
+      }
+      _uiState.update { it.copy(isRunningAiTask = false, statusMessage = "Matched color to '${refAsset.displayName}'") }
+    }
+  }
+
+  fun runAudioCleanupOnSelected() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val asset = _uiState.value.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Analyzing audio loudness & noise floor...") }
+      val res = VantaAiEngine.analyzeAudioCleanup(getApplication(), asset)
+      mutateProject("AI Audio Cleanup") { proj ->
+        TimelineEngine.updateClip(proj, clip.id) { c ->
+          c.copy(audio = c.audio.copy(volumeDb = res.recommendedGainDb, noiseGate = res.noiseGate))
+        }
+      }
+      syncPlayerToCurrentPlayhead(forceSeek = false)
+      _uiState.update {
+        it.copy(
+          isRunningAiTask = false,
+          statusMessage = "Normalized gain (%+.1f dB) & gate".format(res.recommendedGainDb),
+        )
+      }
+    }
+  }
+
+  // --- Quality Engine & Real MP4 Export ---
+
+  fun updateExportConfig(transformConfig: (ExportConfig) -> ExportConfig) {
+    _uiState.update { it.copy(exportConfig = transformConfig(it.exportConfig)) }
+  }
+
+  fun startMp4Export() {
+    pausePlayback()
+    val state = _uiState.value
+    exportEngine.startExport(state.project, state.exportConfig, viewModelScope) { progress ->
+      _uiState.update { it.copy(exportProgress = progress) }
+      if (progress.lastOutputPath != null) {
+        _uiState.update { it.copy(statusMessage = "Export complete: ${progress.lastOutputPath.substringAfterLast('/')}") }
+      } else if (progress.errorMessage != null) {
+        _uiState.update { it.copy(statusMessage = "Export error: ${progress.errorMessage}") }
+      }
+    }
+  }
+
+  fun cancelMp4Export() {
+    exportEngine.cancelExport()
+    _uiState.update {
+      it.copy(
+        exportProgress = ExportUiProgress(isExporting = false, progressPercent = 0),
+        statusMessage = "Export cancelled",
+      )
+    }
+  }
+
+  // --- Undo / Redo ---
+
+  fun undo() {
+    pausePlayback()
+    val state = _uiState.value
+    val restored = undoRedo.undo(state.project) ?: return
+    _uiState.update {
+      it.copy(
+        project = restored,
+        playheadTicks = restored.playheadTicks.coerceIn(0L, restored.activeSequence.durationTicks),
+        canUndo = undoRedo.canUndo,
+        canRedo = undoRedo.canRedo,
+        undoLabel = undoRedo.undoLabel,
+        redoLabel = undoRedo.redoLabel,
+        saveStatus = SaveStatus.UNSAVED,
+      )
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    scheduleAutosave()
+  }
+
+  fun redo() {
+    pausePlayback()
+    val state = _uiState.value
+    val restored = undoRedo.redo(state.project) ?: return
+    _uiState.update {
+      it.copy(
+        project = restored,
+        playheadTicks = restored.playheadTicks.coerceIn(0L, restored.activeSequence.durationTicks),
+        canUndo = undoRedo.canUndo,
+        canRedo = undoRedo.canRedo,
+        undoLabel = undoRedo.undoLabel,
+        redoLabel = undoRedo.redoLabel,
+        saveStatus = SaveStatus.UNSAVED,
+      )
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    scheduleAutosave()
+  }
+
+  // --- Workspace & View Controls ---
+
+  fun setWorkspaceMode(mode: WorkspaceMode) {
+    val nextPane = when (mode) {
+      WorkspaceMode.COLOR -> BottomDockPane.CC_STUDIO
+      WorkspaceMode.AUDIO -> BottomDockPane.AUDIO_LIB
+      WorkspaceMode.EDITING -> BottomDockPane.TIMELINE
+    }
+    val nextInspector = when (mode) {
+      WorkspaceMode.COLOR -> InspectorTab.COLOR
+      WorkspaceMode.AUDIO -> InspectorTab.AUDIO
+      WorkspaceMode.EDITING -> InspectorTab.TRANSFORM
+    }
+    _uiState.update { it.copy(workspaceMode = mode, bottomPane = nextPane, inspectorTab = nextInspector) }
+  }
+
+  fun setLeftTab(tab: LeftPanelTab) = _uiState.update { it.copy(leftTab = tab) }
+  fun setInspectorTab(tab: InspectorTab) = _uiState.update { it.copy(inspectorTab = tab) }
+  fun toggleSnap() = _uiState.update { it.copy(snapEnabled = !it.snapEnabled) }
+  fun toggleBeforeAfter() = _uiState.update { it.copy(beforeAfterEnabled = !it.beforeAfterEnabled) }
+  fun toggleSafeGuides() = _uiState.update { it.copy(showSafeGuides = !it.showSafeGuides) }
+  fun setPreviewResolution(res: PreviewResolution) = _uiState.update { it.copy(previewResolution = res) }
+
+  fun zoomTimeline(multiplier: Float) {
+    _uiState.update {
+      it.copy(pixelsPerSecond = (it.pixelsPerSecond * multiplier).coerceIn(18f, 360f))
+    }
+  }
+
+  fun fitSequenceToWidth(availableWidthDp: Float) {
+    val durSec = Timebase.ticksToMillis(_uiState.value.project.activeSequence.durationTicks) / 1000f
+    if (durSec <= 0.5f || availableWidthDp <= 80f) return
+    val fitPps = ((availableWidthDp - 48f) / durSec).coerceIn(18f, 360f)
+    _uiState.update { it.copy(pixelsPerSecond = fitPps) }
+  }
+
+  // --- Project Lifecycle & Sequence Settings ---
+
+  fun renameProject(newName: String) {
+    val clean = newName.trim().ifEmpty { return }
+    mutateProject("Rename Project") { it.copy(name = clean, updatedAtEpochMs = System.currentTimeMillis()) }
+  }
+
+  fun updateSequenceSettings(width: Int, height: Int, rate: RationalRate) {
+    mutateProject("Sequence Settings") { proj ->
+      proj.updateActiveSequence { it.copy(width = width, height = height, frameRate = rate) }
+    }
+  }
+
+  fun createNewProject(name: String, width: Int, height: Int, rate: RationalRate) {
+    pausePlayback()
+    viewModelScope.launch {
+      val fresh = VantaProject.createNew(name.ifBlank { "Untitled Edit" }, width, height, rate)
+      repository.saveProject(fresh)
+      undoRedo.clear()
+      val list = repository.listSavedProjects()
+      _uiState.update {
+        it.copy(
+          destination = VantaDestination.EDITOR,
+          project = fresh,
+          playheadTicks = 0L,
+          selectedClipIds = emptySet(),
+          selectedMediaId = null,
+          canUndo = false,
+          canRedo = false,
+          saveStatus = SaveStatus.SAVED,
+          savedProjects = list,
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Created project '${fresh.name}'",
+        )
+      }
+      playbackController.syncState(fresh, 0L, isPlaying = false, forceSeek = true)
+    }
+  }
+
+  fun openSavedProject(projectId: String, targetPane: BottomDockPane = BottomDockPane.TIMELINE) {
+    pausePlayback()
+    viewModelScope.launch {
+      val loaded = repository.loadProjectById(projectId) ?: return@launch
+      undoRedo.clear()
+      val firstClip = loaded.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
+      _uiState.update {
+        it.copy(
+          destination = VantaDestination.EDITOR,
+          project = loaded,
+          playheadTicks = loaded.playheadTicks,
+          selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
+          selectedMediaId = loaded.mediaPool.firstOrNull()?.id,
+          canUndo = false,
+          canRedo = false,
+          saveStatus = SaveStatus.SAVED,
+          bottomPane = targetPane,
+          statusMessage = "Loaded '${loaded.name}'",
+        )
+      }
+      playbackController.syncState(loaded, loaded.playheadTicks, isPlaying = false, forceSeek = true)
+    }
+  }
+
+  fun duplicateSavedProject(projectId: String) {
+    viewModelScope.launch {
+      val copy = repository.duplicateProjectById(projectId) ?: return@launch
+      val list = repository.listSavedProjects()
+      _uiState.update {
+        it.copy(
+          savedProjects = list,
+          statusMessage = "Duplicated '${copy.name}'",
+        )
+      }
+    }
+  }
+
+  fun deleteSavedProject(projectId: String) {
+    viewModelScope.launch {
+      val deletingActive = _uiState.value.project.id == projectId
+      repository.deleteProjectById(projectId)
+      var list = repository.listSavedProjects()
+      if (deletingActive) {
+        val replacement = list.firstOrNull()?.let { repository.loadProjectById(it.id) }
+          ?: VantaProject.createNew().also { repository.saveProject(it) }
+        list = repository.listSavedProjects()
+        undoRedo.clear()
+        _uiState.update {
+          it.copy(
+            project = replacement,
+            playheadTicks = replacement.playheadTicks,
+            selectedClipIds = emptySet(),
+            selectedMediaId = replacement.mediaPool.firstOrNull()?.id,
+            canUndo = false,
+            canRedo = false,
+            saveStatus = SaveStatus.SAVED,
+            savedProjects = list,
+            statusMessage = "Deleted project",
+          )
+        }
+      } else {
+        _uiState.update {
+          it.copy(
+            savedProjects = list,
+            statusMessage = "Deleted project",
+          )
+        }
+      }
+    }
+  }
+
+  fun saveProjectNow() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(saveStatus = SaveStatus.SAVING) }
+      val current = _uiState.value.project.copy(
+        playheadTicks = _uiState.value.playheadTicks,
+        updatedAtEpochMs = System.currentTimeMillis(),
+      )
+      repository.saveProject(current)
+      val list = repository.listSavedProjects()
+      _uiState.update {
+        it.copy(
+          project = current,
+          saveStatus = SaveStatus.SAVED,
+          savedProjects = list,
+          statusMessage = "Project saved",
+        )
+      }
+    }
+  }
+
+  fun showExportedJsonPreview() {
+    viewModelScope.launch {
+      val json = repository.exportProjectJson(_uiState.value.project)
+      _uiState.update { it.copy(exportedJsonPreview = json) }
+    }
+  }
+
+  fun dismissExportedJsonPreview() = _uiState.update { it.copy(exportedJsonPreview = null) }
+  fun clearStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
+
+  private fun mutateProject(actionLabel: String, transform: (VantaProject) -> VantaProject) {
+    val current = _uiState.value.project.copy(playheadTicks = _uiState.value.playheadTicks)
+    val next = transform(current)
+    if (next == current) return
+    undoRedo.record(current, actionLabel)
+    _uiState.update {
+      it.copy(
+        project = next,
+        canUndo = undoRedo.canUndo,
+        canRedo = undoRedo.canRedo,
+        undoLabel = undoRedo.undoLabel,
+        redoLabel = undoRedo.redoLabel,
+        saveStatus = SaveStatus.UNSAVED,
+      )
+    }
+    scheduleAutosave()
+  }
+
+  private fun scheduleAutosave() {
+    autosaveJob?.cancel()
+    autosaveJob = viewModelScope.launch {
+      delay(1200L)
+      val current = _uiState.value.project.copy(playheadTicks = _uiState.value.playheadTicks)
+      repository.writeAutosave(current)
+    }
+  }
+
+  private fun syncPlayerToCurrentPlayhead(forceSeek: Boolean) {
+    val state = _uiState.value
+    playbackController.syncState(state.project, state.playheadTicks, state.isPlaying, forceSeek)
+  }
+
+  private fun computeSnapThresholdTicks(): Long {
+    val pps = _uiState.value.pixelsPerSecond.coerceAtLeast(18f)
+    val seconds = (14f / pps).toDouble()
+    return Timebase.secondsToTicks(seconds).coerceAtLeast(Timebase.ticksPerFrame(_uiState.value.project.activeSequence.frameRate))
+  }
+
+  override fun onCleared() {
+    playbackJob?.cancel()
+    autosaveJob?.cancel()
+    exportEngine.cancelExport()
+    playbackController.release()
+    super.onCleared()
+  }
+}
