@@ -450,3 +450,119 @@ private fun SelectableOptionRow(
     }
   }
 }
+
+@Composable
+fun AppUpdateDialog(
+  repoSlug: String,
+  updateState: com.example.vanta.data.update.UpdateCheckState,
+  onSaveAndCheckRepo: (String) -> Unit,
+  onCheckNow: () -> Unit,
+  onDownloadApk: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var repoInput by remember(repoSlug) { mutableStateOf(repoSlug) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = VantaColors.PanelHeader,
+    title = {
+      Text("Repository Auto-Updates", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Installed Build: #${com.example.BuildConfig.VERSION_CODE} (${com.example.BuildConfig.VERSION_NAME})",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverSecondary,
+        )
+        OutlinedTextField(
+          value = repoInput,
+          onValueChange = { repoInput = it },
+          label = { Text("GitHub Repo (owner/repo)", style = MaterialTheme.typography.bodySmall) },
+          placeholder = { Text("username/vanta", style = MaterialTheme.typography.bodySmall) },
+          singleLine = true,
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = VantaColors.AccentBlue,
+            unfocusedBorderColor = VantaColors.HairlineBorder,
+            focusedTextColor = VantaColors.SilverPrimary,
+            unfocusedTextColor = VantaColors.SilverPrimary,
+          ),
+          modifier = Modifier.fillMaxWidth(),
+        )
+
+        when (updateState) {
+          is com.example.vanta.data.update.UpdateCheckState.Idle -> {
+            Text(
+              text = "Every push to your GitHub repo builds & publishes VANTA-latest.apk automatically.",
+              style = MaterialTheme.typography.bodySmall,
+              color = VantaColors.SilverMuted,
+            )
+          }
+          is com.example.vanta.data.update.UpdateCheckState.Checking -> {
+            Text("Checking GitHub Releases...", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+          }
+          is com.example.vanta.data.update.UpdateCheckState.Error -> {
+            Text(updateState.message, style = MaterialTheme.typography.bodySmall, color = VantaColors.MarkerAmber)
+          }
+          is com.example.vanta.data.update.UpdateCheckState.Ready -> {
+            val info = updateState.info
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(VantaColors.StudioCanvas, RoundedCornerShape(3.dp))
+                .border(
+                  1.dp,
+                  if (info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.HairlineBorder,
+                  RoundedCornerShape(3.dp),
+                )
+                .padding(8.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text(
+                text = if (info.isUpdateAvailable) {
+                  "NEW BUILD AVAILABLE: ${info.releaseTitle}"
+                } else {
+                  "UP TO DATE (${info.releaseTitle})"
+                },
+                style = VantaMonoSmallStyle,
+                color = if (info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.AccentBlue,
+              )
+              Text(
+                text = info.releaseNotes,
+                style = MaterialTheme.typography.bodySmall,
+                color = VantaColors.SilverSecondary,
+              )
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      val ready = updateState as? com.example.vanta.data.update.UpdateCheckState.Ready
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = {
+          if (repoInput.trim() != repoSlug.trim()) {
+            onSaveAndCheckRepo(repoInput)
+          } else {
+            onCheckNow()
+          }
+        }) {
+          Text("Check Repo", color = VantaColors.AccentBlue)
+        }
+        if (ready != null) {
+          TextButton(onClick = { onDownloadApk(ready.info.downloadUrl) }) {
+            Text(
+              text = if (ready.info.isUpdateAvailable) "Download Update" else "Download APK",
+              color = if (ready.info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.SilverPrimary,
+            )
+          }
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Close", color = VantaColors.SilverSecondary)
+      }
+    },
+  )
+}

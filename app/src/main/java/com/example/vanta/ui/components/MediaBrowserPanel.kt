@@ -65,6 +65,16 @@ fun MediaBrowserPanel(
   onSeekToMarker: (Long) -> Unit,
   onRemoveMarker: (String) -> Unit,
   onOpenRoadmap: () -> Unit,
+  onSelectAudioCategory: (com.example.vanta.data.audio.VantaAudioCategory) -> Unit = {},
+  onToggleAudioFavorite: (String) -> Unit = {},
+  onAddLibraryTrack: (com.example.vanta.data.audio.VantaLibraryTrack) -> Unit = {},
+  onBeatDetection: () -> Unit = {},
+  onSceneDetection: () -> Unit = {},
+  onMotionTracking: () -> Unit = {},
+  onAutoReframe: () -> Unit = {},
+  onColorMatch: () -> Unit = {},
+  onAudioCleanup: () -> Unit = {},
+  onUpdateQuality: ((com.example.vanta.core.model.QualityEnhancementSettings) -> com.example.vanta.core.model.QualityEnhancementSettings) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -76,38 +86,33 @@ fun MediaBrowserPanel(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(30.dp)
+        .height(32.dp)
         .background(VantaColors.PanelHeader)
-        .border(1.dp, VantaColors.HairlineBorder)
-        .padding(horizontal = 4.dp),
+        .border(0.5.dp, VantaColors.HairlineBorder)
+        .padding(horizontal = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        LeftPanelTab.entries.forEach { tab ->
-          val selected = state.leftTab == tab
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(2.dp))
-              .background(if (selected) VantaColors.ControlSurface else VantaColors.PanelHeader)
-              .clickable { onSelectTab(tab) }
-              .padding(horizontal = 8.dp, vertical = 4.dp)
-              .testTag("left_tab_${tab.name.lowercase()}"),
-          ) {
-            Text(
-              text = tab.label,
-              style = MaterialTheme.typography.labelMedium,
-              color = if (selected) VantaColors.SilverPrimary else VantaColors.SilverMuted,
-            )
-          }
+      LeftPanelTab.entries.forEach { tab ->
+        val selected = state.leftTab == tab
+        Box(
+          modifier = Modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (selected) VantaColors.AccentBlue else VantaColors.ControlSurface)
+            .border(1.dp, if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
+            .clickable { onSelectTab(tab) }
+            .padding(horizontal = 9.dp)
+            .testTag("left_tab_${tab.name.lowercase()}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = tab.label,
+            style = VantaMonoSmallStyle,
+            color = if (selected) VantaColors.OledBlack else VantaColors.SilverSecondary,
+          )
         }
       }
-      Text(
-        text = "Importing returns to Timeline",
-        style = VantaMonoSmallStyle,
-        color = VantaColors.SilverMuted,
-        modifier = Modifier.padding(end = 4.dp),
-      )
     }
 
     if (state.isImportingMedia) {
@@ -129,12 +134,31 @@ fun MediaBrowserPanel(
         onSelectAsset = onSelectAsset,
         onAppendAssetToTimeline = onAppendAssetToTimeline,
       )
+      LeftPanelTab.AUDIO -> VantaAudioPanel(
+        state = state,
+        onSelectCategory = onSelectAudioCategory,
+        onToggleFavorite = onToggleAudioFavorite,
+        onAddLibraryTrack = onAddLibraryTrack,
+        onImportAudio = onImportAudio,
+        modifier = Modifier.fillMaxSize(),
+      )
       LeftPanelTab.MARKERS -> MarkersListContent(
         markers = state.project.activeSequence.markers,
         rate = state.project.activeSequence.frameRate,
         onAddMarkerAtPlayhead = onAddMarkerAtPlayhead,
         onSeekToMarker = onSeekToMarker,
         onRemoveMarker = onRemoveMarker,
+      )
+      LeftPanelTab.AI -> VantaAiToolsPanel(
+        state = state,
+        onBeatDetection = onBeatDetection,
+        onSceneDetection = onSceneDetection,
+        onMotionTracking = onMotionTracking,
+        onAutoReframe = onAutoReframe,
+        onColorMatch = onColorMatch,
+        onAudioCleanup = onAudioCleanup,
+        onUpdateQuality = onUpdateQuality,
+        modifier = Modifier.fillMaxSize(),
       )
       LeftPanelTab.SYSTEM -> SystemCapabilitiesContent(
         capabilities = state.deviceCapabilities,

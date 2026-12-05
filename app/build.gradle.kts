@@ -16,8 +16,17 @@ android {
     applicationId = "com.aistudio.vanta.studio"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = project.findProperty("VANTA_VERSION_CODE")?.toString()?.toIntOrNull()
+      ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+      ?: 1
+    val ciRepoSlug = (project.findProperty("VANTA_GITHUB_REPO")?.toString()
+      ?: System.getenv("GITHUB_REPOSITORY")
+      ?: "")
+      .replace("\"", "")
+      .trim()
+    versionCode = ciVersionCode
+    versionName = "1.0.$ciVersionCode"
+    buildConfigField("String", "GITHUB_REPO", "\"$ciRepoSlug\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -73,12 +73,18 @@ fun FxBrowserPanel(
   onMoveEffect: (String, Int) -> Unit,
   onCopyStack: () -> Unit,
   onPasteStack: () -> Unit,
+  onImportLut: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var searchQuery by remember { mutableStateOf("") }
   var selectedCategory by remember { mutableStateOf<FxCategory?>(null) }
   var showFavoritesOnly by remember { mutableStateOf(false) }
+  var showActiveStackOnly by remember { mutableStateOf(false) }
   val clip = state.primarySelectedClip
+  val compiled = remember(clip) {
+    if (clip != null) NodeCompositorEngine.compileGraphToEffects(clip) else emptyList()
+  }
+  val activeFxIds = remember(compiled) { compiled.filter { it.isEnabled }.map { it.fxId }.toSet() }
 
   val filtered = remember(searchQuery, selectedCategory, showFavoritesOnly, state.favoriteFxIds) {
     VantaFxCatalog.allEffects.filter { fx ->
@@ -91,60 +97,136 @@ fun FxBrowserPanel(
     }
   }
 
-  Row(
+  Column(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder),
+      .padding(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    // Left: Searchable 60-Effect Catalogue & 8 Signature Presets
-    Column(
-      modifier = Modifier
-        .weight(0.58f)
-        .fillMaxSize()
-        .border(0.5.dp, VantaColors.HairlineBorder)
-        .padding(6.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+    // Search + Active Stack toggle + Import .cube LUT
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = { Text("Search 60 FX...", style = MaterialTheme.typography.bodySmall) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp)) },
+        singleLine = true,
+        colors = OutlinedTextFieldDefaults.colors(
+          focusedBorderColor = VantaColors.AccentBlue,
+          unfocusedBorderColor = VantaColors.HairlineBorder,
+          focusedTextColor = VantaColors.SilverPrimary,
+          unfocusedTextColor = VantaColors.SilverPrimary,
+        ),
+        modifier = Modifier.weight(1f).height(44.dp),
+      )
+      StudioChoiceChip("Favs", showFavoritesOnly) { showFavoritesOnly = !showFavoritesOnly }
+      StudioChoiceChip("Active (${compiled.size})", showActiveStackOnly) {
+        showActiveStackOnly = !showActiveStackOnly
+      }
+      StudioChoiceChip("+ LUT", false, onClick = onImportLut)
+    }
+
+    if (showActiveStackOnly) {
+      // Active Stack Controls
       Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        OutlinedTextField(
-          value = searchQuery,
-          onValueChange = { searchQuery = it },
-          placeholder = { Text("Search 60 VANTA FX...", style = MaterialTheme.typography.bodySmall) },
-          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp)) },
-          singleLine = true,
-          colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = VantaColors.AccentBlue,
-            unfocusedBorderColor = VantaColors.HairlineBorder,
-            focusedTextColor = VantaColors.SilverPrimary,
-            unfocusedTextColor = VantaColors.SilverPrimary,
-          ),
-          modifier = Modifier.weight(1f).height(44.dp),
-        )
-        StudioChoiceChip("Favs", showFavoritesOnly) { showFavoritesOnly = !showFavoritesOnly }
+        Text("IMPORTED CLIP EFFECTS (${compiled.size})", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          StudioChoiceChip("Copy", false, onClick = onCopyStack)
+          StudioChoiceChip("Paste", false, onClick = onPasteStack)
+        }
       }
 
-      // Signature Presets
+      if (compiled.isEmpty()) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(VantaColors.StudioCanvas, RoundedCornerShape(4.dp))
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
+            .padding(16.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "No effects imported on this clip yet. Switch off 'Active' and tap any effect to import it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = VantaColors.SilverMuted,
+          )
+        }
+      } else {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          compiled.forEach { fx ->
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(VantaColors.StudioCanvas, RoundedCornerShape(4.dp))
+                .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(4.dp))
+                .padding(8.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = fx.name,
+                  style = MaterialTheme.typography.titleSmall,
+                  color = if (fx.isEnabled) VantaColors.SilverPrimary else VantaColors.SilverMuted,
+                  modifier = Modifier.weight(1f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (fx.sourceNodeId == null) {
+                  IconButton(onClick = { onMoveEffect(fx.id, -1) }, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
+                  }
+                  IconButton(onClick = { onMoveEffect(fx.id, 1) }, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
+                  }
+                  IconButton(onClick = { onRemoveEffect(fx.id) }, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Remove FX", tint = VantaColors.WarningRed, modifier = Modifier.size(14.dp))
+                  }
+                }
+              }
+              if (fx.sourceNodeId == null) {
+                CompactSlider("Intensity", "${(fx.intensity * 100).toInt()}%", fx.intensity, 0f..1f) { v ->
+                  onUpdateEffect(fx.id) { it.copy(intensity = v) }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      // 1-Tap Signature Combos
       Row(
         modifier = Modifier
           .fillMaxWidth()
           .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
       ) {
         VantaFxCatalog.signaturePresets.forEach { sig ->
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(2.dp))
-              .background(VantaColors.AccentBlueMuted.copy(alpha = 0.7f))
-              .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(4.dp))
+              .background(VantaColors.AccentBlueMuted.copy(alpha = 0.75f))
+              .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(4.dp))
               .clickable { onApplySignaturePreset(sig) }
-              .padding(horizontal = 7.dp, vertical = 4.dp),
+              .padding(horizontal = 9.dp, vertical = 5.dp),
           ) {
-            Text(sig.name, style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+            Text("+ ${sig.name}", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
           }
         }
       }
@@ -162,119 +244,70 @@ fun FxBrowserPanel(
         }
       }
 
-      // Effect List
+      // Effect List: Tap anywhere on card to immediately import/toggle onto the clip
       Column(
         modifier = Modifier
           .fillMaxSize()
           .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         filtered.forEach { entry ->
           val isFav = entry.fxId in state.favoriteFxIds
+          val isImported = entry.fxId in activeFxIds
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(2.dp))
-              .background(VantaColors.StudioCanvas)
-              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(4.dp))
+              .background(if (isImported) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas)
+              .border(
+                1.dp,
+                if (isImported) VantaColors.AccentBlue else VantaColors.HairlineBorder,
+                RoundedCornerShape(4.dp),
+              )
               .clickable { onAddFx(entry) }
-              .padding(horizontal = 6.dp, vertical = 5.dp),
+              .padding(horizontal = 8.dp, vertical = 7.dp)
+              .testTag("fx_item_${entry.fxId}"),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text(entry.name, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary)
-              Text(entry.description, style = VantaMonoSmallStyle, color = VantaColors.SilverMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(
+                text = entry.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (isImported) VantaColors.SilverPrimary else VantaColors.SilverPrimary,
+              )
+              Text(
+                text = entry.description,
+                style = VantaMonoSmallStyle,
+                color = VantaColors.SilverMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
-            IconButton(onClick = { onToggleFavoriteFx(entry.fxId) }, modifier = Modifier.size(24.dp)) {
+            IconButton(onClick = { onToggleFavoriteFx(entry.fxId) }, modifier = Modifier.size(28.dp)) {
               Icon(
                 imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = "Favorite Effect",
                 tint = if (isFav) VantaColors.PlayheadNeedle else VantaColors.SilverMuted,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(14.dp),
               )
             }
-            Icon(
-              imageVector = Icons.Default.Add,
-              contentDescription = "Apply Effect",
-              tint = VantaColors.AccentBlue,
-              modifier = Modifier.size(15.dp),
-            )
-          }
-        }
-      }
-    }
-
-    // Right: Active Clip Effect Stack
-    Column(
-      modifier = Modifier
-        .weight(0.42f)
-        .fillMaxSize()
-        .padding(6.dp),
-      verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text("ACTIVE FX STACK", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          StudioChoiceChip("Copy", false, onClick = onCopyStack)
-          StudioChoiceChip("Paste", false, onClick = onPasteStack)
-        }
-      }
-
-      if (clip == null) {
-        Text("Select a clip to edit its FX stack.", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted)
-      } else {
-        val compiled = NodeCompositorEngine.compileGraphToEffects(clip)
-        if (compiled.isEmpty()) {
-          Text("Tap any effect or signature preset on the left to stack it.", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted)
-        } else {
-          Column(
-            modifier = Modifier
-              .fillMaxSize()
-              .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            compiled.forEach { fx ->
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-                  .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
-                  .padding(5.dp),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(
-                    text = fx.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (fx.isEnabled) VantaColors.SilverPrimary else VantaColors.SilverMuted,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  if (fx.sourceNodeId == null) {
-                    IconButton(onClick = { onMoveEffect(fx.id, -1) }, modifier = Modifier.size(20.dp)) {
-                      Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = VantaColors.SilverSecondary, modifier = Modifier.size(12.dp))
-                    }
-                    IconButton(onClick = { onMoveEffect(fx.id, 1) }, modifier = Modifier.size(20.dp)) {
-                      Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = VantaColors.SilverSecondary, modifier = Modifier.size(12.dp))
-                    }
-                    IconButton(onClick = { onRemoveEffect(fx.id) }, modifier = Modifier.size(20.dp)) {
-                      Icon(Icons.Default.Close, contentDescription = "Remove FX", tint = VantaColors.WarningRed, modifier = Modifier.size(12.dp))
-                    }
-                  }
-                }
-                if (fx.sourceNodeId == null) {
-                  CompactSlider("Mix", "${(fx.intensity * 100).toInt()}%", fx.intensity, 0f..1f) { v ->
-                    onUpdateEffect(fx.id) { it.copy(intensity = v) }
-                  }
-                }
-              }
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isImported) VantaColors.SavedGreen.copy(alpha = 0.2f) else VantaColors.ControlSurface)
+                .border(
+                  1.dp,
+                  if (isImported) VantaColors.SavedGreen else VantaColors.ActiveBorder,
+                  RoundedCornerShape(4.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = if (isImported) "ADDED ✓" else "IMPORT",
+                style = VantaMonoSmallStyle,
+                color = if (isImported) VantaColors.SavedGreen else VantaColors.AccentBlue,
+              )
             }
           }
         }

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Test & Build Debug APK
+    name: Test, Build & Publish APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -74,7 +74,12 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --tests "com.example.vanta.*" --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PVANTA_GITHUB_REPO="${{ github.repository }}" \
+            -PVANTA_VERSION_CODE="${{ github.run_number }}" \
+            --no-daemon \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Upload VANTA APK artifact
         uses: actions/upload-artifact@v4
@@ -83,3 +88,26 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish rolling Latest APK Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          APK_SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          if [ -z "$APK_SRC" ]; then
+            echo "No APK found to publish"
+            exit 1
+          fi
+          cp "$APK_SRC" VANTA-latest.apk
+          TAG="latest"
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          TITLE="VANTA Build #${{ github.run_number }} (${SHORT_SHA})"
+          NOTES="Automatic APK build #${{ github.run_number }} from branch '${{ github.ref_name }}' (commit ${SHORT_SHA})."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" VANTA-latest.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" VANTA-latest.apk --title "$TITLE" --notes "$NOTES" --latest
+          fi

@@ -27,22 +27,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,17 +82,12 @@ private data class HomeToolItem(
 )
 
 private val HomeStudioTools = listOf(
-  HomeToolItem("Camera Engine", "2D/3D rig, shake, orbit", Icons.Default.Videocam, BottomDockPane.CAMERA, VantaColors.NodeMotion),
-  HomeToolItem("Velocity Graph", "Bézier speed & freeze", Icons.Default.Speed, BottomDockPane.VELOCITY, VantaColors.SavedGreen),
-  HomeToolItem("Ripple Engine", "10 wave & shockwave FX", Icons.Default.Waves, BottomDockPane.RIPPLE, VantaColors.NodeProcedural),
-  HomeToolItem("CC Studio", "Wheels, curves & .cube LUT", Icons.Default.Palette, BottomDockPane.CC_STUDIO, VantaColors.MarkerAmber),
-  HomeToolItem("60-FX Browser", "6 categories & 8 combos", Icons.Default.BlurOn, BottomDockPane.FX_BROWSER, VantaColors.NodeFx),
-  HomeToolItem("Anime Lab", "32 AMV styles, aura & beat sync", Icons.Default.Bolt, BottomDockPane.ANIME_LAB, VantaColors.PlayheadNeedle),
-  HomeToolItem("Node Motion", "Procedural node studio", Icons.Default.Hub, BottomDockPane.NODES, VantaColors.AccentBlue),
-  HomeToolItem("Audio & SFX", "PCM stems & device import", Icons.Default.GraphicEq, BottomDockPane.AUDIO_LIB, VantaColors.AudioClipBorder),
-  HomeToolItem("VANTA AI", "Beat, cut, track & reframe", Icons.Default.AutoFixHigh, BottomDockPane.AI_TOOLS, VantaColors.ToolRose),
-  HomeToolItem("Media Pool", "Import video, photo & audio", Icons.Default.FolderOpen, BottomDockPane.MEDIA_POOL, VantaColors.SilverPrimary),
-  HomeToolItem("MP4 Export", "Media3 H.264 / H.265 render", Icons.Default.MovieCreation, BottomDockPane.EXPORT, VantaColors.VideoClipBorder),
+  HomeToolItem("Timeline Studio", "Multi-track cut & trim", Icons.Default.PlayArrow, BottomDockPane.TIMELINE, VantaColors.AccentBlue),
+  HomeToolItem("Anime & 60 FX", "AMV presets, aura & glow", Icons.Default.Bolt, BottomDockPane.ANIME_LAB, VantaColors.PlayheadNeedle),
+  HomeToolItem("Color & LUTs", "Wheels, curves & .cube", Icons.Default.Palette, BottomDockPane.CC_STUDIO, VantaColors.MarkerAmber),
+  HomeToolItem("Speed & Camera", "Velocity ramps & 3D shake", Icons.Default.Speed, BottomDockPane.VELOCITY, VantaColors.SavedGreen),
+  HomeToolItem("Node Compositor", "Visual & motion node rig", Icons.Default.Hub, BottomDockPane.NODES, VantaColors.NodeFx),
+  HomeToolItem("MP4 Export", "Hardware H.264 / H.265", Icons.Default.MovieCreation, BottomDockPane.EXPORT, VantaColors.AudioClipBorder),
 )
 
 @Composable
@@ -112,6 +102,7 @@ fun VantaHomeScreen(
   onDeleteProject: (String) -> Unit,
   onLaunchTool: (BottomDockPane) -> Unit,
   onOpenRoadmap: () -> Unit,
+  onOpenUpdates: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var searchQuery by remember { mutableStateOf("") }
@@ -184,27 +175,42 @@ fun VantaHomeScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          val updateReady = (state.updateCheckState as? com.example.vanta.data.update.UpdateCheckState.Ready)
+            ?.info?.isUpdateAvailable == true
           Box(
             modifier = Modifier
               .height(34.dp)
-              .clip(RoundedCornerShape(2.dp))
-              .background(VantaColors.ControlSurface)
-              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
-              .clickable(onClick = onOpenRoadmap)
+              .clip(RoundedCornerShape(4.dp))
+              .background(if (updateReady) VantaColors.SavedGreen.copy(alpha = 0.18f) else VantaColors.ControlSurface)
+              .border(
+                1.dp,
+                if (updateReady) VantaColors.SavedGreen else VantaColors.HairlineBorder,
+                RoundedCornerShape(4.dp),
+              )
+              .clickable(onClick = onOpenUpdates)
               .padding(horizontal = 9.dp)
-              .testTag("home_engine_status_button"),
+              .testTag("home_updates_button"),
             contentAlignment = Alignment.Center,
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              Icon(Icons.Default.Tune, contentDescription = "Engine Status", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
-              Text("Engines", style = VantaMonoSmallStyle, color = VantaColors.SilverSecondary)
+              Icon(
+                Icons.Default.SystemUpdate,
+                contentDescription = "Check Updates",
+                tint = if (updateReady) VantaColors.SavedGreen else VantaColors.SilverSecondary,
+                modifier = Modifier.size(14.dp),
+              )
+              Text(
+                text = if (updateReady) "Update" else "Repo Sync",
+                style = VantaMonoSmallStyle,
+                color = if (updateReady) VantaColors.SavedGreen else VantaColors.SilverSecondary,
+              )
             }
           }
 
           Box(
             modifier = Modifier
               .height(34.dp)
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(4.dp))
               .background(VantaColors.AccentBlue)
               .clickable(onClick = onNewProject)
               .padding(horizontal = 10.dp)
@@ -213,7 +219,7 @@ fun VantaHomeScreen(
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
               Icon(Icons.Default.Add, contentDescription = "New Project", tint = VantaColors.OledBlack, modifier = Modifier.size(15.dp))
-              Text("New Project", style = VantaMonoSmallStyle, color = VantaColors.OledBlack)
+              Text("New", style = VantaMonoSmallStyle, color = VantaColors.OledBlack)
             }
           }
         }

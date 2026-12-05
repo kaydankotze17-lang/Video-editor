@@ -161,4 +161,24 @@ class TikTokAnimeEngineTest {
     assertTrue(state.color.contrast > 1.0f)
     assertTrue(state.color.saturation < 1.0f)
   }
+
+  @Test
+  fun githubUpdateCheckerParsesRepoUrlsAndBuildNumbers() {
+    assertEquals(
+      "octocat/vanta-editor",
+      com.example.vanta.data.update.GitHubUpdateChecker.normalizeRepoSlug("https://github.com/octocat/vanta-editor.git"),
+    )
+    assertEquals(
+      "user/vanta",
+      com.example.vanta.data.update.GitHubUpdateChecker.normalizeRepoSlug("user/vanta/"),
+    )
+    assertEquals(
+      42,
+      com.example.vanta.data.update.GitHubUpdateChecker.parseBuildNumber("VANTA Build #42 (abc1234)", ""),
+    )
+    assertEquals(
+      108,
+      com.example.vanta.data.update.GitHubUpdateChecker.parseBuildNumber("Latest", "Automatic APK build #108 from main"),
+    )
+  }
 }

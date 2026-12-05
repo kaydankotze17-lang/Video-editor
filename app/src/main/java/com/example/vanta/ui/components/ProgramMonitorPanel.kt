@@ -21,10 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -101,6 +103,7 @@ fun ProgramMonitorPanel(
   onToggleLoop: () -> Unit,
   onToggleBeforeAfter: () -> Unit,
   onToggleSafeGuides: () -> Unit,
+  onToggleMonitorExpanded: () -> Unit,
   onSelectPreviewResolution: (PreviewResolution) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -113,33 +116,33 @@ fun ProgramMonitorPanel(
       .background(VantaColors.PanelSurface)
       .border(1.dp, VantaColors.HairlineBorder),
   ) {
-    // Program Monitor Header
+    // Compact Program Monitor Header
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(30.dp)
+        .height(26.dp)
         .background(VantaColors.PanelHeader)
         .border(1.dp, VantaColors.HairlineBorder)
-        .padding(horizontal = 8.dp),
+        .padding(horizontal = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.weight(1f),
       ) {
         Text(
-          text = "Program: ${seq.name}",
+          text = visualState?.clip?.label ?: seq.name,
           style = MaterialTheme.typography.labelMedium,
           color = VantaColors.SilverPrimary,
+          maxLines = 1,
         )
-        visualState?.let { vs ->
-          Text(
-            text = vs.clip.label,
-            style = VantaMonoSmallStyle,
-            color = VantaColors.SilverMuted,
-          )
-        }
+        Text(
+          text = "${seq.width}×${seq.height}",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverMuted,
+        )
       }
 
       Row(
@@ -156,7 +159,7 @@ fun ProgramMonitorPanel(
             imageVector = Icons.Default.Compare,
             contentDescription = "Before/After Comparison",
             tint = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(12.dp),
           )
           Spacer(Modifier.width(3.dp))
           Text(
@@ -176,7 +179,7 @@ fun ProgramMonitorPanel(
             imageVector = Icons.Default.GridOn,
             contentDescription = "Safe Margin Guides",
             tint = if (state.showSafeGuides) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(12.dp),
           )
         }
 
@@ -185,16 +188,30 @@ fun ProgramMonitorPanel(
           current = state.previewResolution,
           onSelect = onSelectPreviewResolution,
         )
+
+        // Expand / Shrink monitor toggle
+        MonitorToggleChip(
+          active = state.isMonitorExpanded,
+          onClick = onToggleMonitorExpanded,
+          tag = "monitor_expand_toggle",
+        ) {
+          Icon(
+            imageVector = if (state.isMonitorExpanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+            contentDescription = if (state.isMonitorExpanded) "Shrink Monitor" else "Expand Monitor",
+            tint = if (state.isMonitorExpanded) VantaColors.AccentBlue else VantaColors.SilverPrimary,
+            modifier = Modifier.size(12.dp),
+          )
+        }
       }
     }
 
-    // Video Viewport Canvas
+    // Maximized Video Viewport Canvas
     Box(
       modifier = Modifier
         .weight(1f)
         .fillMaxWidth()
         .background(VantaColors.OledBlack)
-        .padding(6.dp),
+        .padding(1.dp),
       contentAlignment = Alignment.Center,
     ) {
       Box(
@@ -202,7 +219,6 @@ fun ProgramMonitorPanel(
           .aspectRatio(aspectRatio)
           .fillMaxSize()
           .background(Color.Black)
-          .border(1.dp, VantaColors.HairlineBorder)
           .clipToBounds(),
         contentAlignment = Alignment.Center,
       ) {
@@ -397,11 +413,11 @@ fun ProgramMonitorPanel(
       }
     }
 
-    // Timecode & Transport Bar
+    // Compact Timecode & Transport Bar
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(38.dp)
+        .height(34.dp)
         .background(VantaColors.PanelHeader)
         .border(1.dp, VantaColors.HairlineBorder)
         .padding(horizontal = 8.dp),
