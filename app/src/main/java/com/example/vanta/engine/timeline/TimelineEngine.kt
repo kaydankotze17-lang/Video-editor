@@ -456,6 +456,91 @@ object TimelineEngine {
     return updated to copyClip
   }
 
+  fun trimClipToTick(
+    project: VantaProject,
+    clipId: String,
+    targetTick: Long,
+    trimStart: Boolean,
+  ): VantaProject {
+    val seq = project.activeSequence
+    val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project
+    if (track.isLocked) return project
+    val clip = track.clips.first { it.id == clipId }
+    val frameTicks = Timebase.ticksPerFrame(seq.frameRate)
+    val snapped = Timebase.snapTicksToFrame(targetTick.coerceAtLeast(0L), seq.frameRate)
+    return if (trimStart) {
+      if (snapped >= clip.timelineEndTicks - frameTicks) return project
+      trimClipIn(project, clipId, snapped, snapEnabled = false, snapThresholdTicks = 0L)
+    } else {
+      if (snapped <= clip.timelineStartTicks + frameTicks) return project
+      trimClipOut(project, clipId, snapped, snapEnabled = false, snapThresholdTicks = 0L)
+    }
+  }
+
+  fun closeGapsOnTrack(
+    project: VantaProject,
+    trackId: String,
+  ): VantaProject {
+    val seq = project.activeSequence
+    val track = seq.tracks.firstOrNull { it.id == trackId } ?: return project
+    if (track.isLocked || track.clips.isEmpty()) return project
+
+    var cursor = 0L
+    val packed = track.clips.sortedBy { it.timelineStartTicks }.map { clip ->
+      val updated = if (clip.timelineStartTicks == cursor) clip else clip.copy(timelineStartTicks = cursor)
+      cursor += updated.timelineDurationTicks
+      updated
+    }
+    if (packed == track.clips) return project
+
+    return project.updateActiveSequence { sequence ->
+      sequence.copy(
+        tracks = sequence.tracks.map { t ->
+          if (t.id == trackId) t.copy(clips = packed) else t
+        },
+      )
+    }
+  }
+
+  fun applyStyleToTrackClips(
+    project: VantaProject,
+    sourceClipId: String,
+  ): VantaProject {
+    val seq = project.activeSequence
+    val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == sourceClipId } } ?: return project
+    if (track.isLocked || track.clips.size < 2) return project
+    val source = track.clips.first { it.id == sourceClipId }
+
+    return project.updateActiveSequence { sequence ->
+      sequence.copy(
+        tracks = sequence.tracks.map { t ->
+          if (t.id != track.id) {
+            t
+          } else {
+            t.copy(
+              clips = t.clips.map { target ->
+                if (target.id == source.id) {
+                  target
+                } else {
+                  target.copy(
+                    color = source.color,
+                    animeFx = source.animeFx.copy(
+                      captionText = target.animeFx.captionText,
+                      captionStyle = target.animeFx.captionStyle,
+                      captionPositionY = target.animeFx.captionPositionY,
+                    ),
+                    effects = source.effects.map { it.copy(id = UUID.randomUUID().toString()) },
+                    nodeGraph = source.nodeGraph.copy(),
+                  )
+                }
+              },
+            )
+          }
+        },
+      )
+    }
+  }
+
   fun toggleGroupClips(
     project: VantaProject,
     clipIds: Set<String>,
@@ -644,6 +729,69 @@ object TimelineEngine {
       }
       clip.copy(keyframes = newKeyframes)
     }
+  }
+
+  /**
+   * Fast, allocation-light lookup of the topmost active visual clip for 60fps playback loops.
+   */
+  fun findActiveVisualClip(project: VantaProject, tick: Long): Pair<TimelineTrack, TimelineClip>? {
+    val tracks = project.activeSequence.tracks
+    var bestTrack: TimelineTrack? = null
+    var bestClip: TimelineClip? = null
+    for (i in tracks.indices) {
+      val track = tracks[i]
+      if (track.type != TrackType.VIDEO || !track.isVisible) continue
+      if (bestTrack != null && track.index <= bestTrack.index) continue
+      val clips = track.clips
+      for (cIdx in clips.indices) {
+        val clip = clips[cIdx]
+        if (clip.isEnabled && tick >= clip.timelineStartTicks && tick < clip.timelineEndTicks) {
+          bestTrack = track
+          bestClip = clip
+          break
+        }
+      }
+    }
+    return if (bestTrack != null && bestClip != null) bestTrack to bestClip else null
+  }
+
+  /**
+   * Fast, allocation-light lookup of the primary active audible clip for 60fps playback loops.
+   */
+  fun findActiveAudioClip(project: VantaProject, tick: Long): Pair<TimelineTrack, TimelineClip>? {
+    val tracks = project.activeSequence.tracks
+    var anySolo = false
+    for (i in tracks.indices) {
+      val t = tracks[i]
+      if (t.type == TrackType.AUDIO && t.isSolo) {
+        anySolo = true
+        break
+      }
+    }
+    for (i in tracks.indices) {
+      val track = tracks[i]
+      if (track.type != TrackType.AUDIO || track.isMuted || (anySolo && !track.isSolo)) continue
+      val clips = track.clips
+      for (cIdx in clips.indices) {
+        val clip = clips[cIdx]
+        if (clip.isEnabled && tick >= clip.timelineStartTicks && tick < clip.timelineEndTicks) {
+          return track to clip
+        }
+      }
+    }
+    return null
+  }
+
+  fun playbackRequiresContinuousSync(visualClip: TimelineClip?, audioClip: TimelineClip?): Boolean {
+    val needsVelocitySync = visualClip != null && (
+      visualClip.velocity.preset != com.example.vanta.core.model.VelocityPreset.NORMAL ||
+        visualClip.velocity.isReversed ||
+        visualClip.velocity.isTimeFreeze ||
+        visualClip.velocity.points.size > 2
+      )
+    val needsAudioFadeSync = audioClip != null &&
+      (audioClip.audio.fadeInTicks > 0L || audioClip.audio.fadeOutTicks > 0L)
+    return needsVelocitySync || needsAudioFadeSync
   }
 
   /**

@@ -1,5 +1,16 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +40,10 @@ import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -111,6 +127,8 @@ fun ProgramMonitorPanel(
   videoPlayer: Player,
   onTogglePlayPause: () -> Unit,
   onStepFrames: (Int) -> Unit,
+  onJumpEditPoint: (Boolean) -> Unit = {},
+  onToggleLoop: () -> Unit = {},
   onUndo: () -> Unit,
   onRedo: () -> Unit,
   onToggleBeforeAfter: () -> Unit,
@@ -123,22 +141,24 @@ fun ProgramMonitorPanel(
   val liveTickState = livePlayheadFlow.collectAsStateWithLifecycle()
 
   Column(
-    modifier = modifier.background(VantaColors.OledBlack),
+    modifier = modifier.background(VantaColors.StudioCanvas),
   ) {
-    // Unobstructed CapCut-style Video Viewport
+    // Unobstructed Studio Video Viewport framed in recessed graphite
     Box(
       modifier = Modifier
         .weight(1f)
         .fillMaxWidth()
-        .background(VantaColors.OledBlack)
-        .padding(horizontal = 4.dp, vertical = 2.dp),
+        .background(VantaColors.StudioCanvas)
+        .padding(horizontal = 8.dp, vertical = 6.dp),
       contentAlignment = Alignment.Center,
     ) {
       Box(
         modifier = Modifier
           .aspectRatio(aspectRatio)
           .fillMaxSize()
-          .background(Color.Black)
+          .clip(RoundedCornerShape(4.dp))
+          .background(VantaColors.MonitorBackdrop)
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
           .clipToBounds(),
         contentAlignment = Alignment.Center,
       ) {
@@ -304,7 +324,7 @@ fun ProgramMonitorPanel(
               modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(4.dp)
-                .background(VantaColors.OledBlack.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                .background(VantaColors.AppBackground.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             )
           }
@@ -317,7 +337,7 @@ fun ProgramMonitorPanel(
               modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(4.dp)
-                .background(VantaColors.OledBlack.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                .background(VantaColors.AppBackground.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
                 .border(1.dp, VantaColors.MarkerAmber.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 5.dp, vertical = 2.dp),
             )
@@ -378,13 +398,15 @@ fun ProgramMonitorPanel(
       }
     }
 
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
+
     // Single Clean Pro-Studio Transport Row
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .height(42.dp)
-        .background(VantaColors.StudioCanvas)
-        .padding(horizontal = 10.dp),
+        .background(VantaColors.PanelSurface)
+        .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -395,92 +417,137 @@ fun ProgramMonitorPanel(
         durationTicks = seq.durationTicks,
       )
 
-      // Center: Step -1 · Play/Pause · Step +1
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        IconButton(
-          onClick = { onStepFrames(-1) },
-          modifier = Modifier.size(28.dp).testTag("transport_step_back"),
-        ) {
-          Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Frame", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
-        }
-
-        Box(
-          modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(if (state.isPlaying) VantaColors.AccentBlue else VantaColors.SilverPrimary)
-            .clickable(onClick = onTogglePlayPause)
-            .testTag("transport_play_pause"),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-            contentDescription = if (state.isPlaying) "Pause" else "Play",
-            tint = VantaColors.OledBlack,
-            modifier = Modifier.size(20.dp),
-          )
-        }
-
-        IconButton(
-          onClick = { onStepFrames(1) },
-          modifier = Modifier.size(28.dp).testTag("transport_step_fwd"),
-        ) {
-          Icon(Icons.Default.ChevronRight, contentDescription = "Next Frame", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
-        }
-      }
-
-      // Right: Undo · Redo · Compare · Expand
+      // Center: Prev Cut · Step -1 · Play/Pause · Step +1 · Next Cut
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         IconButton(
+          onClick = { onJumpEditPoint(false) },
+          modifier = Modifier.size(26.dp).testTag("transport_prev_cut"),
+        ) {
+          Icon(Icons.Default.SkipPrevious, contentDescription = "Previous Cut", tint = VantaColors.SilverSecondary, modifier = Modifier.size(16.dp))
+        }
+
+        IconButton(
+          onClick = { onStepFrames(-1) },
+          modifier = Modifier.size(26.dp).testTag("transport_step_back"),
+        ) {
+          Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Frame", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
+        }
+
+        val playBg by animateColorAsState(
+          targetValue = if (state.isPlaying) VantaColors.AccentBlue else VantaColors.SilverPrimary,
+          animationSpec = tween(160),
+          label = "play_btn_bg",
+        )
+        val playScale by animateFloatAsState(
+          targetValue = if (state.isPlaying) 1.06f else 1.0f,
+          animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+          label = "play_btn_scale",
+        )
+        Box(
+          modifier = Modifier
+            .size(34.dp)
+            .scale(playScale)
+            .clip(CircleShape)
+            .background(playBg)
+            .clickable(onClick = onTogglePlayPause)
+            .testTag("transport_play_pause"),
+          contentAlignment = Alignment.Center,
+        ) {
+          AnimatedContent(
+            targetState = state.isPlaying,
+            transitionSpec = {
+              (fadeIn(tween(120)) + scaleIn(initialScale = 0.85f)) togetherWith
+                (fadeOut(tween(100)) + scaleOut(targetScale = 0.85f))
+            },
+            label = "play_pause_icon",
+          ) { playing ->
+            Icon(
+              imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+              contentDescription = if (playing) "Pause" else "Play",
+              tint = VantaColors.DeepInk,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+
+        IconButton(
+          onClick = { onStepFrames(1) },
+          modifier = Modifier.size(26.dp).testTag("transport_step_fwd"),
+        ) {
+          Icon(Icons.Default.ChevronRight, contentDescription = "Next Frame", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
+        }
+
+        IconButton(
+          onClick = { onJumpEditPoint(true) },
+          modifier = Modifier.size(26.dp).testTag("transport_next_cut"),
+        ) {
+          Icon(Icons.Default.SkipNext, contentDescription = "Next Cut", tint = VantaColors.SilverSecondary, modifier = Modifier.size(16.dp))
+        }
+      }
+
+      // Right: Undo · Redo · Loop · Compare · Expand
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+      ) {
+        IconButton(
           onClick = onUndo,
           enabled = state.canUndo,
-          modifier = Modifier.size(28.dp).testTag("top_undo_button"),
+          modifier = Modifier.size(26.dp).testTag("top_undo_button"),
         ) {
           Icon(
             Icons.AutoMirrored.Filled.Undo,
             contentDescription = "Undo",
             tint = if (state.canUndo) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.3f),
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
           )
         }
         IconButton(
           onClick = onRedo,
           enabled = state.canRedo,
-          modifier = Modifier.size(28.dp).testTag("top_redo_button"),
+          modifier = Modifier.size(26.dp).testTag("top_redo_button"),
         ) {
           Icon(
             Icons.AutoMirrored.Filled.Redo,
             contentDescription = "Redo",
             tint = if (state.canRedo) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.3f),
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
+          )
+        }
+        IconButton(
+          onClick = onToggleLoop,
+          modifier = Modifier.size(26.dp).testTag("transport_loop_toggle"),
+        ) {
+          Icon(
+            Icons.Default.Repeat,
+            contentDescription = "Loop Sequence",
+            tint = if (state.isLoopEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
+            modifier = Modifier.size(15.dp),
           )
         }
         IconButton(
           onClick = onToggleBeforeAfter,
-          modifier = Modifier.size(28.dp).testTag("before_after_toggle"),
+          modifier = Modifier.size(26.dp).testTag("before_after_toggle"),
         ) {
           Icon(
             Icons.Default.Compare,
             contentDescription = "Compare Raw vs FX",
             tint = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
           )
         }
         IconButton(
           onClick = onToggleMonitorExpanded,
-          modifier = Modifier.size(28.dp).testTag("monitor_expand_toggle"),
+          modifier = Modifier.size(26.dp).testTag("monitor_expand_toggle"),
         ) {
           Icon(
             if (state.isMonitorExpanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
             contentDescription = if (state.isMonitorExpanded) "Shrink Monitor" else "Expand Monitor",
             tint = if (state.isMonitorExpanded) VantaColors.AccentBlue else VantaColors.SilverPrimary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
           )
         }
       }
@@ -654,9 +721,9 @@ private fun VantaPreviewFxOverlay(
   val glowFx = remember(activeEffects) {
     activeEffects.firstOrNull { it.fxId.contains("glow") || it.fxId.contains("bloom") || it.fxId.contains("aura") }
   }
-  val vignetteFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "col_vignette" } }
+  val vignetteFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "cc_vignette" || it.fxId == "col_vignette" } }
   val rgbFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "dst_rgb_split" } }
-  val scanlinesFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "col_crt_scanlines" } }
+  val scanlinesFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "cc_film_grain" || it.fxId == "col_crt_scanlines" } }
   val ripple = clip.ripple
   val animeFx = clip.animeFx
   val auraColor = Color(animeFx.auraColor.argbHex)

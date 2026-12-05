@@ -1,5 +1,7 @@
 package com.example.vanta.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,15 +125,19 @@ fun VantaHomeScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
-    containerColor = VantaColors.OledBlack,
+    containerColor = VantaColors.AppBackground,
     contentWindowInsets = WindowInsets.safeDrawing,
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
   ) { innerPadding ->
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
-        .background(VantaColors.OledBlack),
+        .background(
+          Brush.verticalGradient(
+            colors = listOf(VantaColors.StudioCanvas, VantaColors.AppBackground),
+          ),
+        )
+        .padding(innerPadding),
     ) {
       // Minimal CapCut-style Header
       Row(
@@ -336,17 +342,17 @@ private fun HeroNewProjectCard(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(92.dp)
+        .height(94.dp)
         .clip(RoundedCornerShape(16.dp))
         .background(
           Brush.linearGradient(
-            listOf(VantaColors.PanelHeader, VantaColors.StudioCanvas),
+            listOf(VantaColors.AccentBlueMuted.copy(alpha = 0.85f), VantaColors.PanelSurface),
           ),
         )
         .border(
           1.dp,
           Brush.verticalGradient(
-            listOf(VantaColors.SilverPrimary.copy(alpha = 0.24f), VantaColors.HairlineBorder),
+            listOf(VantaColors.AccentBlue.copy(alpha = 0.55f), VantaColors.HairlineBorder),
           ),
           RoundedCornerShape(16.dp),
         )
@@ -364,13 +370,13 @@ private fun HeroNewProjectCard(
           modifier = Modifier
             .size(44.dp)
             .clip(RoundedCornerShape(13.dp))
-            .background(VantaColors.SilverPrimary),
+            .background(VantaColors.AccentBlue),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
             Icons.Default.Add,
             contentDescription = "New Project",
-            tint = VantaColors.OledBlack,
+            tint = VantaColors.DeepInk,
             modifier = Modifier.size(24.dp),
           )
         }
@@ -390,10 +396,10 @@ private fun HeroNewProjectCard(
           modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(VantaColors.ControlSurface)
-            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
+            .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
-          Text("IMPORT", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+          Text("IMPORT", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
         }
       }
     }
@@ -470,7 +476,7 @@ private fun ContinueSessionCard(
         .background(VantaColors.SilverPrimary)
         .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-      Text("Resume", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = VantaColors.OledBlack)
+      Text("Resume", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = VantaColors.DeepInk)
     }
   }
 }
@@ -499,8 +505,8 @@ private fun QuickShortcutsRow(
           modifier = Modifier
             .size(48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(VantaColors.PanelSurface)
-            .border(1.dp, item.accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
+            .background(item.accent.copy(alpha = 0.14f))
+            .border(1.dp, item.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
@@ -641,16 +647,18 @@ private fun ProjectSummaryRow(
     else -> "16:9"
   }
 
+  val rowBorder by animateColorAsState(
+    if (isActive) VantaColors.AccentBlue.copy(alpha = 0.7f) else VantaColors.HairlineBorder,
+    animationSpec = tween(150),
+    label = "proj_row_border",
+  )
+
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(12.dp))
       .background(VantaColors.PanelSurface)
-      .border(
-        1.dp,
-        if (isActive) VantaColors.AccentBlue.copy(alpha = 0.7f) else VantaColors.HairlineBorder,
-        RoundedCornerShape(12.dp),
-      )
+      .border(1.dp, rowBorder, RoundedCornerShape(12.dp))
       .clickable(onClick = onOpen)
       .padding(horizontal = 12.dp, vertical = 10.dp)
       .testTag("home_project_${item.id}"),

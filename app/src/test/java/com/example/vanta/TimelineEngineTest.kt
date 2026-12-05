@@ -181,4 +181,69 @@ class TimelineEngineTest {
     val redone = undoRedo.redo(undone!!)
     assertEquals("Edited", redone?.name)
   }
+
+  @Test
+  fun `trimClipToTick and closeGapsOnTrack clean up cuts deterministically`() {
+    val asset = sampleVideoAsset(durationSec = 4.0)
+    var (project, firstClip) = TimelineEngine.addAssetToTimeline(
+      VantaProject.createNew().copy(mediaPool = listOf(asset)),
+      asset,
+    )
+    val (withSecond, secondClip) = TimelineEngine.addAssetToTimeline(project, asset)
+    project = withSecond
+
+    // Trim end of first clip to 2.0s (leaving a 2s gap before secondClip)
+    val trimmed = TimelineEngine.trimClipToTick(
+      project,
+      firstClip!!.id,
+      Timebase.secondsToTicks(2.0),
+      trimStart = false,
+    )
+    val v1Trimmed = trimmed.activeSequence.tracks.first { it.id == "v1" }.clips
+    assertEquals(Timebase.secondsToTicks(2.0), v1Trimmed[0].timelineEndTicks)
+    assertEquals(Timebase.secondsToTicks(4.0), v1Trimmed[1].timelineStartTicks)
+
+    // Close gaps packs second clip directly to 2.0s
+    val packed = TimelineEngine.closeGapsOnTrack(trimmed, "v1")
+    val v1Packed = packed.activeSequence.tracks.first { it.id == "v1" }.clips
+    assertEquals(Timebase.secondsToTicks(2.0), v1Packed[1].timelineStartTicks)
+    assertEquals(secondClip!!.timelineDurationTicks, v1Packed[1].timelineDurationTicks)
+
+    // Trim start of first clip to 0.5s
+    val trimmedStart = TimelineEngine.trimClipToTick(
+      packed,
+      firstClip.id,
+      Timebase.secondsToTicks(0.5),
+      trimStart = true,
+    )
+    val v1Start = trimmedStart.activeSequence.tracks.first { it.id == "v1" }.clips.first()
+    assertEquals(Timebase.secondsToTicks(0.5), v1Start.timelineStartTicks)
+  }
+
+  @Test
+  fun `applyStyleToTrackClips syncs look across clips while preserving captions`() {
+    val asset = sampleVideoAsset(durationSec = 2.0)
+    var (project, c1) = TimelineEngine.addAssetToTimeline(
+      VantaProject.createNew().copy(mediaPool = listOf(asset)),
+      asset,
+    )
+    val (p2, c2) = TimelineEngine.addAssetToTimeline(project, asset)
+    project = p2
+    project = TimelineEngine.updateClip(project, c1!!.id) {
+      it.copy(
+        color = it.color.copy(contrast = 1.45f, presetName = "Cyber"),
+        animeFx = it.animeFx.copy(auraIntensity = 0.8f, captionText = "Clip One"),
+      )
+    }
+    project = TimelineEngine.updateClip(project, c2!!.id) {
+      it.copy(animeFx = it.animeFx.copy(captionText = "Clip Two"))
+    }
+
+    val synced = TimelineEngine.applyStyleToTrackClips(project, c1.id)
+    val updatedC2 = synced.activeSequence.tracks.first { it.id == "v1" }.clips.first { it.id == c2.id }
+    assertEquals(1.45f, updatedC2.color.contrast, 0.001f)
+    assertEquals("Cyber", updatedC2.color.presetName)
+    assertEquals(0.8f, updatedC2.animeFx.auraIntensity, 0.001f)
+    assertEquals("Clip Two", updatedC2.animeFx.captionText)
+  }
 }

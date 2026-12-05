@@ -313,7 +313,7 @@ fun ExportedJsonDialog(
         modifier = Modifier
           .fillMaxWidth()
           .heightIn(max = 280.dp)
-          .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+          .background(VantaColors.AppBackground, RoundedCornerShape(8.dp))
           .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .verticalScroll(rememberScrollState())
           .padding(8.dp),
@@ -355,7 +355,7 @@ fun CubeLutExportDialog(
         modifier = Modifier
           .fillMaxWidth()
           .heightIn(max = 260.dp)
-          .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+          .background(VantaColors.AppBackground, RoundedCornerShape(8.dp))
           .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .verticalScroll(rememberScrollState())
           .padding(8.dp),
@@ -640,9 +640,9 @@ fun VantaLoadingScreen(
       .background(
         Brush.radialGradient(
           colors = listOf(
-            VantaColors.PanelHeader,
-            VantaColors.OledBlack,
-            VantaColors.OledBlack,
+            VantaColors.AccentBlueMuted.copy(alpha = 0.65f),
+            VantaColors.StudioCanvas,
+            VantaColors.AppBackground,
           ),
         ),
       )
@@ -661,14 +661,14 @@ fun VantaLoadingScreen(
           .clip(RoundedCornerShape(22.dp))
           .background(
             Brush.linearGradient(
-              listOf(VantaColors.ControlSurfaceHover, VantaColors.StudioCanvas),
+              listOf(VantaColors.PanelHeader, VantaColors.PanelSurface),
             ),
           )
           .border(
             1.5.dp,
             Brush.linearGradient(
               listOf(
-                VantaColors.SilverPrimary.copy(alpha = glowAlpha),
+                VantaColors.AccentBlue.copy(alpha = glowAlpha),
                 VantaColors.ActiveBorder,
               ),
             ),
@@ -710,7 +710,7 @@ fun VantaLoadingScreen(
             .fillMaxWidth()
             .height(4.dp)
             .clip(CircleShape),
-          color = VantaColors.SilverPrimary,
+          color = VantaColors.AccentBlue,
           trackColor = VantaColors.ControlSurface,
         )
         Row(

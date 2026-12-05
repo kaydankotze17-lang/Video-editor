@@ -6,9 +6,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -194,7 +201,7 @@ fun VantaWorkspaceScreen(
 
         VantaDestination.EDITOR -> Scaffold(
           modifier = Modifier.fillMaxSize(),
-          containerColor = VantaColors.OledBlack,
+          containerColor = VantaColors.AppBackground,
           contentWindowInsets = WindowInsets.safeDrawing,
           snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         ) { innerPadding ->
@@ -202,7 +209,7 @@ fun VantaWorkspaceScreen(
             modifier = Modifier
               .fillMaxSize()
               .padding(innerPadding)
-              .background(VantaColors.OledBlack),
+              .background(VantaColors.AppBackground),
           ) {
             VantaTopBar(
               state = state,
@@ -259,6 +266,8 @@ fun VantaWorkspaceScreen(
                       videoPlayer = viewModel.videoPlayer,
                       onTogglePlayPause = viewModel::togglePlayPause,
                       onStepFrames = viewModel::stepFrames,
+                      onJumpEditPoint = viewModel::jumpToEditPoint,
+                      onToggleLoop = viewModel::toggleLoop,
                       onUndo = viewModel::undo,
                       onRedo = viewModel::redo,
                       onToggleBeforeAfter = viewModel::toggleBeforeAfter,
@@ -286,13 +295,30 @@ fun VantaWorkspaceScreen(
                   }
                 }
 
-                // Middle Workspace Slot: Timeline or Tool Sheet
-                Box(
+                // Middle Workspace Slot: Timeline or Tool Sheet with smooth transition
+                val canonicalPane = when (state.bottomPane) {
+                  BottomDockPane.ANIME_LAB,
+                  BottomDockPane.FX_BROWSER,
+                  BottomDockPane.CC_STUDIO,
+                  BottomDockPane.VELOCITY,
+                  BottomDockPane.CAMERA,
+                  BottomDockPane.RIPPLE,
+                  BottomDockPane.NODES, -> BottomDockPane.EFFECTS
+                  BottomDockPane.AUDIO_LIB,
+                  BottomDockPane.AI_TOOLS, -> BottomDockPane.MEDIA_POOL
+                  else -> state.bottomPane
+                }
+                AnimatedContent(
+                  targetState = canonicalPane,
+                  transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 18 }) togetherWith fadeOut(tween(120))
+                  },
+                  label = "bottom_workspace_pane",
                   modifier = Modifier
                     .weight(if (isNodeExpanded) 1f else (1f - monitorWeight).coerceAtLeast(0.20f))
                     .fillMaxWidth(),
-                ) {
-                  when (state.bottomPane) {
+                ) { activePane ->
+                  when (activePane) {
                     BottomDockPane.TIMELINE -> TimelinePanel(
                       state = state,
                       livePlayheadFlow = viewModel.livePlayheadTicks,
@@ -303,6 +329,11 @@ fun VantaWorkspaceScreen(
                       onTrimClipIn = viewModel::trimClipIn,
                       onTrimClipOut = viewModel::trimClipOut,
                       onSplitAtPlayhead = viewModel::splitSelectedOrPlayhead,
+                      onTrimStartToPlayhead = { viewModel.trimSelectedToPlayhead(trimStart = true) },
+                      onTrimEndToPlayhead = { viewModel.trimSelectedToPlayhead(trimStart = false) },
+                      onCloseGaps = viewModel::closeGapsOnSelectedTrack,
+                      onCycleSpeed = viewModel::cycleSelectedSpeed,
+                      onApplyLookToTrack = viewModel::applySelectedLookToTrack,
                       onDeleteSelected = viewModel::deleteSelectedClips,
                       onDuplicateSelected = viewModel::duplicateSelectedClip,
                       onToggleGroup = viewModel::toggleGroupSelectedClips,
@@ -320,14 +351,7 @@ fun VantaWorkspaceScreen(
                       modifier = Modifier.fillMaxSize(),
                     )
 
-                    BottomDockPane.EFFECTS,
-                    BottomDockPane.ANIME_LAB,
-                    BottomDockPane.FX_BROWSER,
-                    BottomDockPane.CC_STUDIO,
-                    BottomDockPane.VELOCITY,
-                    BottomDockPane.CAMERA,
-                    BottomDockPane.RIPPLE,
-                    BottomDockPane.NODES, -> EffectsHubPanel(
+                    BottomDockPane.EFFECTS -> EffectsHubPanel(
                       state = state,
                       onSelectSubTab = viewModel::setEffectsSubTab,
                       onBackToTimeline = { viewModel.setBottomPane(BottomDockPane.TIMELINE) },
@@ -341,6 +365,10 @@ fun VantaWorkspaceScreen(
                       },
                       onAddFx = viewModel::addFxToSelectedClip,
                       onApplySignaturePreset = viewModel::applySignaturePreset,
+                      onApplySuiteFeature = viewModel::applySuiteFeature,
+                      onToggleSmoothReverse = viewModel::toggleSmoothReverseOnSelected,
+                      onApplyOpticalSlowMo = viewModel::applyOpticalSlowMo,
+                      onClearEffects = viewModel::clearEffectsOnSelected,
                       onToggleFavoriteFx = viewModel::toggleFxFavorite,
                       onUpdateEffect = viewModel::updateEffectItem,
                       onRemoveEffect = viewModel::removeEffectItem,
@@ -402,9 +430,7 @@ fun VantaWorkspaceScreen(
                       modifier = Modifier.fillMaxSize(),
                     )
 
-                    BottomDockPane.MEDIA_POOL,
-                    BottomDockPane.AUDIO_LIB,
-                    BottomDockPane.AI_TOOLS, -> MediaBrowserPanel(
+                    BottomDockPane.MEDIA_POOL -> MediaBrowserPanel(
                       state = state,
                       onSelectTab = viewModel::setLeftTab,
                       onImportVisualMedia = launchVisualPicker,
@@ -435,6 +461,8 @@ fun VantaWorkspaceScreen(
                       onCancelExport = viewModel::cancelMp4Export,
                       modifier = Modifier.fillMaxSize(),
                     )
+
+                    else -> Unit
                   }
                 }
 
@@ -667,19 +695,30 @@ private fun BottomNavButton(
   onClick: () -> Unit,
   tag: String,
   modifier: Modifier = Modifier,
-  tintOverride: androidx.compose.ui.graphics.Color? = null,
+  tintOverride: Color? = null,
 ) {
-  val tint = when {
+  val targetTint = when {
     tintOverride != null -> tintOverride
-    active -> VantaColors.SilverPrimary
+    active -> VantaColors.AccentBlue
     else -> VantaColors.SilverSecondary
   }
+  val tint by animateColorAsState(targetTint, animationSpec = tween(150), label = "nav_tint")
+  val bg by animateColorAsState(
+    if (active) VantaColors.AccentBlueMuted.copy(alpha = 0.72f) else Color.Transparent,
+    animationSpec = tween(150),
+    label = "nav_bg",
+  )
+  val iconScale by animateFloatAsState(
+    targetValue = if (active) 1.08f else 1f,
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+    label = "nav_scale",
+  )
   Column(
     modifier = modifier
       .fillMaxHeight()
       .padding(horizontal = 2.dp, vertical = 4.dp)
       .clip(RoundedCornerShape(10.dp))
-      .background(if (active) VantaColors.ControlSurface else androidx.compose.ui.graphics.Color.Transparent)
+      .background(bg)
       .clickable(onClick = onClick)
       .padding(vertical = 3.dp)
       .testTag(tag),
@@ -690,7 +729,7 @@ private fun BottomNavButton(
       imageVector = icon,
       contentDescription = label,
       tint = tint,
-      modifier = Modifier.size(19.dp),
+      modifier = Modifier.size(19.dp).scale(iconScale),
     )
     Spacer(Modifier.height(2.dp))
     Text(

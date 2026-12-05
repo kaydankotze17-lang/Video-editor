@@ -71,6 +71,88 @@ object VelocityEngine {
         VelocityKeyframePoint(normalizedTime = 0.5f, speedMultiplier = 0.55f),
         VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 1.2f),
       ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.35f,
+    )
+    VelocityPreset.TWIXTOR_OPTICAL_SLOW -> VelocityProfile(
+      preset = preset,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 1.2f),
+        VelocityKeyframePoint(normalizedTime = 0.25f, speedMultiplier = 0.25f),
+        VelocityKeyframePoint(normalizedTime = 0.78f, speedMultiplier = 0.25f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 1.1f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.52f,
+    )
+    VelocityPreset.REVERSE_OPTICAL_SLOW -> VelocityProfile(
+      preset = preset,
+      isReversed = true,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 0.85f),
+        VelocityKeyframePoint(normalizedTime = 0.3f, speedMultiplier = 0.35f),
+        VelocityKeyframePoint(normalizedTime = 0.75f, speedMultiplier = 0.38f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 0.95f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.48f,
+    )
+    VelocityPreset.REVERSE_WHIP -> VelocityProfile(
+      preset = preset,
+      isReversed = true,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 3.2f),
+        VelocityKeyframePoint(normalizedTime = 0.28f, speedMultiplier = 0.4f),
+        VelocityKeyframePoint(normalizedTime = 0.72f, speedMultiplier = 0.45f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 2.6f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.62f,
+    )
+    VelocityPreset.AE_TIMEWARP -> VelocityProfile(
+      preset = preset,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 1.8f, handleOutY = 0.4f),
+        VelocityKeyframePoint(normalizedTime = 0.35f, speedMultiplier = 0.22f, handleInY = -0.35f, handleOutY = 0.2f),
+        VelocityKeyframePoint(normalizedTime = 0.72f, speedMultiplier = 0.28f, handleInY = -0.2f, handleOutY = 0.45f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 2.0f, handleInY = -0.35f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.68f,
+    )
+    VelocityPreset.CAPCUT_HERO -> VelocityProfile(
+      preset = preset,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 2.4f),
+        VelocityKeyframePoint(normalizedTime = 0.32f, speedMultiplier = 0.45f),
+        VelocityKeyframePoint(normalizedTime = 0.68f, speedMultiplier = 0.5f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 2.2f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.45f,
+    )
+    VelocityPreset.CAPCUT_MONTAGE -> VelocityProfile(
+      preset = preset,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 1.6f),
+        VelocityKeyframePoint(normalizedTime = 0.25f, speedMultiplier = 0.6f),
+        VelocityKeyframePoint(normalizedTime = 0.5f, speedMultiplier = 2.8f),
+        VelocityKeyframePoint(normalizedTime = 0.75f, speedMultiplier = 0.5f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 1.8f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.5f,
+    )
+    VelocityPreset.ALIGHT_ELASTIC -> VelocityProfile(
+      preset = preset,
+      points = listOf(
+        VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = 3.0f, handleOutY = 0.65f),
+        VelocityKeyframePoint(normalizedTime = 0.35f, speedMultiplier = 0.3f, handleInY = -0.55f),
+        VelocityKeyframePoint(normalizedTime = 0.7f, speedMultiplier = 1.4f, handleOutY = 0.3f),
+        VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = 0.65f),
+      ),
+      interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+      motionBlurAmount = 0.55f,
     )
     VelocityPreset.BOOMERANG -> VelocityProfile(
       preset = preset,

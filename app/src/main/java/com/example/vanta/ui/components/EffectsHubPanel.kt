@@ -1,5 +1,11 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,13 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -24,14 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SlowMotionVideo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,33 +73,39 @@ import com.example.vanta.core.model.VelocityProfile
 import com.example.vanta.engine.anime.AnimeStylePreset
 import com.example.vanta.engine.anime.TikTokAnimeEngine
 import com.example.vanta.engine.fx.FxCatalogEntry
+import com.example.vanta.engine.fx.FxSuite
 import com.example.vanta.engine.fx.SignaturePresetDefinition
+import com.example.vanta.engine.fx.StudioSuiteFeature
 import com.example.vanta.engine.fx.VantaFxCatalog
+import com.example.vanta.engine.fx.VantaSuiteCatalog
 import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.ui.viewmodel.EffectsSubTab
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 
-private enum class UnifiedLibraryFilter(val label: String) {
-  ALL("All"),
-  ANIME("Anime"),
-  FX("FX (60)"),
-  SPEED("Speed"),
-  CAMERA("Camera"),
-  RIPPLE("Ripple"),
-  COLOR("Color"),
+private enum class StudioDeckTab(val label: String) {
+  QUICK("Quick Picks"),
+  CAPCUT("CapCut (50)"),
+  ALIGHT("Alight (50)"),
+  AFTER_EFFECTS("AE (50)"),
+  ANIME("Anime (32)"),
+  BASE_FX("FX (60)"),
   ACTIVE("Active"),
 }
 
 private enum class CustomizeSection(val label: String) {
-  ANIME("Anime & Captions"),
-  SPEED("Speed Curve"),
+  ANIME("Anime & Text"),
+  SPEED("Speed Graph"),
   CAMERA("Camera & 3D"),
   RIPPLE("Ripple"),
-  COLOR("Color & LUTs"),
+  COLOR("Color & LUT"),
 }
 
 private sealed interface UnifiedStudioItem {
   val key: String
+
+  data class SuiteFeatureItem(val feature: StudioSuiteFeature) : UnifiedStudioItem {
+    override val key: String = "suite_${feature.id}"
+  }
 
   data class AnimeLookItem(val preset: AnimeStylePreset) : UnifiedStudioItem {
     override val key: String = "anm_${preset.id}"
@@ -109,29 +118,10 @@ private sealed interface UnifiedStudioItem {
   data class FxEntryItem(val entry: FxCatalogEntry) : UnifiedStudioItem {
     override val key: String = "fx_${entry.fxId}"
   }
-
-  data class SpeedItem(val preset: VelocityPreset) : UnifiedStudioItem {
-    override val key: String = "spd_${preset.name}"
-  }
-
-  data class CameraItem(val preset: CameraMovementPreset) : UnifiedStudioItem {
-    override val key: String = "cam_${preset.name}"
-  }
-
-  data class RippleItem(val style: RippleStyle) : UnifiedStudioItem {
-    override val key: String = "rip_${style.name}"
-  }
-
-  data class ColorPresetItem(val name: String, val tag: String) : UnifiedStudioItem {
-    override val key: String = "col_$name"
-  }
 }
 
 /**
- * Single Unified VANTA Studio Engine Hub:
- * 1) Effects: All offline anime looks, 60 FX, speed ramps, camera motion, ripples & color grades in one place.
- * 2) Customize: Deep parameter tweaking for the selected clip.
- * 3) Node Studio: Build anything manually with the full visual node graph.
+ * CapCut-clean single unified Effects, Slow-Mo/Reverse, Customize & Node Studio Hub.
  */
 @Composable
 fun EffectsHubPanel(
@@ -141,37 +131,34 @@ fun EffectsHubPanel(
   onImportVisualMedia: () -> Unit,
   onImportCubeLut: () -> Unit,
   onExportCubeLut: () -> Unit,
-  // 60 FX
   onAddFx: (FxCatalogEntry) -> Unit,
   onApplySignaturePreset: (SignaturePresetDefinition) -> Unit,
+  onApplySuiteFeature: (StudioSuiteFeature) -> Unit,
+  onToggleSmoothReverse: () -> Unit,
+  onApplyOpticalSlowMo: (Float) -> Unit,
+  onClearEffects: () -> Unit,
   onToggleFavoriteFx: (String) -> Unit,
   onUpdateEffect: (String, (ClipEffectItem) -> ClipEffectItem) -> Unit,
   onRemoveEffect: (String) -> Unit,
   onMoveEffect: (String, Int) -> Unit,
   onCopyStack: () -> Unit,
   onPasteStack: () -> Unit,
-  // Anime Lab
   onApplyAnimePreset: (AnimeStylePreset) -> Unit,
   onUpdateAnimeFx: ((AnimeStyleConfig) -> AnimeStyleConfig) -> Unit,
   onRunBeatSync: (Int) -> Unit,
   onTriggerImpactFrame: () -> Unit,
   onConvertTikTok9x16: () -> Unit,
-  // Color
   onApplyCcPreset: (String) -> Unit,
   onUpdateColor: ((ColorAdjustments) -> ColorAdjustments) -> Unit,
-  // Speed
   onApplyVelocityPreset: (VelocityPreset) -> Unit,
   onUpdateVelocity: ((VelocityProfile) -> VelocityProfile) -> Unit,
   onAddVelocityPoint: (Float, Float) -> Unit,
   onCopyVelocityGraph: () -> Unit,
   onPasteVelocityGraph: () -> Unit,
-  // Camera
   onApplyCameraPreset: (CameraMovementPreset) -> Unit,
   onUpdateCameraRig: ((CameraRigSettings) -> CameraRigSettings) -> Unit,
-  // Ripple
   onUpdateRipple: ((RippleSettings) -> RippleSettings) -> Unit,
   onApplyRippleImpactCombo: (RippleStyle) -> Unit,
-  // Nodes
   onSetNodeMode: (NodeStudioMode) -> Unit,
   onAddNode: (CompositorNodeType, String?) -> Unit,
   onRemoveNodes: (Set<String>) -> Unit,
@@ -206,12 +193,12 @@ fun EffectsHubPanel(
       .fillMaxSize()
       .background(VantaColors.PanelSurface),
   ) {
-    // Unified 3-Mode Header (Effects · Customize · Node Studio) + Done
+    // Clean CapCut-style Header (Effects · Slow-Mo & Rev · Customize · Node Studio + Done)
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .height(42.dp)
-        .background(VantaColors.StudioCanvas)
+        .background(VantaColors.PanelHeader)
         .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -225,11 +212,21 @@ fun EffectsHubPanel(
       ) {
         EffectsSubTab.entries.forEach { tab ->
           val active = state.activeEffectsTab == tab
+          val pillBg by animateColorAsState(
+            targetValue = if (active) VantaColors.SilverPrimary else VantaColors.ControlSurface,
+            animationSpec = tween(150),
+            label = "subtab_bg_${tab.name}",
+          )
+          val pillText by animateColorAsState(
+            targetValue = if (active) VantaColors.DeepInk else VantaColors.SilverSecondary,
+            animationSpec = tween(150),
+            label = "subtab_fg_${tab.name}",
+          )
           Box(
             modifier = Modifier
               .height(28.dp)
               .clip(RoundedCornerShape(14.dp))
-              .background(if (active) VantaColors.SilverPrimary else VantaColors.ControlSurface)
+              .background(pillBg)
               .clickable { onSelectSubTab(tab) }
               .padding(horizontal = 13.dp)
               .testTag("effects_subtab_${tab.name.lowercase()}"),
@@ -238,7 +235,7 @@ fun EffectsHubPanel(
             Text(
               text = tab.label,
               style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-              color = if (active) VantaColors.OledBlack else VantaColors.SilverSecondary,
+              color = pillText,
             )
           }
         }
@@ -279,7 +276,7 @@ fun EffectsHubPanel(
             color = VantaColors.SilverPrimary,
           )
           Text(
-            text = "All effects, anime looks, speed ramps, and nodes work offline in one engine.",
+            text = "150 CapCut, Alight Motion & AE tools + Anime + Slow-Mo & Reverse in one offline engine.",
             style = MaterialTheme.typography.bodySmall,
             color = VantaColors.SilverMuted,
           )
@@ -294,19 +291,28 @@ fun EffectsHubPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Icon(Icons.Default.Add, contentDescription = "Import Video or Photo", tint = VantaColors.OledBlack, modifier = Modifier.size(16.dp))
-            Text("Import Video / Photo", style = MaterialTheme.typography.labelLarge, color = VantaColors.OledBlack)
+            Icon(Icons.Default.Add, contentDescription = "Import Video or Photo", tint = VantaColors.DeepInk, modifier = Modifier.size(16.dp))
+            Text("Import Video / Photo", style = MaterialTheme.typography.labelLarge, color = VantaColors.DeepInk)
           }
         }
       }
     } else {
-      Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        when (state.activeEffectsTab) {
+      AnimatedContent(
+        targetState = state.activeEffectsTab,
+        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
+        label = "effects_subtab_content",
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+      ) { subTab ->
+        when (subTab) {
           EffectsSubTab.LIBRARY -> UnifiedOfflineLibraryView(
             state = state,
             clip = clip,
             onAddFx = onAddFx,
             onApplySignaturePreset = onApplySignaturePreset,
+            onApplySuiteFeature = onApplySuiteFeature,
+            onToggleSmoothReverse = onToggleSmoothReverse,
+            onApplyOpticalSlowMo = onApplyOpticalSlowMo,
+            onClearEffects = onClearEffects,
             onToggleFavoriteFx = onToggleFavoriteFx,
             onUpdateEffect = onUpdateEffect,
             onRemoveEffect = onRemoveEffect,
@@ -314,16 +320,17 @@ fun EffectsHubPanel(
             onCopyStack = onCopyStack,
             onPasteStack = onPasteStack,
             onApplyAnimePreset = onApplyAnimePreset,
-            onRunBeatSync = onRunBeatSync,
-            onTriggerImpactFrame = onTriggerImpactFrame,
-            onConvertTikTok9x16 = onConvertTikTok9x16,
-            onApplyVelocityPreset = onApplyVelocityPreset,
-            onApplyCameraPreset = onApplyCameraPreset,
-            onApplyRippleStyle = { style -> onUpdateRipple { it.copy(enabled = true, style = style) } },
-            onApplyCcPreset = onApplyCcPreset,
             onImportCubeLut = onImportCubeLut,
-            onOpenCustomize = { section ->
-              customizeSection = section
+          )
+
+          EffectsSubTab.SLOW_MO -> SlowMoReversePanel(
+            clip = clip,
+            onToggleSmoothReverse = onToggleSmoothReverse,
+            onApplyOpticalSlowMo = onApplyOpticalSlowMo,
+            onApplyVelocityPreset = onApplyVelocityPreset,
+            onUpdateVelocity = onUpdateVelocity,
+            onOpenBezierGraph = {
+              customizeSection = CustomizeSection.SPEED
               onSelectSubTab(EffectsSubTab.CUSTOMIZE)
             },
           )
@@ -339,22 +346,21 @@ fun EffectsHubPanel(
             ) {
               CustomizeSection.entries.forEach { sec ->
                 val active = customizeSection == sec
-                Box(
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                    .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
-                    .clickable { customizeSection = sec }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("customize_sec_${sec.name.lowercase()}"),
-                ) {
-                  Text(sec.label, style = VantaMonoSmallStyle, color = if (active) VantaColors.SilverPrimary else VantaColors.SilverSecondary)
-                }
+                StudioChoiceChip(
+                  label = sec.label,
+                  selected = active,
+                  modifier = Modifier.testTag("customize_sec_${sec.name.lowercase()}"),
+                ) { customizeSection = sec }
               }
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-              when (customizeSection) {
+            AnimatedContent(
+              targetState = customizeSection,
+              transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+              label = "customize_section_content",
+              modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { sec ->
+              when (sec) {
                 CustomizeSection.ANIME -> AnimeLabPanel(
                   clip = clip,
                   seqWidth = state.project.activeSequence.width,
@@ -439,6 +445,10 @@ private fun UnifiedOfflineLibraryView(
   clip: TimelineClip,
   onAddFx: (FxCatalogEntry) -> Unit,
   onApplySignaturePreset: (SignaturePresetDefinition) -> Unit,
+  onApplySuiteFeature: (StudioSuiteFeature) -> Unit,
+  onToggleSmoothReverse: () -> Unit,
+  onApplyOpticalSlowMo: (Float) -> Unit,
+  onClearEffects: () -> Unit,
   onToggleFavoriteFx: (String) -> Unit,
   onUpdateEffect: (String, (ClipEffectItem) -> ClipEffectItem) -> Unit,
   onRemoveEffect: (String) -> Unit,
@@ -446,59 +456,74 @@ private fun UnifiedOfflineLibraryView(
   onCopyStack: () -> Unit,
   onPasteStack: () -> Unit,
   onApplyAnimePreset: (AnimeStylePreset) -> Unit,
-  onRunBeatSync: (Int) -> Unit,
-  onTriggerImpactFrame: () -> Unit,
-  onConvertTikTok9x16: () -> Unit,
-  onApplyVelocityPreset: (VelocityPreset) -> Unit,
-  onApplyCameraPreset: (CameraMovementPreset) -> Unit,
-  onApplyRippleStyle: (RippleStyle) -> Unit,
-  onApplyCcPreset: (String) -> Unit,
   onImportCubeLut: () -> Unit,
-  onOpenCustomize: (CustomizeSection) -> Unit,
 ) {
   var searchQuery by remember { mutableStateOf("") }
-  var filter by remember { mutableStateOf(UnifiedLibraryFilter.ALL) }
+  var deckTab by remember { mutableStateOf(StudioDeckTab.QUICK) }
+  var groupFilter by remember(deckTab) { mutableStateOf("All") }
 
   val compiled = remember(clip.id, clip.effects, clip.nodeGraph) {
     NodeCompositorEngine.compileGraphToEffects(clip)
   }
   val activeFxIds = remember(compiled) { compiled.filter { it.isEnabled }.map { it.fxId }.toSet() }
+  val appliedSuiteIds = state.appliedSuiteIds[clip.id].orEmpty()
 
-  val unifiedItems = remember(searchQuery, filter) {
+  val suiteGroups = remember(deckTab) {
+    val src = when (deckTab) {
+      StudioDeckTab.CAPCUT -> VantaSuiteCatalog.capcutFeatures
+      StudioDeckTab.ALIGHT -> VantaSuiteCatalog.alightMotionFeatures
+      StudioDeckTab.AFTER_EFFECTS -> VantaSuiteCatalog.afterEffectsFeatures
+      else -> emptyList()
+    }
+    if (src.isEmpty()) emptyList() else listOf("All") + src.map { it.group }.distinct()
+  }
+
+  val items = remember(searchQuery, deckTab, groupFilter) {
     val q = searchQuery.trim()
     val list = mutableListOf<UnifiedStudioItem>()
-    if (filter == UnifiedLibraryFilter.ALL || filter == UnifiedLibraryFilter.ANIME) {
+    if (q.isNotEmpty() && deckTab == StudioDeckTab.QUICK) {
+      // Searching from Quick Picks searches across all 150 suite features + Anime + 60 FX seamlessly
+      VantaSuiteCatalog.allFeatures
+        .filter { it.name.contains(q, true) || it.description.contains(q, true) || it.suite.label.contains(q, true) }
+        .forEach { list += UnifiedStudioItem.SuiteFeatureItem(it) }
       TikTokAnimeEngine.stylePresets
-        .filter { q.isEmpty() || it.name.contains(q, true) || it.summary.contains(q, true) }
+        .filter { it.name.contains(q, true) || it.summary.contains(q, true) }
         .forEach { list += UnifiedStudioItem.AnimeLookItem(it) }
-    }
-    if (filter == UnifiedLibraryFilter.ALL || filter == UnifiedLibraryFilter.FX) {
-      VantaFxCatalog.signaturePresets
-        .filter { q.isEmpty() || it.name.contains(q, true) || it.summary.contains(q, true) }
-        .forEach { list += UnifiedStudioItem.SignatureItem(it) }
       VantaFxCatalog.allEffects
-        .filter { q.isEmpty() || it.name.contains(q, true) || it.description.contains(q, true) || it.category.label.contains(q, true) }
+        .filter { it.name.contains(q, true) || it.description.contains(q, true) }
         .forEach { list += UnifiedStudioItem.FxEntryItem(it) }
-    }
-    if (filter == UnifiedLibraryFilter.ALL || filter == UnifiedLibraryFilter.SPEED) {
-      VelocityPreset.entries
-        .filter { q.isEmpty() || it.label.contains(q, true) }
-        .forEach { list += UnifiedStudioItem.SpeedItem(it) }
-    }
-    if (filter == UnifiedLibraryFilter.ALL || filter == UnifiedLibraryFilter.CAMERA) {
-      CameraMovementPreset.entries
-        .filter { q.isEmpty() || it.label.contains(q, true) }
-        .forEach { list += UnifiedStudioItem.CameraItem(it) }
-    }
-    if (filter == UnifiedLibraryFilter.ALL || filter == UnifiedLibraryFilter.RIPPLE) {
-      RippleStyle.entries
-        .filter { q.isEmpty() || it.label.contains(q, true) }
-        .forEach { list += UnifiedStudioItem.RippleItem(it) }
-    }
-    if (filter == UnifiedLibraryFilter.ALL || filter == UnifiedLibraryFilter.COLOR) {
-      VantaFxCatalog.ccPresets
-        .filter { q.isEmpty() || it.name.contains(q, true) }
-        .forEach { list += UnifiedStudioItem.ColorPresetItem(it.name, "Offline CC Look") }
+    } else {
+      when (deckTab) {
+        StudioDeckTab.QUICK -> {
+          VantaSuiteCatalog.quickPicks.forEach { list += UnifiedStudioItem.SuiteFeatureItem(it) }
+          VantaFxCatalog.signaturePresets.forEach { list += UnifiedStudioItem.SignatureItem(it) }
+          TikTokAnimeEngine.stylePresets.take(6).forEach { list += UnifiedStudioItem.AnimeLookItem(it) }
+        }
+        StudioDeckTab.CAPCUT,
+        StudioDeckTab.ALIGHT,
+        StudioDeckTab.AFTER_EFFECTS, -> {
+          val suiteList = when (deckTab) {
+            StudioDeckTab.CAPCUT -> VantaSuiteCatalog.capcutFeatures
+            StudioDeckTab.ALIGHT -> VantaSuiteCatalog.alightMotionFeatures
+            else -> VantaSuiteCatalog.afterEffectsFeatures
+          }
+          suiteList
+            .filter { (groupFilter == "All" || it.group == groupFilter) }
+            .filter { q.isEmpty() || it.name.contains(q, true) || it.description.contains(q, true) || it.group.contains(q, true) }
+            .forEach { list += UnifiedStudioItem.SuiteFeatureItem(it) }
+        }
+        StudioDeckTab.ANIME -> {
+          TikTokAnimeEngine.stylePresets
+            .filter { q.isEmpty() || it.name.contains(q, true) || it.summary.contains(q, true) }
+            .forEach { list += UnifiedStudioItem.AnimeLookItem(it) }
+        }
+        StudioDeckTab.BASE_FX -> {
+          VantaFxCatalog.allEffects
+            .filter { q.isEmpty() || it.name.contains(q, true) || it.description.contains(q, true) || it.category.label.contains(q, true) }
+            .forEach { list += UnifiedStudioItem.FxEntryItem(it) }
+        }
+        StudioDeckTab.ACTIVE -> Unit
+      }
     }
     list
   }
@@ -510,16 +535,16 @@ private fun UnifiedOfflineLibraryView(
       .padding(8.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    // Search + Quick Actions Bar
+    // Search + Reverse + Slow-Mo + LUT quick actions
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search offline effects, looks & motion...", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted) },
+        placeholder = { Text("Search CapCut, Alight, AE & Anime...", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = VantaColors.SilverMuted, modifier = Modifier.size(15.dp)) },
         singleLine = true,
         shape = RoundedCornerShape(10.dp),
@@ -531,83 +556,90 @@ private fun UnifiedOfflineLibraryView(
           focusedTextColor = VantaColors.SilverPrimary,
           unfocusedTextColor = VantaColors.SilverPrimary,
         ),
-        modifier = Modifier.weight(1f).height(48.dp),
+        modifier = Modifier.weight(1f).height(46.dp),
       )
+      StudioChoiceChip("Reverse", clip.velocity.isReversed, onClick = onToggleSmoothReverse)
       StudioChoiceChip("+ LUT", false, onClick = onImportCubeLut)
     }
 
-    // One-Tap Studio Action Pills
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      val is916 = state.project.activeSequence.width == 1080 && state.project.activeSequence.height == 1920
-      Row(
-        modifier = Modifier
-          .clip(RoundedCornerShape(10.dp))
-          .background(if (is916) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-          .border(1.dp, if (is916) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
-          .clickable(onClick = onConvertTikTok9x16)
-          .padding(horizontal = 9.dp, vertical = 5.dp)
-          .testTag("anime_9x16_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Icon(Icons.Default.AspectRatio, contentDescription = "9:16 TikTok", tint = VantaColors.AccentBlue, modifier = Modifier.size(13.dp))
-        Text(if (is916) "9:16 60FPS ✓" else "9:16 TikTok", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
-      }
-      Row(
-        modifier = Modifier
-          .clip(RoundedCornerShape(10.dp))
-          .background(VantaColors.ControlSurface)
-          .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-          .clickable { onRunBeatSync(135) }
-          .padding(horizontal = 9.dp, vertical = 5.dp)
-          .testTag("anime_beat_sync_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Icon(Icons.Default.GraphicEq, contentDescription = "Auto Beat Sync", tint = VantaColors.AccentBlue, modifier = Modifier.size(13.dp))
-        Text("Beat Sync", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
-      }
-      Row(
-        modifier = Modifier
-          .clip(RoundedCornerShape(10.dp))
-          .background(VantaColors.ControlSurface)
-          .border(1.dp, VantaColors.PlayheadNeedle.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-          .clickable(onClick = onTriggerImpactFrame)
-          .padding(horizontal = 9.dp, vertical = 5.dp)
-          .testTag("anime_impact_frame_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Icon(Icons.Default.Bolt, contentDescription = "Impact Frame", tint = VantaColors.PlayheadNeedle, modifier = Modifier.size(13.dp))
-        Text("Impact Frame", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
-      }
-    }
-
-    // Unified Filter Chips
+    // Suite Category Tabs (CapCut-clean)
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(5.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      UnifiedLibraryFilter.entries.forEach { f ->
-        val label = if (f == UnifiedLibraryFilter.ACTIVE) "Active (${compiled.size})" else f.label
-        StudioChoiceChip(label, filter == f) { filter = f }
+      StudioDeckTab.entries.forEach { tab ->
+        val label = if (tab == StudioDeckTab.ACTIVE) "Active (${compiled.size})" else tab.label
+        StudioChoiceChip(
+          label = label,
+          selected = deckTab == tab,
+          modifier = Modifier.testTag("fx_deck_${tab.name.lowercase()}"),
+        ) { deckTab = tab }
+      }
+      if (compiled.isNotEmpty() || appliedSuiteIds.isNotEmpty()) {
+        StudioChoiceChip("Clear FX", false, onClick = onClearEffects)
       }
     }
 
-    if (filter == UnifiedLibraryFilter.ACTIVE) {
+    // Group sub-filter inside 50-item CapCut / Alight Motion / AE decks for clutter-free browsing
+    if (suiteGroups.isNotEmpty()) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        suiteGroups.forEach { grp ->
+          StudioChoiceChip(grp, groupFilter == grp) { groupFilter = grp }
+        }
+      }
+    } else if (deckTab == StudioDeckTab.QUICK) {
+      // One-tap Slow-Mo & Reverse strip at top of Quick Picks
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        Row(
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (clip.velocity.isReversed) VantaColors.PlayheadNeedle.copy(alpha = 0.22f) else VantaColors.ControlSurface)
+            .border(1.dp, if (clip.velocity.isReversed) VantaColors.PlayheadNeedle else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggleSmoothReverse)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(Icons.Default.Replay, contentDescription = null, tint = VantaColors.PlayheadNeedle, modifier = Modifier.size(13.dp))
+          Text(if (clip.velocity.isReversed) "Smooth Rev ON" else "Smooth Reverse", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+        }
+        Row(
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(VantaColors.ControlSurface)
+            .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+            .clickable { onApplyOpticalSlowMo(0.25f) }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(Icons.Default.SlowMotionVideo, contentDescription = null, tint = VantaColors.AccentBlue, modifier = Modifier.size(13.dp))
+          Text("Twixtor 0.25x", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+        }
+        StudioChoiceChip("0.5x Flow", false) { onApplyOpticalSlowMo(0.5f) }
+      }
+    }
+
+    if (deckTab == StudioDeckTab.ACTIVE) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("ACTIVE CLIP EFFECTS (${compiled.size})", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+        Text("CLIP FX STACK (${compiled.size})", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           StudioChoiceChip("Copy", false, onClick = onCopyStack)
           StudioChoiceChip("Paste", false, onClick = onPasteStack)
@@ -623,55 +655,20 @@ private fun UnifiedOfflineLibraryView(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "No effects added yet. Tap any preset or FX in 'All' to apply it instantly offline.",
+            text = "No effects added yet. Tap any preset in CapCut, Alight, AE, or Quick Picks to apply it.",
             style = MaterialTheme.typography.bodySmall,
             color = VantaColors.SilverMuted,
           )
         }
       } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
           items(compiled, key = { it.id }) { fx ->
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
-                .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
-                .padding(8.dp),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Text(
-                  text = fx.name,
-                  style = MaterialTheme.typography.titleSmall,
-                  color = if (fx.isEnabled) VantaColors.SilverPrimary else VantaColors.SilverMuted,
-                  modifier = Modifier.weight(1f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                if (fx.sourceNodeId == null) {
-                  IconButton(onClick = { onMoveEffect(fx.id, -1) }, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
-                  }
-                  IconButton(onClick = { onMoveEffect(fx.id, 1) }, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
-                  }
-                  IconButton(onClick = { onRemoveEffect(fx.id) }, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Remove FX", tint = VantaColors.WarningRed, modifier = Modifier.size(14.dp))
-                  }
-                }
-              }
-              if (fx.sourceNodeId == null) {
-                CompactSlider("Intensity", "${(fx.intensity * 100).toInt()}%", fx.intensity, 0f..1f) { v ->
-                  onUpdateEffect(fx.id) { it.copy(intensity = v) }
-                }
-              }
-            }
+            ActiveEffectStackRow(
+              fx = fx,
+              onMove = { d -> onMoveEffect(fx.id, d) },
+              onRemove = { onRemoveEffect(fx.id) },
+              onIntensityChange = { v -> onUpdateEffect(fx.id) { it.copy(intensity = v) } },
+            )
           }
         }
       }
@@ -680,89 +677,97 @@ private fun UnifiedOfflineLibraryView(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(5.dp),
       ) {
-        items(unifiedItems, key = { it.key }) { item ->
+        items(items, key = { it.key }) { item ->
           when (item) {
-            is UnifiedStudioItem.AnimeLookItem -> {
-              val isApplied = clip.animeFx.activePresetId == item.preset.id
+            is UnifiedStudioItem.SuiteFeatureItem -> {
+              val feat = item.feature
+              val accent = when (feat.suite) {
+                FxSuite.CAPCUT -> Color(0xFF38BDF8)
+                FxSuite.ALIGHT_MOTION -> Color(0xFF34D399)
+                FxSuite.AFTER_EFFECTS -> Color(0xFFA78BFA)
+              }
               UnifiedEffectRow(
-                title = item.preset.name,
-                subtitle = item.preset.summary,
-                categoryTag = "ANIME",
-                accentColor = Color(item.preset.animeFx.auraColor.argbHex),
-                isApplied = isApplied,
-                onClick = { onApplyAnimePreset(item.preset) },
-                onCustomize = { onOpenCustomize(CustomizeSection.ANIME) },
-                testTag = "anime_preset_${item.preset.id}",
+                title = feat.name,
+                subtitle = feat.description,
+                categoryTag = "${feat.suite.label.uppercase()} · ${feat.group.uppercase()}",
+                accentColor = accent,
+                isApplied = feat.id in appliedSuiteIds,
+                onClick = { onApplySuiteFeature(feat) },
+                testTag = "suite_fx_${feat.id}",
               )
             }
-            is UnifiedStudioItem.SignatureItem -> {
-              UnifiedEffectRow(
-                title = item.preset.name,
-                subtitle = item.preset.summary,
-                categoryTag = "COMBO",
-                accentColor = VantaColors.AccentBlue,
-                isApplied = false,
-                onClick = { onApplySignaturePreset(item.preset) },
-              )
-            }
-            is UnifiedStudioItem.FxEntryItem -> {
-              val isFav = item.entry.fxId in state.favoriteFxIds
-              val isImported = item.entry.fxId in activeFxIds
-              UnifiedFxCatalogRow(
-                entry = item.entry,
-                isFav = isFav,
-                isImported = isImported,
-                onApply = { onAddFx(item.entry) },
-                onToggleFav = { onToggleFavoriteFx(item.entry.fxId) },
-              )
-            }
-            is UnifiedStudioItem.SpeedItem -> {
-              UnifiedEffectRow(
-                title = item.preset.label,
-                subtitle = "Time-remap speed curve preset",
-                categoryTag = "SPEED",
-                accentColor = VantaColors.SavedGreen,
-                isApplied = clip.velocity.preset == item.preset,
-                onClick = { onApplyVelocityPreset(item.preset) },
-                onCustomize = { onOpenCustomize(CustomizeSection.SPEED) },
-              )
-            }
-            is UnifiedStudioItem.CameraItem -> {
-              UnifiedEffectRow(
-                title = item.preset.label,
-                subtitle = "2D/3D procedural camera motion",
-                categoryTag = "CAMERA",
-                accentColor = VantaColors.MarkerAmber,
-                isApplied = clip.camera.preset == item.preset,
-                onClick = { onApplyCameraPreset(item.preset) },
-                onCustomize = { onOpenCustomize(CustomizeSection.CAMERA) },
-              )
-            }
-            is UnifiedStudioItem.RippleItem -> {
-              UnifiedEffectRow(
-                title = item.style.label,
-                subtitle = "Radial displacement shockwave ripple",
-                categoryTag = "RIPPLE",
-                accentColor = Color(0xFF22D3EE),
-                isApplied = clip.ripple.enabled && clip.ripple.style == item.style,
-                onClick = { onApplyRippleStyle(item.style) },
-                onCustomize = { onOpenCustomize(CustomizeSection.RIPPLE) },
-              )
-            }
-            is UnifiedStudioItem.ColorPresetItem -> {
-              UnifiedEffectRow(
-                title = item.name,
-                subtitle = item.tag,
-                categoryTag = "COLOR",
-                accentColor = Color(0xFFF59E0B),
-                isApplied = clip.color.presetName == item.name,
-                onClick = { onApplyCcPreset(item.name) },
-                onCustomize = { onOpenCustomize(CustomizeSection.COLOR) },
-              )
-            }
+            is UnifiedStudioItem.AnimeLookItem -> UnifiedEffectRow(
+              title = item.preset.name,
+              subtitle = item.preset.summary,
+              categoryTag = "ANIME",
+              accentColor = Color(item.preset.animeFx.auraColor.argbHex),
+              isApplied = clip.animeFx.activePresetId == item.preset.id,
+              onClick = { onApplyAnimePreset(item.preset) },
+              testTag = "anime_preset_${item.preset.id}",
+            )
+            is UnifiedStudioItem.SignatureItem -> UnifiedEffectRow(
+              title = item.preset.name,
+              subtitle = item.preset.summary,
+              categoryTag = "COMBO",
+              accentColor = VantaColors.AccentBlue,
+              isApplied = false,
+              onClick = { onApplySignaturePreset(item.preset) },
+            )
+            is UnifiedStudioItem.FxEntryItem -> UnifiedFxCatalogRow(
+              entry = item.entry,
+              isFav = item.entry.fxId in state.favoriteFxIds,
+              isImported = item.entry.fxId in activeFxIds,
+              onApply = { onAddFx(item.entry) },
+              onToggleFav = { onToggleFavoriteFx(item.entry.fxId) },
+            )
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun ActiveEffectStackRow(
+  fx: ClipEffectItem,
+  onMove: (Int) -> Unit,
+  onRemove: () -> Unit,
+  onIntensityChange: (Float) -> Unit,
+) {
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
+      .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
+      .padding(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Text(
+        text = fx.name,
+        style = MaterialTheme.typography.titleSmall,
+        color = if (fx.isEnabled) VantaColors.SilverPrimary else VantaColors.SilverMuted,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      if (fx.sourceNodeId == null) {
+        IconButton(onClick = { onMove(-1) }, modifier = Modifier.size(24.dp)) {
+          Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
+        }
+        IconButton(onClick = { onMove(1) }, modifier = Modifier.size(24.dp)) {
+          Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
+          Icon(Icons.Default.Close, contentDescription = "Remove FX", tint = VantaColors.WarningRed, modifier = Modifier.size(14.dp))
+        }
+      }
+    }
+    if (fx.sourceNodeId == null) {
+      CompactSlider("Intensity", "${(fx.intensity * 100).toInt()}%", fx.intensity, 0f..1f, onIntensityChange)
     }
   }
 }
@@ -775,64 +780,43 @@ private fun UnifiedEffectRow(
   accentColor: Color,
   isApplied: Boolean,
   onClick: () -> Unit,
-  onCustomize: (() -> Unit)? = null,
   testTag: String? = null,
 ) {
+  val bg by animateColorAsState(
+    targetValue = if (isApplied) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas,
+    animationSpec = tween(140),
+    label = "fx_row_bg",
+  )
+  val borderCol by animateColorAsState(
+    targetValue = if (isApplied) VantaColors.AccentBlue else VantaColors.HairlineBorder,
+    animationSpec = tween(140),
+    label = "fx_row_border",
+  )
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(10.dp))
-      .background(if (isApplied) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas)
-      .border(1.dp, if (isApplied) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+      .background(bg)
+      .border(1.dp, borderCol, RoundedCornerShape(10.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 9.dp, vertical = 8.dp)
       .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Box(
-      modifier = Modifier
-        .size(8.dp)
-        .clip(CircleShape)
-        .background(accentColor),
-    )
+    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(accentColor))
     Column(modifier = Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleSmall,
-          color = VantaColors.SilverPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        Text(title, style = MaterialTheme.typography.titleSmall, color = VantaColors.SilverPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
           text = categoryTag,
           style = VantaMonoSmallStyle,
           color = accentColor,
-          modifier = Modifier
-            .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(3.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+          maxLines = 1,
+          modifier = Modifier.background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
         )
       }
-      Text(
-        text = subtitle,
-        style = VantaMonoSmallStyle,
-        color = VantaColors.SilverMuted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-    if (isApplied && onCustomize != null) {
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(8.dp))
-          .background(VantaColors.ControlSurface)
-          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
-          .clickable(onClick = onCustomize)
-          .padding(horizontal = 7.dp, vertical = 4.dp),
-      ) {
-        Text("TUNE", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
-      }
+      Text(subtitle, style = VantaMonoSmallStyle, color = VantaColors.SilverMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     Box(
       modifier = Modifier
@@ -858,12 +842,22 @@ private fun UnifiedFxCatalogRow(
   onApply: () -> Unit,
   onToggleFav: () -> Unit,
 ) {
+  val bg by animateColorAsState(
+    targetValue = if (isImported) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas,
+    animationSpec = tween(140),
+    label = "cat_row_bg",
+  )
+  val borderCol by animateColorAsState(
+    targetValue = if (isImported) VantaColors.AccentBlue else VantaColors.HairlineBorder,
+    animationSpec = tween(140),
+    label = "cat_row_border",
+  )
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(10.dp))
-      .background(if (isImported) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas)
-      .border(1.dp, if (isImported) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+      .background(bg)
+      .border(1.dp, borderCol, RoundedCornerShape(10.dp))
       .clickable(onClick = onApply)
       .padding(horizontal = 9.dp, vertical = 7.dp)
       .testTag("fx_item_${entry.fxId}"),
@@ -872,26 +866,10 @@ private fun UnifiedFxCatalogRow(
   ) {
     Column(modifier = Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = entry.name,
-          style = MaterialTheme.typography.titleSmall,
-          color = VantaColors.SilverPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          text = entry.category.label.uppercase(),
-          style = VantaMonoSmallStyle,
-          color = VantaColors.SilverMuted,
-        )
+        Text(entry.name, style = MaterialTheme.typography.titleSmall, color = VantaColors.SilverPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(entry.category.label.uppercase(), style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
       }
-      Text(
-        text = entry.description,
-        style = VantaMonoSmallStyle,
-        color = VantaColors.SilverMuted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+      Text(entry.description, style = VantaMonoSmallStyle, color = VantaColors.SilverMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     IconButton(onClick = onToggleFav, modifier = Modifier.size(28.dp)) {
       Icon(

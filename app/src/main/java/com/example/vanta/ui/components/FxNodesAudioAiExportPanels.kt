@@ -1,5 +1,7 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -537,10 +539,16 @@ fun ExportStudioPanel(
     }
 
     if (prog.isExporting) {
+      val animProgress by animateFloatAsState(
+        targetValue = (prog.progressPercent / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(180),
+        label = "export_progress",
+      )
       LinearProgressIndicator(
-        progress = { prog.progressPercent / 100f },
-        modifier = Modifier.fillMaxWidth().height(6.dp),
+        progress = { animProgress },
+        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
         color = VantaColors.AccentBlue,
+        trackColor = VantaColors.StudioCanvas,
       )
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Encoding MP4... ${prog.progressPercent}%", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)

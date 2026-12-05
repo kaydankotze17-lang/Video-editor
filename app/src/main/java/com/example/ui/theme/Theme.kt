@@ -9,14 +9,14 @@ import androidx.compose.ui.unit.dp
 
 private val VantaDarkColorScheme = darkColorScheme(
   primary = VantaColors.AccentBlue,
-  onPrimary = VantaColors.OledBlack,
+  onPrimary = VantaColors.DeepInk,
   primaryContainer = VantaColors.AccentBlueMuted,
   onPrimaryContainer = VantaColors.SilverPrimary,
   secondary = VantaColors.AudioClipBorder,
-  onSecondary = VantaColors.SilverPrimary,
+  onSecondary = VantaColors.DeepInk,
   tertiary = VantaColors.MarkerAmber,
-  onTertiary = VantaColors.OledBlack,
-  background = VantaColors.OledBlack,
+  onTertiary = VantaColors.DeepInk,
+  background = VantaColors.AppBackground,
   onBackground = VantaColors.SilverPrimary,
   surface = VantaColors.PanelSurface,
   onSurface = VantaColors.SilverPrimary,
@@ -25,7 +25,7 @@ private val VantaDarkColorScheme = darkColorScheme(
   outline = VantaColors.HairlineBorder,
   outlineVariant = VantaColors.ActiveBorder,
   error = VantaColors.WarningRed,
-  onError = VantaColors.OledBlack,
+  onError = VantaColors.DeepInk,
 )
 
 val VantaShapes = Shapes(

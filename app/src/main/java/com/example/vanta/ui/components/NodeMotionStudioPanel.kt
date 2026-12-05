@@ -172,7 +172,7 @@ fun NodeMotionStudioPanel(
       // Simple / Advanced Segmented Toggle
       Row(
         modifier = Modifier
-          .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+          .background(VantaColors.AppBackground, RoundedCornerShape(8.dp))
           .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(1.dp),
       ) {
@@ -189,7 +189,7 @@ fun NodeMotionStudioPanel(
             Text(
               text = mode.label,
               style = VantaMonoSmallStyle,
-              color = if (active) VantaColors.OledBlack else VantaColors.SilverSecondary,
+              color = if (active) VantaColors.DeepInk else VantaColors.SilverSecondary,
             )
           }
         }
@@ -456,7 +456,7 @@ private fun SimpleNodeMotionView(
                 modifier = Modifier
                   .fillMaxWidth()
                   .height(3.dp)
-                  .background(VantaColors.OledBlack),
+                  .background(VantaColors.AppBackground),
               ) {
                 Box(
                   modifier = Modifier
@@ -531,7 +531,7 @@ private fun AdvancedNodeCanvas(
 
   Box(
     modifier = modifier
-      .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+      .background(VantaColors.AppBackground, RoundedCornerShape(8.dp))
       .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
       .clipToBounds()
       .pointerInput(clip.id) {
@@ -705,7 +705,7 @@ private fun AdvancedNodeCanvas(
             modifier = Modifier
               .fillMaxWidth()
               .height(3.dp)
-              .background(VantaColors.OledBlack),
+              .background(VantaColors.AppBackground),
           ) {
             Box(
               modifier = Modifier
@@ -776,7 +776,7 @@ private fun AdvancedNodeCanvas(
         Text(
           text = "Tap an input socket to connect (or same output to cancel)",
           style = VantaMonoSmallStyle,
-          color = VantaColors.OledBlack,
+          color = VantaColors.DeepInk,
         )
       }
     }
@@ -993,13 +993,13 @@ private fun NodeActionChip(
     Icon(
       imageVector = icon,
       contentDescription = label,
-      tint = if (active) VantaColors.OledBlack else VantaColors.SilverPrimary,
+      tint = if (active) VantaColors.DeepInk else VantaColors.SilverPrimary,
       modifier = Modifier.size(12.dp),
     )
     Text(
       text = label,
       style = VantaMonoSmallStyle,
-      color = if (active) VantaColors.OledBlack else VantaColors.SilverPrimary,
+      color = if (active) VantaColors.DeepInk else VantaColors.SilverPrimary,
     )
   }
 }

@@ -1,5 +1,10 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -7,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,11 +36,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Anchor
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeOff
@@ -61,15 +73,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
@@ -100,6 +116,11 @@ fun TimelinePanel(
   onTrimClipIn: (String, Long) -> Unit,
   onTrimClipOut: (String, Long) -> Unit,
   onSplitAtPlayhead: () -> Unit,
+  onTrimStartToPlayhead: () -> Unit = {},
+  onTrimEndToPlayhead: () -> Unit = {},
+  onCloseGaps: () -> Unit = {},
+  onCycleSpeed: () -> Unit = {},
+  onApplyLookToTrack: () -> Unit = {},
   onDeleteSelected: (Boolean) -> Unit,
   onDuplicateSelected: () -> Unit,
   onToggleGroup: () -> Unit,
@@ -127,16 +148,20 @@ fun TimelinePanel(
   val durationSec = (Timebase.ticksToMillis(seq.durationTicks) / 1000f).coerceAtLeast(14f) + 10f
   val timelineWidthDp = (durationSec * pps).dp
   val primaryVideoTrackId = seq.tracks.firstOrNull { it.type == TrackType.VIDEO }?.id
+  val selectedClip = state.primarySelectedClip
+  val hasSelection = state.selectedClipIds.isNotEmpty()
 
   Column(
-    modifier = modifier.background(VantaColors.OledBlack),
+    modifier = modifier.background(VantaColors.AppBackground),
   ) {
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
+
     // Slim Pro-Studio Contextual Action Row
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
-        .height(36.dp)
-        .background(VantaColors.StudioCanvas)
+        .height(38.dp)
+        .background(VantaColors.PanelHeader)
         .padding(horizontal = 8.dp),
     ) {
       val availableLaneWidth = (maxWidth - TrackHeaderWidth).value.coerceAtLeast(120f)
@@ -154,21 +179,54 @@ fun TimelinePanel(
           onClick = onSplitAtPlayhead,
         )
         TimelineToolPill(
+          icon = Icons.Default.FirstPage,
+          label = "Trim ◀",
+          tag = "timeline_trim_start_button",
+          enabled = hasSelection,
+          onClick = onTrimStartToPlayhead,
+        )
+        TimelineToolPill(
+          icon = Icons.Default.LastPage,
+          label = "Trim ▶",
+          tag = "timeline_trim_end_button",
+          enabled = hasSelection,
+          onClick = onTrimEndToPlayhead,
+        )
+        TimelineToolPill(
+          icon = Icons.Default.Compress,
+          label = "Close Gaps",
+          tag = "timeline_close_gaps_button",
+          onClick = onCloseGaps,
+        )
+        TimelineToolPill(
+          icon = Icons.Default.Speed,
+          label = selectedClip?.let { "%.1fx".format(it.speed) } ?: "Speed",
+          tag = "timeline_cycle_speed_button",
+          enabled = hasSelection,
+          active = selectedClip != null && selectedClip.speed != 1.0f,
+          onClick = onCycleSpeed,
+        )
+        TimelineToolPill(
+          icon = Icons.Default.AutoFixHigh,
+          label = "Sync Look",
+          tag = "timeline_sync_look_button",
+          enabled = hasSelection,
+          onClick = onApplyLookToTrack,
+        )
+        TimelineToolPill(
           icon = Icons.Default.ContentCopy,
           label = "Copy",
           tag = "timeline_duplicate_button",
-          enabled = state.selectedClipIds.isNotEmpty(),
+          enabled = hasSelection,
           onClick = onDuplicateSelected,
         )
         TimelineToolPill(
           icon = Icons.Default.Delete,
           label = "Delete",
           tag = "timeline_delete_button",
-          enabled = state.selectedClipIds.isNotEmpty(),
+          enabled = hasSelection,
           onClick = { onDeleteSelected(false) },
         )
-
-        Spacer(Modifier.weight(1f, fill = false))
 
         TimelineToolPill(
           icon = Icons.Default.Anchor,
@@ -258,6 +316,8 @@ fun TimelinePanel(
       }
     }
 
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
+
     // Track Headers + Scrollable Ruler/Lanes
     Row(modifier = Modifier.fillMaxSize()) {
       // Ultra-slim Left Track Rail
@@ -265,13 +325,13 @@ fun TimelinePanel(
         modifier = Modifier
           .width(TrackHeaderWidth)
           .fillMaxHeight()
-          .background(VantaColors.OledBlack),
+          .background(VantaColors.StudioCanvas),
       ) {
         Box(
           modifier = Modifier
             .fillMaxWidth()
             .height(RulerHeight)
-            .background(VantaColors.OledBlack),
+            .background(VantaColors.PanelSurface),
           contentAlignment = Alignment.Center,
         ) {
           Text(
@@ -301,7 +361,7 @@ fun TimelinePanel(
         modifier = Modifier
           .weight(1f)
           .fillMaxHeight()
-          .background(VantaColors.OledBlack)
+          .background(VantaColors.AppBackground)
           .horizontalScroll(horizontalScroll)
           .clipToBounds(),
       ) {
@@ -331,7 +391,7 @@ fun TimelinePanel(
             modifier = Modifier
               .fillMaxWidth()
               .height(RulerHeight)
-              .background(VantaColors.OledBlack)
+              .background(VantaColors.PanelSurface)
               .pointerInput(pps) {
                 detectTapGestures { offset ->
                   val sec = (offset.x / density.density) / pps
@@ -376,6 +436,8 @@ fun TimelinePanel(
           }
 
           // Track Lanes Stack
+          var draggingClipTrackId by remember { mutableStateOf<String?>(null) }
+          var draggingTargetTrackId by remember { mutableStateOf<String?>(null) }
           Box(modifier = Modifier.fillMaxSize()) {
             Column(
               modifier = Modifier
@@ -384,11 +446,29 @@ fun TimelinePanel(
             ) {
               seq.tracks.forEachIndexed { trackIdx, track ->
                 val trackHeight = track.heightDp.dp
+                val isDropTarget = draggingTargetTrackId == track.id
+                val laneBg by animateColorAsState(
+                  targetValue = when {
+                    isDropTarget -> VantaColors.AccentBlueMuted.copy(alpha = 0.34f)
+                    track.type == TrackType.VIDEO -> VantaColors.AppBackground
+                    else -> VantaColors.AudioLaneCanvas
+                  },
+                  animationSpec = tween(140),
+                  label = "track_lane_bg",
+                )
                 Box(
                   modifier = Modifier
                     .fillMaxWidth()
                     .height(trackHeight)
-                    .background(if (track.type == TrackType.VIDEO) VantaColors.StudioCanvas else Color(0xFF06080A))
+                    .zIndex(if (draggingClipTrackId == track.id) 15f else 0f)
+                    .background(laneBg)
+                    .then(
+                      if (isDropTarget) {
+                        Modifier.border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.65f))
+                      } else {
+                        Modifier
+                      },
+                    )
                     .pointerInput(pps) {
                       detectTapGestures { offset ->
                         val sec = (offset.x / density.density) / pps
@@ -409,7 +489,13 @@ fun TimelinePanel(
                       isSelected = isSelected,
                       onTap = { onSelectClip(clip.id, false) },
                       onLongPress = { onSelectClip(clip.id, true) },
+                      onDragTargetChanged = { active, targetId ->
+                        draggingClipTrackId = if (active) track.id else null
+                        draggingTargetTrackId = if (active) targetId else null
+                      },
                       onMove = { targetTrackId, newStartTicks ->
+                        draggingClipTrackId = null
+                        draggingTargetTrackId = null
                         onMoveClip(clip.id, targetTrackId, newStartTicks)
                       },
                       onTrimIn = { newStartTicks -> onTrimClipIn(clip.id, newStartTicks) },
@@ -508,7 +594,7 @@ private fun TrackHeaderCell(
     modifier = Modifier
       .fillMaxWidth()
       .height(track.heightDp.dp)
-      .background(VantaColors.OledBlack)
+      .background(VantaColors.StudioCanvas)
       .padding(horizontal = 3.dp, vertical = 4.dp),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -567,18 +653,21 @@ private fun TimelineClipView(
   isSelected: Boolean,
   onTap: () -> Unit,
   onLongPress: () -> Unit,
+  onDragTargetChanged: (Boolean, String?) -> Unit,
   onMove: (String?, Long) -> Unit,
   onTrimIn: (Long) -> Unit,
   onTrimOut: (Long) -> Unit,
 ) {
   val density = LocalDensity.current
+  val haptics = LocalHapticFeedback.current
   val startSec = Timebase.ticksToMillis(clip.timelineStartTicks) / 1000f
   val durSec = Timebase.ticksToMillis(clip.timelineDurationTicks) / 1000f
   val baseXDp = startSec * pps
-  val widthDp = (durSec * pps).coerceAtLeast(26f)
+  val widthDp = (durSec * pps).coerceAtLeast(34f)
 
   var dragOffsetXpx by remember(clip.id, clip.timelineStartTicks) { mutableFloatStateOf(0f) }
   var dragOffsetYpx by remember(clip.id, track.id) { mutableFloatStateOf(0f) }
+  var isDragging by remember(clip.id) { mutableStateOf(false) }
 
   val fillColor = when {
     clip.trackType == TrackType.AUDIO -> VantaColors.AudioClipFill
@@ -590,58 +679,100 @@ private fun TimelineClipView(
     asset?.type == MediaType.IMAGE -> VantaColors.ImageClipBorder
     else -> VantaColors.VideoClipBorder
   }
-  val borderColor = if (isSelected) VantaColors.SilverPrimary else accentColor.copy(alpha = 0.45f)
+  val animBorderColor by animateColorAsState(
+    targetValue = when {
+      isDragging -> VantaColors.AccentBlue
+      isSelected -> VantaColors.SilverPrimary
+      else -> accentColor.copy(alpha = 0.45f)
+    },
+    animationSpec = tween(160),
+    label = "clip_border_color",
+  )
+  val animScale by animateFloatAsState(
+    targetValue = if (isDragging) 1.04f else 1f,
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+    label = "clip_drag_scale",
+  )
 
   val baseXPx = with(density) { baseXDp.dp.toPx() }
   val shape = RoundedCornerShape(8.dp)
 
+  fun computeTargetTrack(): TimelineTrack {
+    val trackStepDelta = (dragOffsetYpx / (track.heightDp * density.density)).roundToInt()
+    val candidateTrack = allTracks.getOrNull(trackIndex + trackStepDelta)
+    return if (candidateTrack != null && candidateTrack.type == clip.trackType && !candidateTrack.isLocked) {
+      candidateTrack
+    } else {
+      track
+    }
+  }
+
+  fun computeDraggedStartTicks(): Long {
+    val deltaSec = (dragOffsetXpx / density.density) / pps
+    return (clip.timelineStartTicks + Timebase.secondsToTicks(deltaSec.toDouble())).coerceAtLeast(0L)
+  }
+
+  fun finishDrag() {
+    val targetTrack = computeTargetTrack()
+    val newStart = computeDraggedStartTicks()
+    isDragging = false
+    dragOffsetXpx = 0f
+    dragOffsetYpx = 0f
+    onMove(targetTrack.id, newStart)
+  }
+
+  fun cancelDrag() {
+    isDragging = false
+    dragOffsetXpx = 0f
+    dragOffsetYpx = 0f
+    onDragTargetChanged(false, null)
+  }
+
   Box(
     modifier = Modifier
-      .offset { IntOffset((baseXPx + dragOffsetXpx).roundToInt(), 3) }
+      .offset {
+        IntOffset(
+          x = (baseXPx + dragOffsetXpx).coerceAtLeast(0f).roundToInt(),
+          y = (3f + dragOffsetYpx).roundToInt(),
+        )
+      }
+      .zIndex(if (isDragging) 20f else if (isSelected) 2f else 0f)
+      .graphicsLayer {
+        scaleX = animScale
+        scaleY = animScale
+      }
       .width(widthDp.dp)
       .height((track.heightDp - 6f).dp)
       .clip(shape)
       .background(
         Brush.verticalGradient(
-          colors = listOf(fillColor.copy(alpha = 0.95f), fillColor.copy(alpha = 0.72f)),
+          colors = listOf(fillColor.copy(alpha = 0.96f), fillColor.copy(alpha = 0.74f)),
         ),
       )
-      .border(if (isSelected) 2.dp else 1.dp, borderColor, shape)
+      .border(if (isSelected || isDragging) 2.dp else 1.dp, animBorderColor, shape)
       .combinedClickable(
         onClick = onTap,
         onLongClick = onLongPress,
       )
-      .pointerInput(clip.id, pps, track.isLocked, clip.timelineStartTicks) {
+      .pointerInput(clip.id, pps, track.isLocked, clip.timelineStartTicks, trackIndex) {
         if (track.isLocked) return@pointerInput
-        detectDragGestures(
+        detectDragGesturesAfterLongPress(
           onDragStart = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            isDragging = true
             dragOffsetXpx = 0f
             dragOffsetYpx = 0f
+            onTap()
+            onDragTargetChanged(true, track.id)
           },
           onDrag = { change, dragAmount ->
             change.consume()
             dragOffsetXpx += dragAmount.x
             dragOffsetYpx += dragAmount.y
+            onDragTargetChanged(true, computeTargetTrack().id)
           },
-          onDragEnd = {
-            val deltaSec = (dragOffsetXpx / density.density) / pps
-            val newStart = (clip.timelineStartTicks + Timebase.secondsToTicks(deltaSec.toDouble()))
-              .coerceAtLeast(0L)
-            val trackStepDelta = (dragOffsetYpx / (track.heightDp * density.density)).roundToInt()
-            val candidateTrack = allTracks.getOrNull(trackIndex + trackStepDelta)
-            val targetTrackId = if (candidateTrack != null && candidateTrack.type == clip.trackType) {
-              candidateTrack.id
-            } else {
-              track.id
-            }
-            dragOffsetXpx = 0f
-            dragOffsetYpx = 0f
-            onMove(targetTrackId, newStart)
-          },
-          onDragCancel = {
-            dragOffsetXpx = 0f
-            dragOffsetYpx = 0f
-          },
+          onDragEnd = { finishDrag() },
+          onDragCancel = { cancelDrag() },
         )
       }
       .testTag("timeline_clip_${clip.id}"),
@@ -679,6 +810,42 @@ private fun TimelineClipView(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+      if (isSelected && !track.isLocked) {
+        Box(
+          modifier = Modifier
+            .size(width = 20.dp, height = 22.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(VantaColors.DeepInk.copy(alpha = 0.72f))
+            .pointerInput(clip.id, pps, clip.timelineStartTicks, trackIndex) {
+              detectDragGestures(
+                onDragStart = {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  isDragging = true
+                  dragOffsetXpx = 0f
+                  dragOffsetYpx = 0f
+                  onDragTargetChanged(true, track.id)
+                },
+                onDrag = { change, dragAmount ->
+                  change.consume()
+                  dragOffsetXpx += dragAmount.x
+                  dragOffsetYpx += dragAmount.y
+                  onDragTargetChanged(true, computeTargetTrack().id)
+                },
+                onDragEnd = { finishDrag() },
+                onDragCancel = { cancelDrag() },
+              )
+            }
+            .testTag("timeline_clip_drag_handle_${clip.id}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Default.DragIndicator,
+            contentDescription = "Drag Clip",
+            tint = VantaColors.AccentBlue,
+            modifier = Modifier.size(13.dp),
+          )
+        }
+      }
       Text(
         text = clip.label,
         style = MaterialTheme.typography.labelSmall,
@@ -690,6 +857,16 @@ private fun TimelineClipView(
           .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(4.dp))
           .padding(horizontal = 5.dp, vertical = 1.dp),
       )
+      if (clip.velocity.isReversed) {
+        Text(
+          text = "REV",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.PlayheadNeedle,
+          modifier = Modifier
+            .background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+      }
       if (clip.effects.isNotEmpty()) {
         Text(
           text = "FX·${clip.effects.size}",
@@ -708,6 +885,26 @@ private fun TimelineClipView(
           modifier = Modifier
             .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
             .padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+      }
+    }
+
+    if (isDragging) {
+      val previewStart = computeDraggedStartTicks()
+      val targetTrackName = computeTargetTrack().name
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .padding(bottom = 3.dp)
+          .clip(RoundedCornerShape(4.dp))
+          .background(VantaColors.DeepInk.copy(alpha = 0.9f))
+          .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(4.dp))
+          .padding(horizontal = 6.dp, vertical = 1.dp),
+      ) {
+        Text(
+          text = "${Timebase.formatCompactDuration(previewStart)} · $targetTrackName",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.AccentBlue,
         )
       }
     }
@@ -760,7 +957,7 @@ private fun TimelineClipView(
               .width(2.5.dp)
               .height(16.dp)
               .clip(CircleShape)
-              .background(VantaColors.OledBlack),
+              .background(VantaColors.DeepInk),
           )
         }
       }
@@ -796,7 +993,7 @@ private fun TimelineClipView(
               .width(2.5.dp)
               .height(16.dp)
               .clip(CircleShape)
-              .background(VantaColors.OledBlack),
+              .background(VantaColors.DeepInk),
           )
         }
       }
@@ -813,16 +1010,24 @@ private fun TimelineToolPill(
   active: Boolean = false,
   onClick: () -> Unit,
 ) {
-  val bg = when {
-    active -> VantaColors.AccentBlueMuted
-    enabled -> VantaColors.ControlSurface
-    else -> VantaColors.PanelSurface
-  }
-  val contentColor = when {
-    !enabled -> VantaColors.SilverMuted.copy(alpha = 0.38f)
-    active -> VantaColors.AccentBlue
-    else -> VantaColors.SilverPrimary
-  }
+  val bg by animateColorAsState(
+    targetValue = when {
+      active -> VantaColors.AccentBlueMuted
+      enabled -> VantaColors.ControlSurface
+      else -> VantaColors.PanelSurface
+    },
+    animationSpec = tween(160),
+    label = "tool_pill_bg",
+  )
+  val contentColor by animateColorAsState(
+    targetValue = when {
+      !enabled -> VantaColors.SilverMuted.copy(alpha = 0.38f)
+      active -> VantaColors.AccentBlue
+      else -> VantaColors.SilverPrimary
+    },
+    animationSpec = tween(160),
+    label = "tool_pill_fg",
+  )
   Row(
     modifier = Modifier
       .height(26.dp)

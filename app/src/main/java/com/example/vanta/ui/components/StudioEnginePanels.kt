@@ -1,5 +1,7 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -224,7 +226,7 @@ fun VelocityGraphPanel(
         .fillMaxWidth()
         .height(110.dp)
         .clip(RoundedCornerShape(10.dp))
-        .background(VantaColors.OledBlack)
+        .background(VantaColors.AppBackground)
         .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
         .pointerInput(clip.id) {
           detectTapGestures { offset ->
@@ -377,7 +379,7 @@ fun RippleEnginePanel(
         modifier = Modifier
           .size(86.dp)
           .clip(RoundedCornerShape(10.dp))
-          .background(VantaColors.OledBlack)
+          .background(VantaColors.AppBackground)
           .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
           .pointerInput(clip.id) {
             detectTapGestures { offset ->
@@ -557,22 +559,33 @@ fun StudioChoiceChip(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
+  val bg by animateColorAsState(
+    targetValue = if (selected) VantaColors.AccentBlueMuted else VantaColors.ControlSurface,
+    animationSpec = tween(140),
+    label = "chip_bg",
+  )
+  val border by animateColorAsState(
+    targetValue = if (selected) VantaColors.AccentBlue.copy(alpha = 0.78f) else VantaColors.HairlineBorder,
+    animationSpec = tween(140),
+    label = "chip_border",
+  )
+  val textColor by animateColorAsState(
+    targetValue = if (selected) VantaColors.SilverPrimary else VantaColors.SilverSecondary,
+    animationSpec = tween(140),
+    label = "chip_text",
+  )
   Box(
     modifier = modifier
-      .clip(RoundedCornerShape(8.dp))
-      .background(if (selected) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-      .border(
-        1.dp,
-        if (selected) VantaColors.AccentBlue.copy(alpha = 0.75f) else VantaColors.HairlineBorder,
-        RoundedCornerShape(8.dp),
-      )
+      .clip(RoundedCornerShape(10.dp))
+      .background(bg)
+      .border(1.dp, border, RoundedCornerShape(10.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 9.dp, vertical = 5.dp),
   ) {
     Text(
       text = label,
       style = VantaMonoSmallStyle,
-      color = if (selected) VantaColors.SilverPrimary else VantaColors.SilverSecondary,
+      color = textColor,
     )
   }
 }

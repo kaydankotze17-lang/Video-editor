@@ -35,11 +35,12 @@ class VantaPlaybackController(context: Context) {
 
   private fun buildSmoothLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
     .setBufferDurationsMs(
-      /* minBufferMs = */ 1500,
-      /* maxBufferMs = */ 12_000,
-      /* bufferForPlaybackMs = */ 120,
-      /* bufferForPlaybackAfterRebufferMs = */ 350,
+      /* minBufferMs = */ 750,
+      /* maxBufferMs = */ 3000,
+      /* bufferForPlaybackMs = */ 80,
+      /* bufferForPlaybackAfterRebufferMs = */ 200,
     )
+    .setBackBuffer(400, false)
     .setPrioritizeTimeOverSizeThresholds(true)
     .build()
 
@@ -81,7 +82,7 @@ class VantaPlaybackController(context: Context) {
     forceSeek: Boolean = false,
     useExactSeek: Boolean = false,
   ) {
-    val wantClosest = !isPlaying && !useExactSeek
+    val wantClosest = !useExactSeek
     if (lastUseClosestSync != wantClosest) {
       lastUseClosestSync = wantClosest
       val params = if (wantClosest) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
@@ -97,58 +98,69 @@ class VantaPlaybackController(context: Context) {
   }
 
   /**
-   * Returns the authoritative timeline tick derived from ExoPlayer's real hardware playback position
-   * when playing a linear-speed video or audio clip, or null if VSync wall-clock should drive playhead
-   * (e.g., still images, gaps, or non-linear velocity ramps).
+   * Returns the hardware clock timeline tick using zero-allocation clip lookup when playing
+   * a linear-speed video or audio clip, or null when wall-clock handles progression (images,
+   * gaps, velocity curves, reverse, or freeze frames).
    */
   fun readMasterTimelineTicks(project: VantaProject, currentPlayheadTicks: Long): Long? {
-    val visualState = TimelineEngine.evaluateActiveVisualClip(project, currentPlayheadTicks)
-    if (visualState != null && visualState.asset?.type == MediaType.VIDEO) {
-      val clip = visualState.clip
-      if (activeVideoClipId != clip.id) return currentPlayheadTicks
-      if (clip.velocity.preset != VelocityPreset.NORMAL || clip.velocity.isReversed || clip.velocity.isTimeFreeze) {
-        return null
-      }
-      return when (videoPlayer.playbackState) {
-        Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
-        Player.STATE_ENDED -> clip.timelineEndTicks + 1L
-        Player.STATE_READY -> {
-          if (!videoPlayer.isPlaying) return currentPlayheadTicks
-          val srcTicks = Timebase.millisToTicks(videoPlayer.currentPosition.coerceAtLeast(0L))
-          val speed = clip.speed.coerceIn(0.1f, 8.0f)
-          val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
-          val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
-          if (srcTicks >= clip.sourceOutTicks) {
-            clip.timelineEndTicks + 1L
-          } else {
-            computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
-          }
+    val activeVisual = TimelineEngine.findActiveVisualClip(project, currentPlayheadTicks)
+    if (activeVisual != null) {
+      val clip = activeVisual.second
+      val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+      if (asset?.type == MediaType.VIDEO) {
+        if (activeVideoClipId != clip.id) return currentPlayheadTicks
+        if (clip.velocity.preset != VelocityPreset.NORMAL ||
+          clip.velocity.isReversed ||
+          clip.velocity.isTimeFreeze ||
+          clip.velocity.points.size > 2
+        ) {
+          return null
         }
-        else -> currentPlayheadTicks
+        return when (videoPlayer.playbackState) {
+          Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
+          Player.STATE_ENDED -> clip.timelineEndTicks + 1L
+          Player.STATE_READY -> {
+            if (!videoPlayer.isPlaying) return currentPlayheadTicks
+            val posMs = videoPlayer.currentPosition.coerceAtLeast(0L)
+            val srcTicks = Timebase.millisToTicks(posMs)
+            val speed = clip.speed.coerceIn(0.1f, 8.0f)
+            val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
+            val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
+            if (srcTicks >= clip.sourceOutTicks) {
+              clip.timelineEndTicks + 1L
+            } else {
+              computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+            }
+          }
+          else -> currentPlayheadTicks
+        }
       }
     }
 
-    val audioStates = TimelineEngine.evaluateActiveAudioClips(project, currentPlayheadTicks)
-    val activeAudio = audioStates.firstOrNull { it.asset != null }
+    val activeAudio = TimelineEngine.findActiveAudioClip(project, currentPlayheadTicks)
     if (activeAudio != null) {
-      val clip = activeAudio.clip
-      if (activeAudioClipId != clip.id) return currentPlayheadTicks
-      return when (audioPlayer.playbackState) {
-        Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
-        Player.STATE_ENDED -> clip.timelineEndTicks + 1L
-        Player.STATE_READY -> {
-          if (!audioPlayer.isPlaying) return currentPlayheadTicks
-          val srcTicks = Timebase.millisToTicks(audioPlayer.currentPosition.coerceAtLeast(0L))
-          val speed = clip.speed.coerceIn(0.1f, 8.0f)
-          val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
-          val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
-          if (srcTicks >= clip.sourceOutTicks) {
-            clip.timelineEndTicks + 1L
-          } else {
-            computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+      val clip = activeAudio.second
+      val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+      if (asset != null) {
+        if (activeAudioClipId != clip.id) return currentPlayheadTicks
+        return when (audioPlayer.playbackState) {
+          Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
+          Player.STATE_ENDED -> clip.timelineEndTicks + 1L
+          Player.STATE_READY -> {
+            if (!audioPlayer.isPlaying) return currentPlayheadTicks
+            val posMs = audioPlayer.currentPosition.coerceAtLeast(0L)
+            val srcTicks = Timebase.millisToTicks(posMs)
+            val speed = clip.speed.coerceIn(0.1f, 8.0f)
+            val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
+            val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
+            if (srcTicks >= clip.sourceOutTicks) {
+              clip.timelineEndTicks + 1L
+            } else {
+              computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+            }
           }
+          else -> currentPlayheadTicks
         }
-        else -> currentPlayheadTicks
       }
     }
 
@@ -177,12 +189,13 @@ class VantaPlaybackController(context: Context) {
       videoPlayer.prepare()
     }
 
+    val isFrameSteppedMode = visualState.clip.velocity.isReversed || visualState.clip.velocity.isTimeFreeze
     val relNorm = ((visualState.sourcePositionTicks - visualState.clip.sourceInTicks).toFloat() /
       visualState.clip.sourceDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
     val curveSpeed = VelocityEngine.evaluateSpeedAt(visualState.clip.velocity, relNorm)
     val speed = (visualState.clip.speed * curveSpeed).coerceIn(0.25f, 4.0f)
     val pitch = visualState.audio.pitch.coerceIn(0.5f, 2.0f)
-    if (abs(lastVideoSpeed - speed) > 0.04f || abs(lastVideoPitch - pitch) > 0.04f) {
+    if (!isFrameSteppedMode && (abs(lastVideoSpeed - speed) > 0.04f || abs(lastVideoPitch - pitch) > 0.04f)) {
       lastVideoSpeed = speed
       lastVideoPitch = pitch
       videoPlayer.playbackParameters = PlaybackParameters(speed, pitch)
@@ -193,7 +206,7 @@ class VantaPlaybackController(context: Context) {
     val allAudioTracksMuted = audioStates.none { it.clip.groupId == visualState.clip.groupId }
     val shouldMuteVideo = visualState.clip.groupId != null && (managedByAudioTrack || allAudioTracksMuted)
 
-    val targetVolume = if (shouldMuteVideo || visualState.audio.isMuted) {
+    val targetVolume = if (shouldMuteVideo || visualState.audio.isMuted || isFrameSteppedMode) {
       0f
     } else {
       dbToLinear(visualState.audio.volumeDb)
@@ -203,20 +216,21 @@ class VantaPlaybackController(context: Context) {
     }
 
     val targetMs = Timebase.ticksToMillis(visualState.sourcePositionTicks)
+    val curPosMs = videoPlayer.currentPosition
     val shouldSeek = when {
       forceSeek || clipChanged -> true
-      !isPlaying -> abs(videoPlayer.currentPosition - targetMs) > 35L
-      visualState.clip.velocity.isReversed || visualState.clip.velocity.isTimeFreeze ->
-        abs(videoPlayer.currentPosition - targetMs) > 120L
+      !isPlaying -> abs(curPosMs - targetMs) > 35L
+      isFrameSteppedMode -> abs(curPosMs - targetMs) >= 42L
       else -> false
     }
     if (shouldSeek) {
       videoPlayer.seekTo(targetMs)
     }
 
-    if (isPlaying && !videoPlayer.isPlaying && videoPlayer.playbackState != Player.STATE_ENDED) {
+    val shouldPlayForward = isPlaying && !isFrameSteppedMode
+    if (shouldPlayForward && !videoPlayer.isPlaying && videoPlayer.playbackState != Player.STATE_ENDED) {
       videoPlayer.play()
-    } else if (!isPlaying && videoPlayer.isPlaying) {
+    } else if (!shouldPlayForward && videoPlayer.isPlaying) {
       videoPlayer.pause()
     }
   }

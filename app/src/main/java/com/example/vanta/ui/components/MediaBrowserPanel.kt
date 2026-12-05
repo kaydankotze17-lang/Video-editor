@@ -1,5 +1,11 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +39,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,19 +93,22 @@ fun MediaBrowserPanel(
       modifier = Modifier
         .fillMaxWidth()
         .height(38.dp)
-        .background(VantaColors.StudioCanvas)
+        .background(VantaColors.PanelHeader)
         .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       LeftPanelTab.entries.forEach { tab ->
         val selected = state.leftTab == tab
+        val tabBg by animateColorAsState(if (selected) VantaColors.SilverPrimary else VantaColors.ControlSurface, tween(140), label = "left_tab_bg")
+        val tabBorder by animateColorAsState(if (selected) VantaColors.SilverPrimary else VantaColors.HairlineBorder, tween(140), label = "left_tab_border")
+        val tabFg by animateColorAsState(if (selected) VantaColors.DeepInk else VantaColors.SilverSecondary, tween(140), label = "left_tab_fg")
         Box(
           modifier = Modifier
             .height(26.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) VantaColors.SilverPrimary else VantaColors.ControlSurface)
-            .border(1.dp, if (selected) VantaColors.SilverPrimary else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(tabBg)
+            .border(1.dp, tabBorder, RoundedCornerShape(10.dp))
             .clickable { onSelectTab(tab) }
             .padding(horizontal = 10.dp)
             .testTag("left_tab_${tab.name.lowercase()}"),
@@ -107,7 +117,7 @@ fun MediaBrowserPanel(
           Text(
             text = tab.label,
             style = VantaMonoSmallStyle,
-            color = if (selected) VantaColors.OledBlack else VantaColors.SilverSecondary,
+            color = tabFg,
           )
         }
       }
@@ -123,45 +133,52 @@ fun MediaBrowserPanel(
       )
     }
 
-    when (state.leftTab) {
-      LeftPanelTab.MEDIA -> MediaPoolContent(
-        assets = state.project.mediaPool,
-        selectedMediaId = state.selectedMediaId,
-        onImportVisualMedia = onImportVisualMedia,
-        onImportAudio = onImportAudio,
-        onSelectAsset = onSelectAsset,
-        onAppendAssetToTimeline = onAppendAssetToTimeline,
-      )
-      LeftPanelTab.AUDIO -> VantaAudioPanel(
-        state = state,
-        onSelectCategory = onSelectAudioCategory,
-        onToggleFavorite = onToggleAudioFavorite,
-        onAddLibraryTrack = onAddLibraryTrack,
-        onImportAudio = onImportAudio,
-        modifier = Modifier.fillMaxSize(),
-      )
-      LeftPanelTab.MARKERS -> MarkersListContent(
-        markers = state.project.activeSequence.markers,
-        rate = state.project.activeSequence.frameRate,
-        onAddMarkerAtPlayhead = onAddMarkerAtPlayhead,
-        onSeekToMarker = onSeekToMarker,
-        onRemoveMarker = onRemoveMarker,
-      )
-      LeftPanelTab.AI -> VantaAiToolsPanel(
-        state = state,
-        onBeatDetection = onBeatDetection,
-        onSceneDetection = onSceneDetection,
-        onMotionTracking = onMotionTracking,
-        onAutoReframe = onAutoReframe,
-        onColorMatch = onColorMatch,
-        onAudioCleanup = onAudioCleanup,
-        onUpdateQuality = onUpdateQuality,
-        modifier = Modifier.fillMaxSize(),
-      )
-      LeftPanelTab.SYSTEM -> SystemCapabilitiesContent(
-        capabilities = state.deviceCapabilities,
-        onOpenRoadmap = onOpenRoadmap,
-      )
+    AnimatedContent(
+      targetState = state.leftTab,
+      transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+      label = "left_tab_content",
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) { tab ->
+      when (tab) {
+        LeftPanelTab.MEDIA -> MediaPoolContent(
+          assets = state.project.mediaPool,
+          selectedMediaId = state.selectedMediaId,
+          onImportVisualMedia = onImportVisualMedia,
+          onImportAudio = onImportAudio,
+          onSelectAsset = onSelectAsset,
+          onAppendAssetToTimeline = onAppendAssetToTimeline,
+        )
+        LeftPanelTab.AUDIO -> VantaAudioPanel(
+          state = state,
+          onSelectCategory = onSelectAudioCategory,
+          onToggleFavorite = onToggleAudioFavorite,
+          onAddLibraryTrack = onAddLibraryTrack,
+          onImportAudio = onImportAudio,
+          modifier = Modifier.fillMaxSize(),
+        )
+        LeftPanelTab.MARKERS -> MarkersListContent(
+          markers = state.project.activeSequence.markers,
+          rate = state.project.activeSequence.frameRate,
+          onAddMarkerAtPlayhead = onAddMarkerAtPlayhead,
+          onSeekToMarker = onSeekToMarker,
+          onRemoveMarker = onRemoveMarker,
+        )
+        LeftPanelTab.AI -> VantaAiToolsPanel(
+          state = state,
+          onBeatDetection = onBeatDetection,
+          onSceneDetection = onSceneDetection,
+          onMotionTracking = onMotionTracking,
+          onAutoReframe = onAutoReframe,
+          onColorMatch = onColorMatch,
+          onAudioCleanup = onAudioCleanup,
+          onUpdateQuality = onUpdateQuality,
+          modifier = Modifier.fillMaxSize(),
+        )
+        LeftPanelTab.SYSTEM -> SystemCapabilitiesContent(
+          capabilities = state.deviceCapabilities,
+          onOpenRoadmap = onOpenRoadmap,
+        )
+      }
     }
   }
 }
@@ -276,7 +293,7 @@ private fun MediaAssetRow(
     Box(
       modifier = Modifier
         .size(width = 48.dp, height = 32.dp)
-        .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+        .background(VantaColors.AppBackground, RoundedCornerShape(8.dp))
         .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp)),
       contentAlignment = Alignment.Center,
     ) {

@@ -3,17 +3,21 @@ package com.example.vanta
 import com.example.vanta.core.model.CameraMovementPreset
 import com.example.vanta.core.model.ColorAdjustments
 import com.example.vanta.core.model.CompositorNodeType
+import com.example.vanta.core.model.FrameInterpolationMode
 import com.example.vanta.core.model.FxCategory
 import com.example.vanta.core.model.MediaAsset
 import com.example.vanta.core.model.MediaType
 import com.example.vanta.core.model.RippleSettings
 import com.example.vanta.core.model.RippleStyle
+import com.example.vanta.core.model.TrackType
 import com.example.vanta.core.model.VantaProject
 import com.example.vanta.core.model.VelocityPreset
 import com.example.vanta.core.time.RationalRate
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.engine.camera.CameraEngine
+import com.example.vanta.engine.fx.FxSuite
 import com.example.vanta.engine.fx.VantaFxCatalog
+import com.example.vanta.engine.fx.VantaSuiteCatalog
 import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.engine.timeline.TimelineEngine
 import com.example.vanta.engine.velocity.VelocityEngine
@@ -150,5 +154,101 @@ class VantaEnginesTest {
     assertEquals(1, restoredClip.effects.size)
     assertEquals(4, restoredClip.nodeGraph.nodes.size)
     assertTrue(evaluated!!.transform.scale >= 1.0f)
+  }
+
+  @Test
+  fun `suite catalog provides 50 CapCut, 50 Alight Motion, and 50 After Effects valid offline features`() {
+    assertEquals(50, VantaSuiteCatalog.capcutFeatures.size)
+    assertEquals(50, VantaSuiteCatalog.alightMotionFeatures.size)
+    assertEquals(50, VantaSuiteCatalog.afterEffectsFeatures.size)
+    assertEquals(150, VantaSuiteCatalog.allFeatures.size)
+
+    assertTrue(VantaSuiteCatalog.capcutFeatures.all { it.suite == FxSuite.CAPCUT })
+    assertTrue(VantaSuiteCatalog.alightMotionFeatures.all { it.suite == FxSuite.ALIGHT_MOTION })
+    assertTrue(VantaSuiteCatalog.afterEffectsFeatures.all { it.suite == FxSuite.AFTER_EFFECTS })
+
+    val uniqueIds = VantaSuiteCatalog.allFeatures.map { it.id }.toSet()
+    assertEquals(150, uniqueIds.size)
+
+    val validFxIds = VantaFxCatalog.allEffects.map { it.fxId }.toSet()
+    VantaSuiteCatalog.allFeatures.forEach { feature ->
+      feature.effectIds.forEach { fxId ->
+        assertTrue("Unknown fxId '$fxId' in suite feature '${feature.id}'", fxId in validFxIds)
+      }
+    }
+    assertTrue(VantaSuiteCatalog.quickPicks.isNotEmpty())
+  }
+
+  @Test
+  fun `optical flow slow-mo and smooth reverse presets evaluate monotonically`() {
+    val twixtor = VelocityEngine.presetProfile(VelocityPreset.TWIXTOR_OPTICAL_SLOW)
+    assertEquals(FrameInterpolationMode.OPTICAL_FLOW, twixtor.interpolationMode)
+    assertTrue(VelocityEngine.evaluateSpeedAt(twixtor, 0.5f) < 0.35f)
+
+    listOf(
+      VelocityPreset.REVERSE_FLOW,
+      VelocityPreset.REVERSE_OPTICAL_SLOW,
+      VelocityPreset.REVERSE_WHIP,
+    ).forEach { revPreset ->
+      val prof = VelocityEngine.presetProfile(revPreset)
+      assertTrue("${revPreset.name} should be reversed", prof.isReversed)
+      assertEquals(FrameInterpolationMode.OPTICAL_FLOW, prof.interpolationMode)
+      val t0 = VelocityEngine.mapTimelineProgressToSourceTick(prof, 0f, 1000L, 9000L)
+      val tMid = VelocityEngine.mapTimelineProgressToSourceTick(prof, 0.5f, 1000L, 9000L)
+      val t1 = VelocityEngine.mapTimelineProgressToSourceTick(prof, 1f, 1000L, 9000L)
+      assertEquals(9000L, t0)
+      assertEquals(1000L, t1)
+      assertTrue(tMid in 1001L..8999L)
+    }
+
+    listOf(
+      VelocityPreset.AE_TIMEWARP,
+      VelocityPreset.CAPCUT_HERO,
+      VelocityPreset.CAPCUT_MONTAGE,
+      VelocityPreset.ALIGHT_ELASTIC,
+    ).forEach { preset ->
+      val prof = VelocityEngine.presetProfile(preset)
+      assertEquals(FrameInterpolationMode.OPTICAL_FLOW, prof.interpolationMode)
+      assertTrue(VelocityEngine.averageSpeed(prof) > 0f)
+    }
+  }
+
+  @Test
+  fun `timeline engine allocation-free lookup helpers resolve visual, audio, and sync needs`() {
+    val videoAsset = MediaAsset(
+      displayName = "v.mp4",
+      uriString = "content://video/3",
+      mimeType = "video/mp4",
+      type = MediaType.VIDEO,
+      durationTicks = Timebase.secondsToTicks(4.0),
+      frameRate = RationalRate.FPS_60,
+    )
+    val audioAsset = MediaAsset(
+      displayName = "a.mp3",
+      uriString = "content://audio/3",
+      mimeType = "audio/mpeg",
+      type = MediaType.AUDIO,
+      durationTicks = Timebase.secondsToTicks(4.0),
+    )
+    val baseProj = VantaProject.createNew().copy(mediaPool = listOf(videoAsset, audioAsset))
+    val (p1, vClip) = TimelineEngine.addAssetToTimeline(baseProj, videoAsset)
+    val (p2, aClip) = TimelineEngine.addAssetToTimeline(p1, audioAsset)
+
+    val foundVisual = TimelineEngine.findActiveVisualClip(p2, Timebase.secondsToTicks(1.0))
+    val foundAudio = TimelineEngine.findActiveAudioClip(p2, Timebase.secondsToTicks(1.0))
+
+    assertNotNull(foundVisual)
+    assertNotNull(foundAudio)
+    assertEquals(vClip!!.id, foundVisual!!.second.id)
+    assertEquals(aClip!!.id, foundAudio!!.second.id)
+    assertEquals(TrackType.VIDEO, foundVisual.first.type)
+    assertEquals(TrackType.AUDIO, foundAudio.first.type)
+
+    // Plain 1.0x clips require no continuous IPC sync during playback
+    assertFalse(TimelineEngine.playbackRequiresContinuousSync(foundVisual.second, foundAudio.second))
+
+    // Reversed or velocity-ramped clip requires continuous sync
+    val reversedClip = foundVisual.second.copy(velocity = VelocityEngine.presetProfile(VelocityPreset.REVERSE_FLOW))
+    assertTrue(TimelineEngine.playbackRequiresContinuousSync(reversedClip, foundAudio.second))
   }
 }

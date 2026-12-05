@@ -59,6 +59,7 @@ import com.example.vanta.engine.export.ExportUiProgress
 import com.example.vanta.engine.export.VantaExportEngine
 import com.example.vanta.engine.fx.FxCatalogEntry
 import com.example.vanta.engine.fx.SignaturePresetDefinition
+import com.example.vanta.engine.fx.StudioSuiteFeature
 import com.example.vanta.engine.fx.VantaFxCatalog
 import com.example.vanta.engine.history.UndoRedoManager
 import com.example.vanta.engine.nodes.NodeCompositorEngine
@@ -103,6 +104,7 @@ enum class BottomDockPane(val label: String) {
 
 enum class EffectsSubTab(val label: String) {
   LIBRARY("Effects"),
+  SLOW_MO("Slow-Mo & Rev"),
   CUSTOMIZE("Customize"),
   NODES("Node Studio"),
 }
@@ -166,6 +168,7 @@ data class VantaStudioUiState(
   val favoriteAudioIds: Set<String> = emptySet(),
   val favoriteFxIds: Set<String> = emptySet(),
   val recentFxIds: List<String> = emptyList(),
+  val appliedSuiteIds: Map<String, Set<String>> = emptyMap(),
   val copiedEffectsStack: List<ClipEffectItem> = emptyList(),
   val nodePresets: List<NodeGraphPreset> = NodePresetRepository.builtInPresets,
   val copiedNodes: List<CompositorNode> = emptyList(),
@@ -510,14 +513,16 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     val startTick = if (curTick >= seqDuration) 0L else curTick
     _livePlayheadTicks.value = startTick
     _uiState.update { it.copy(isPlaying = true, playheadTicks = startTick) }
-    playbackController.syncState(_uiState.value.project, startTick, isPlaying = true, forceSeek = true, useExactSeek = true)
+    playbackController.syncState(_uiState.value.project, startTick, isPlaying = true, forceSeek = true, useExactSeek = false)
 
     playbackJob?.cancel()
     playbackJob = viewModelScope.launch {
       var lastNanos = SystemClock.elapsedRealtimeNanos()
-      var lastClipId = TimelineEngine.evaluateActiveVisualClip(_uiState.value.project, startTick)?.clip?.id
-      var lastAudioId = TimelineEngine.evaluateActiveAudioClips(_uiState.value.project, startTick).firstOrNull()?.clip?.id
+      var smoothedTick = startTick
+      var lastClipId = TimelineEngine.findActiveVisualClip(_uiState.value.project, startTick)?.second?.id
+      var lastAudioId = TimelineEngine.findActiveAudioClip(_uiState.value.project, startTick)?.second?.id
       var lastParamSyncMs = SystemClock.elapsedRealtime()
+      val snapThresholdTicks = Timebase.millisToTicks(150L)
 
       while (isActive && _uiState.value.isPlaying) {
         delay(16L)
@@ -526,18 +531,31 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         lastNanos = now
 
         val cur = _uiState.value
-        val curLive = _livePlayheadTicks.value
         val maxTicks = cur.project.activeSequence.durationTicks
-        val masterTick = playbackController.readMasterTimelineTicks(cur.project, curLive)
-        val nextTick = masterTick ?: (curLive + Timebase.secondsToTicks(deltaSec))
+        val steppedTick = smoothedTick + Timebase.secondsToTicks(deltaSec)
+        val masterTick = playbackController.readMasterTimelineTicks(cur.project, smoothedTick)
+        val nextTick = if (masterTick == null) {
+          steppedTick
+        } else if (masterTick >= maxTicks) {
+          masterTick
+        } else {
+          val drift = masterTick - steppedTick
+          if (abs(drift) > snapThresholdTicks) {
+            masterTick
+          } else {
+            (steppedTick + (drift * 0.22).roundToLong()).coerceAtLeast(0L)
+          }
+        }
+        smoothedTick = nextTick
 
         if (nextTick >= maxTicks) {
           if (cur.isLoopEnabled && maxTicks > 0L) {
+            smoothedTick = 0L
             _livePlayheadTicks.value = 0L
             _uiState.update { it.copy(playheadTicks = 0L) }
-            playbackController.syncState(cur.project, 0L, isPlaying = true, forceSeek = true, useExactSeek = true)
-            lastClipId = TimelineEngine.evaluateActiveVisualClip(cur.project, 0L)?.clip?.id
-            lastAudioId = TimelineEngine.evaluateActiveAudioClips(cur.project, 0L).firstOrNull()?.clip?.id
+            playbackController.syncState(cur.project, 0L, isPlaying = true, forceSeek = true, useExactSeek = false)
+            lastClipId = TimelineEngine.findActiveVisualClip(cur.project, 0L)?.second?.id
+            lastAudioId = TimelineEngine.findActiveAudioClip(cur.project, 0L)?.second?.id
           } else {
             _livePlayheadTicks.value = maxTicks
             _uiState.update { it.copy(playheadTicks = maxTicks, isPlaying = false) }
@@ -546,22 +564,26 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           }
         } else {
           _livePlayheadTicks.value = nextTick
-          val nextVisual = TimelineEngine.evaluateActiveVisualClip(cur.project, nextTick)
-          val nextAudio = TimelineEngine.evaluateActiveAudioClips(cur.project, nextTick).firstOrNull()
-          val clipChanged = nextVisual?.clip?.id != lastClipId || nextAudio?.clip?.id != lastAudioId
+          val nextVisualClip = TimelineEngine.findActiveVisualClip(cur.project, nextTick)?.second
+          val nextAudioClip = TimelineEngine.findActiveAudioClip(cur.project, nextTick)?.second
+          val clipChanged = nextVisualClip?.id != lastClipId || nextAudioClip?.id != lastAudioId
           val nowMs = SystemClock.elapsedRealtime()
           if (clipChanged) {
-            lastClipId = nextVisual?.clip?.id
-            lastAudioId = nextAudio?.clip?.id
+            lastClipId = nextVisualClip?.id
+            lastAudioId = nextAudioClip?.id
             _uiState.update { it.copy(playheadTicks = nextTick) }
-            playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false)
+            playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false, useExactSeek = false)
             lastParamSyncMs = nowMs
-          } else if (nowMs - lastParamSyncMs >= 90L &&
-            (nextVisual?.clip?.velocity?.preset != com.example.vanta.core.model.VelocityPreset.NORMAL ||
-              nextAudio != null)
-          ) {
-            playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false)
-            lastParamSyncMs = nowMs
+          } else {
+            val isSteppedVisual = nextVisualClip != null &&
+              (nextVisualClip.velocity.isReversed || nextVisualClip.velocity.isTimeFreeze)
+            val syncIntervalMs = if (isSteppedVisual) 55L else 110L
+            if (nowMs - lastParamSyncMs >= syncIntervalMs &&
+              TimelineEngine.playbackRequiresContinuousSync(nextVisualClip, nextAudioClip)
+            ) {
+              playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false, useExactSeek = false)
+              lastParamSyncMs = nowMs
+            }
           }
         }
       }
@@ -744,6 +766,80 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       TimelineEngine.createNestedSequenceFromClips(proj, ids, "Nested Comp $count")
     }
     _uiState.update { it.copy(selectedClipIds = emptySet(), statusMessage = "Created nested sequence") }
+  }
+
+  fun trimSelectedToPlayhead(trimStart: Boolean) {
+    val clipId = resolveOrSelectTargetClipId()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a clip on the timeline to trim") }
+      return
+    }
+    val tick = _livePlayheadTicks.value
+    var trimmed = false
+    mutateProject(if (trimStart) "Trim Start to Playhead" else "Trim End to Playhead") { proj ->
+      val next = TimelineEngine.trimClipToTick(proj, clipId, tick, trimStart)
+      trimmed = next != proj
+      next
+    }
+    if (!trimmed) {
+      _uiState.update { it.copy(statusMessage = "Place playhead inside valid trim bounds") }
+    } else {
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+    }
+  }
+
+  fun closeGapsOnSelectedTrack() {
+    val state = _uiState.value
+    val seq = state.project.activeSequence
+    val selectedId = state.selectedClipIds.firstOrNull()
+    val targetTrack = if (selectedId != null) {
+      seq.tracks.firstOrNull { t -> t.clips.any { it.id == selectedId } }
+    } else {
+      seq.tracks.firstOrNull { it.type == TrackType.VIDEO && it.clips.isNotEmpty() }
+    } ?: return
+
+    var changed = false
+    mutateProject("Close Gaps (${targetTrack.name})") { proj ->
+      val next = TimelineEngine.closeGapsOnTrack(proj, targetTrack.id)
+      changed = next != proj
+      next
+    }
+    _uiState.update {
+      it.copy(statusMessage = if (changed) "Closed gaps on ${targetTrack.name}" else "No gaps on ${targetTrack.name}")
+    }
+    if (changed) syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun cycleSelectedSpeed() {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    val currentSpeed = _uiState.value.primarySelectedClip?.speed ?: 1.0f
+    val presets = listOf(0.5f, 1.0f, 1.5f, 2.0f)
+    val nextSpeed = presets.firstOrNull { it > currentSpeed + 0.05f } ?: presets.first()
+    updateSelectedSpeed(nextSpeed)
+    _uiState.update { it.copy(statusMessage = "Clip speed set to %.1fx".format(nextSpeed)) }
+  }
+
+  fun applySelectedLookToTrack() {
+    val clipId = resolveOrSelectTargetClipId()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Select a styled clip first") }
+      return
+    }
+    var applied = false
+    mutateProject("Apply Look to Track") { proj ->
+      val next = TimelineEngine.applyStyleToTrackClips(proj, clipId)
+      applied = next != proj
+      next
+    }
+    _uiState.update {
+      it.copy(
+        statusMessage = if (applied) {
+          "Synced FX, color & node graph to all clips on track"
+        } else {
+          "Add 2+ clips on the track to sync look"
+        },
+      )
+    }
   }
 
   fun addTrack(type: TrackType) = mutateProject("Add ${type.name} Track") { TimelineEngine.addTrack(it, type) }
@@ -1098,6 +1194,186 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       }
     }
     _uiState.update { it.copy(statusMessage = "Imported '${preset.name}' effects") }
+  }
+
+  fun applySuiteFeature(feature: StudioSuiteFeature) {
+    val clipId = resolveOrSelectTargetClipId()
+    if (clipId == null) {
+      _uiState.update { it.copy(statusMessage = "Import a video or photo first to apply '${feature.name}'") }
+      return
+    }
+    val fxItems = feature.effectIds.mapNotNull { fxId ->
+      VantaFxCatalog.allEffects.firstOrNull { it.fxId == fxId }?.let { VantaFxCatalog.instantiateEffect(it) }
+    }
+    val ccAdjust = feature.ccPresetName?.let { name ->
+      VantaFxCatalog.ccPresets.firstOrNull { it.name == name }?.adjustments
+    } ?: feature.colorDelta
+
+    var timingChanged = false
+    mutateProject("${feature.suite.label}: ${feature.name}") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val nextVelocity = when {
+          feature.velocityPreset != null -> VelocityEngine.presetProfile(feature.velocityPreset).let { prof ->
+            if (feature.forceReverse != null) prof.copy(isReversed = feature.forceReverse) else prof
+          }
+          feature.forceReverse != null -> clip.velocity.copy(
+            isReversed = feature.forceReverse,
+            interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+            motionBlurAmount = maxOf(clip.velocity.motionBlurAmount, 0.35f),
+          )
+          else -> clip.velocity
+        }
+        if (nextVelocity != clip.velocity) timingChanged = true
+
+        val nextCamera = feature.cameraPreset?.let { CameraEngine.presetDefaults(it) } ?: clip.camera
+        val nextRipple = feature.rippleStyle?.let { st ->
+          clip.ripple.copy(enabled = true, style = st, strength = maxOf(clip.ripple.strength, 0.45f))
+        } ?: clip.ripple
+        val nextQuality = if (feature.smartSharpen > 0f) {
+          clip.quality.copy(
+            smartSharpen = maxOf(clip.quality.smartSharpen, feature.smartSharpen),
+            detailEnhance = maxOf(clip.quality.detailEnhance, feature.smartSharpen * 0.7f),
+            antiAlias = true,
+          )
+        } else {
+          clip.quality
+        }
+        val nextAnime = feature.animeBoost?.let { boost ->
+          clip.animeFx.copy(
+            auraColor = if (boost.auraIntensity > 0f) boost.auraColor else clip.animeFx.auraColor,
+            auraIntensity = maxOf(clip.animeFx.auraIntensity, boost.auraIntensity),
+            speedLines = maxOf(clip.animeFx.speedLines, boost.speedLines),
+            letterboxRatio = maxOf(clip.animeFx.letterboxRatio, boost.letterboxRatio),
+            vhsRetro = maxOf(clip.animeFx.vhsRetro, boost.vhsRetro),
+            mangaInk = maxOf(clip.animeFx.mangaInk, boost.mangaInk),
+            impactInvert = maxOf(clip.animeFx.impactInvert, boost.impactInvert),
+            beatPulseStrength = maxOf(clip.animeFx.beatPulseStrength, boost.beatPulseStrength),
+            particleTheme = if (boost.particleTheme != com.example.vanta.core.model.AnimeParticleTheme.NONE) {
+              boost.particleTheme
+            } else {
+              clip.animeFx.particleTheme
+            },
+            particleDensity = maxOf(clip.animeFx.particleDensity, boost.particleDensity),
+            introTransition = if (boost.introTransition != com.example.vanta.core.model.AnimeTransitionStyle.NONE) {
+              boost.introTransition
+            } else {
+              clip.animeFx.introTransition
+            },
+          )
+        } ?: clip.animeFx
+
+        var nextGraph = clip.nodeGraph
+        feature.nodeTypes.take(2).forEach { nodeType ->
+          if (nextGraph.nodes.none { it.type == nodeType }) {
+            nextGraph = NodeCompositorEngine.addNode(nextGraph, nodeType)
+          }
+        }
+
+        clip.copy(
+          effects = clip.effects.filterNot { existing -> fxItems.any { it.fxId == existing.fxId } } + fxItems,
+          color = ccAdjust ?: clip.color,
+          camera = nextCamera,
+          velocity = nextVelocity,
+          speed = if (nextVelocity != clip.velocity) VelocityEngine.averageSpeed(nextVelocity) else clip.speed,
+          ripple = nextRipple,
+          quality = nextQuality,
+          animeFx = nextAnime,
+          nodeGraph = nextGraph,
+        )
+      }
+    }
+    if (timingChanged) {
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+    }
+    _uiState.update { state ->
+      val prevSet = state.appliedSuiteIds[clipId].orEmpty()
+      state.copy(
+        appliedSuiteIds = state.appliedSuiteIds + (clipId to (prevSet + feature.id)),
+        statusMessage = "Applied ${feature.suite.label} '${feature.name}'",
+      )
+    }
+  }
+
+  fun toggleSmoothReverseOnSelected() {
+    val clipId = resolveOrSelectTargetClipId() ?: run {
+      _uiState.update { it.copy(statusMessage = "Import a video or photo first to reverse") }
+      return
+    }
+    var enabledRev = false
+    mutateProject("Toggle Smooth Reverse") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        enabledRev = !clip.velocity.isReversed
+        val nextVel = clip.velocity.copy(
+          isReversed = enabledRev,
+          preset = if (enabledRev && clip.velocity.preset == VelocityPreset.NORMAL) {
+            VelocityPreset.REVERSE_FLOW
+          } else {
+            clip.velocity.preset
+          },
+          interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+          motionBlurAmount = maxOf(clip.velocity.motionBlurAmount, 0.38f),
+        )
+        clip.copy(velocity = nextVel)
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    _uiState.update {
+      it.copy(
+        statusMessage = if (enabledRev) "Smooth Optical-Flow Reverse ON" else "Forward playback restored",
+      )
+    }
+  }
+
+  fun applyOpticalSlowMo(speedMultiplier: Float) {
+    val clipId = resolveOrSelectTargetClipId() ?: run {
+      _uiState.update { it.copy(statusMessage = "Import a video or photo first for Slow-Mo") }
+      return
+    }
+    val clamped = speedMultiplier.coerceIn(0.15f, 3.0f)
+    mutateProject("Optical Slow-Mo %.2fx".format(clamped)) { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        val wasReversed = clip.velocity.isReversed
+        val profile = VelocityProfile(
+          preset = if (clamped <= 0.35f) VelocityPreset.TWIXTOR_OPTICAL_SLOW else VelocityPreset.SMOOTH_SLOW_MO,
+          points = listOf(
+            VelocityKeyframePoint(normalizedTime = 0f, speedMultiplier = (clamped * 1.4f).coerceAtMost(1.4f)),
+            VelocityKeyframePoint(normalizedTime = 0.2f, speedMultiplier = clamped),
+            VelocityKeyframePoint(normalizedTime = 0.8f, speedMultiplier = clamped),
+            VelocityKeyframePoint(normalizedTime = 1f, speedMultiplier = (clamped * 1.4f).coerceAtMost(1.4f)),
+          ),
+          isReversed = wasReversed,
+          interpolationMode = FrameInterpolationMode.OPTICAL_FLOW,
+          motionBlurAmount = if (clamped < 0.75f) 0.48f else 0.2f,
+        )
+        clip.copy(velocity = profile, speed = clamped)
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+    _uiState.update {
+      it.copy(statusMessage = "Optical Flow speed set to %.2fx".format(clamped))
+    }
+  }
+
+  fun clearEffectsOnSelected() {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    mutateProject("Clear Clip FX") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(
+          effects = emptyList(),
+          ripple = RippleSettings(),
+          camera = CameraRigSettings(),
+          animeFx = AnimeStyleConfig(),
+          color = ColorAdjustments(),
+          quality = QualityEnhancementSettings(),
+        )
+      }
+    }
+    _uiState.update { state ->
+      state.copy(
+        appliedSuiteIds = state.appliedSuiteIds - clipId,
+        statusMessage = "Cleared effects on selected clip",
+      )
+    }
   }
 
   // --- TikTok Anime / AMV / Phonk Lab ---

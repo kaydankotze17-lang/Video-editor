@@ -1,5 +1,10 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,35 +89,43 @@ fun InspectorPanel(
   val rate = state.project.activeSequence.frameRate
 
   Column(
-    modifier = modifier
-      .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder),
+    modifier = modifier.background(VantaColors.PanelSurface),
   ) {
-    // Header & Tabs
+    // Clean Studio Header & Tabs
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(36.dp)
-        .background(VantaColors.StudioCanvas)
-        .padding(horizontal = 6.dp),
+        .height(40.dp)
+        .background(VantaColors.PanelHeader)
+        .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         InspectorTab.entries.forEach { tab ->
           val selected = state.inspectorTab == tab
+          val tabBg by animateColorAsState(
+            if (selected) VantaColors.SilverPrimary else VantaColors.ControlSurface,
+            animationSpec = tween(150),
+            label = "insp_tab_bg",
+          )
+          val tabFg by animateColorAsState(
+            if (selected) VantaColors.DeepInk else VantaColors.SilverSecondary,
+            animationSpec = tween(150),
+            label = "insp_tab_fg",
+          )
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(8.dp))
-              .background(if (selected) VantaColors.ControlSurface else androidx.compose.ui.graphics.Color.Transparent)
+              .clip(RoundedCornerShape(10.dp))
+              .background(tabBg)
               .clickable { onSelectTab(tab) }
-              .padding(horizontal = 8.dp, vertical = 4.dp)
+              .padding(horizontal = 10.dp, vertical = 5.dp)
               .testTag("inspector_tab_${tab.name.lowercase()}"),
           ) {
             Text(
               text = tab.label,
               style = MaterialTheme.typography.labelMedium,
-              color = if (selected) VantaColors.SilverPrimary else VantaColors.SilverMuted,
+              color = tabFg,
             )
           }
         }
@@ -174,9 +189,10 @@ fun InspectorPanel(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(VantaColors.StudioCanvas)
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -417,9 +433,24 @@ private fun PropertySliderRow(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (onToggleKeyframe != null && hasKeyframeAtPlayhead != null) {
+          val kfBg by animateColorAsState(
+            if (hasKeyframeAtPlayhead) VantaColors.KeyframeDiamond else VantaColors.ControlSurface,
+            animationSpec = tween(140),
+            label = "kf_bg",
+          )
+          val kfBorder by animateColorAsState(
+            if (hasKeyframeAtPlayhead) VantaColors.KeyframeDiamond else VantaColors.SilverMuted,
+            animationSpec = tween(140),
+            label = "kf_border",
+          )
+          val kfScale by animateFloatAsState(
+            if (hasKeyframeAtPlayhead) 1.2f else 1f,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "kf_scale",
+          )
           Box(
             modifier = Modifier
-              .size(18.dp)
+              .size(20.dp)
               .clickable(onClick = onToggleKeyframe)
               .testTag("kf_toggle_${label.lowercase().replace(' ', '_')}"),
             contentAlignment = Alignment.Center,
@@ -427,14 +458,10 @@ private fun PropertySliderRow(
             Box(
               modifier = Modifier
                 .size(8.dp)
+                .scale(kfScale)
                 .rotate(45f)
-                .background(
-                  if (hasKeyframeAtPlayhead) VantaColors.KeyframeDiamond else VantaColors.ControlSurface,
-                )
-                .border(
-                  1.dp,
-                  if (hasKeyframeAtPlayhead) VantaColors.KeyframeDiamond else VantaColors.SilverMuted,
-                ),
+                .background(kfBg)
+                .border(1.dp, kfBorder),
             )
           }
         }

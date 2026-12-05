@@ -1,5 +1,7 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -222,14 +224,16 @@ fun AnimeLabPanel(
       ) {
         AnimePresetCategory.entries.forEach { cat ->
           val active = selectedCategory == cat
+          val catBg by animateColorAsState(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface, tween(140), label = "anm_cat_bg")
+          val catBorder by animateColorAsState(if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, tween(140), label = "anm_cat_border")
           Box(
             modifier = Modifier
-              .height(26.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-              .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+              .height(28.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(catBg)
+              .border(1.dp, catBorder, RoundedCornerShape(10.dp))
               .clickable { selectedCategory = cat }
-              .padding(horizontal = 8.dp)
+              .padding(horizontal = 9.dp)
               .testTag("anime_cat_${cat.name.lowercase()}"),
             contentAlignment = Alignment.Center,
           ) {
@@ -246,14 +250,16 @@ fun AnimeLabPanel(
       ) {
         filteredPresets.forEach { preset ->
           val isActive = anime.activePresetId == preset.id
+          val cardBg by animateColorAsState(if (isActive) VantaColors.AccentBlueMuted else VantaColors.StudioCanvas, tween(150), label = "anm_card_bg")
+          val cardBorder by animateColorAsState(if (isActive) VantaColors.AccentBlue else VantaColors.HairlineBorder, tween(150), label = "anm_card_border")
           Column(
             modifier = Modifier
-              .width(148.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(if (isActive) VantaColors.AccentBlueMuted else VantaColors.StudioCanvas)
-              .border(1.dp, if (isActive) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+              .width(152.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(cardBg)
+              .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
               .clickable { onApplyPreset(preset) }
-              .padding(7.dp)
+              .padding(8.dp)
               .testTag("anime_preset_${preset.id}"),
             verticalArrangement = Arrangement.spacedBy(3.dp),
           ) {
@@ -430,11 +436,14 @@ fun AnimeLabPanel(
               it.copy(captionText = txt, captionStyle = nextStyle)
             }
           },
-          placeholder = { Text("Enter dialogue, lyric, or @handle...", style = MaterialTheme.typography.bodySmall) },
+          placeholder = { Text("Enter dialogue, lyric, or @handle...", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted) },
           singleLine = true,
+          shape = RoundedCornerShape(10.dp),
           colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = VantaColors.AccentBlue,
             unfocusedBorderColor = VantaColors.HairlineBorder,
+            focusedContainerColor = VantaColors.PanelSurface,
+            unfocusedContainerColor = VantaColors.PanelSurface,
             focusedTextColor = VantaColors.SilverPrimary,
             unfocusedTextColor = VantaColors.SilverPrimary,
           ),

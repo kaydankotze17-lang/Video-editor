@@ -77,7 +77,7 @@ fun VantaTopBar(
     SaveStatus.RECOVERED -> VantaColors.MarkerAmber
   }
 
-  Column(modifier = modifier.fillMaxWidth().background(VantaColors.OledBlack)) {
+  Column(modifier = modifier.fillMaxWidth().background(VantaColors.PanelSurface)) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -159,7 +159,8 @@ fun VantaTopBar(
       color = VantaColors.SilverSecondary,
       modifier = Modifier
         .clip(RoundedCornerShape(12.dp))
-        .background(VantaColors.PanelSurface)
+        .background(VantaColors.ControlSurface)
+        .border(0.5.dp, VantaColors.HairlineBorder, RoundedCornerShape(12.dp))
         .clickable(onClick = onSequenceSettings)
         .padding(horizontal = 9.dp, vertical = 5.dp)
         .testTag("sequence_spec_badge"),
@@ -229,7 +230,7 @@ fun VantaTopBar(
       Text(
         text = if (state.exportProgress.isExporting) "${state.exportProgress.progressPercent}%" else "Export",
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-        color = VantaColors.OledBlack,
+        color = VantaColors.DeepInk,
       )
     }
   }
