@@ -1,5 +1,12 @@
 package com.example.vanta.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,17 +15,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -32,10 +43,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
 import com.example.vanta.core.time.RationalRate
@@ -364,26 +382,22 @@ fun CubeLutExportDialog(
 
 @Composable
 fun RoadmapStatusDialog(onDismiss: () -> Unit) {
-  val phases = listOf(
-    "Phase 1: Studio Workspace & Versioned JSON Model" to true,
-    "Phase 2: Media Importing & Multi-Track Timeline" to true,
-    "Phase 3: Playback, Trim, Split, Ripple & Undo/Redo" to true,
-    "Phase 4: VANTA 2D/3D Camera Engine" to true,
-    "Phase 5: VANTA Velocity & Bézier Graph Editor" to true,
-    "Phase 6: VANTA Ripple Distortion Engine" to true,
-    "Phase 7: VANTA CC Studio (Wheels, Sliders, .cube LUT)" to true,
-    "Phase 8: VANTA 60-Effect FX Browser & Presets" to true,
-    "Phase 9: Node Compositing Graph Engine" to true,
-    "Phase 10: VANTA Audio Library & PCM SFX Pack" to true,
-    "Phase 11: On-Device AI Beat / Scene / Track / Reframe" to true,
-    "Phase 12: Media3 Hardware MP4 Export Pipeline" to true,
+  val capabilities = listOf(
+    "Unified Offline VANTA Studio Engine (All FX + Looks + Nodes)" to true,
+    "60fps Decoupled Video Player & Timeline Scrubbing" to true,
+    "Multi-Track Timeline, Trim, Split, Ripple & Undo/Redo" to true,
+    "Node Motion Studio (Simple & Advanced Graphs)" to true,
+    "32 Built-In Anime & Phonk Looks + Kinetic Captions" to true,
+    "60 Offline Visual FX + 2D/3D Camera + Velocity Curves" to true,
+    "Built-In Color Grading Wheels & .cube LUT Import/Export" to true,
+    "Offline Audio & SFX Pack + Media3 Hardware MP4 Export" to true,
   )
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = VantaColors.PanelHeader,
     title = {
-      Text("VANTA Engine Status", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+      Text("VANTA Unified Engine", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
     },
     text = {
       Column(
@@ -393,7 +407,7 @@ fun RoadmapStatusDialog(onDismiss: () -> Unit) {
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(5.dp),
       ) {
-        phases.forEach { (title, implemented) ->
+        capabilities.forEach { (title, implemented) ->
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -466,7 +480,7 @@ fun AppUpdateDialog(
     onDismissRequest = onDismiss,
     containerColor = VantaColors.PanelHeader,
     title = {
-      Text("Repository Auto-Updates", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+      Text("VANTA In-App Updates", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -493,13 +507,16 @@ fun AppUpdateDialog(
         when (updateState) {
           is com.example.vanta.data.update.UpdateCheckState.Idle -> {
             Text(
-              text = "Every push to your GitHub repo builds & publishes VANTA-latest.apk automatically.",
+              text = "Tap Update Now to automatically sync studio preset packs and latest release changelog notes inside VANTA without downloading a full APK.",
               style = MaterialTheme.typography.bodySmall,
               color = VantaColors.SilverMuted,
             )
           }
           is com.example.vanta.data.update.UpdateCheckState.Checking -> {
-            Text("Checking GitHub Releases...", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text("Syncing packs & release notes...", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+              LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = VantaColors.AccentBlue)
+            }
           }
           is com.example.vanta.data.update.UpdateCheckState.Error -> {
             Text(updateState.message, style = MaterialTheme.typography.bodySmall, color = VantaColors.MarkerAmber)
@@ -509,29 +526,45 @@ fun AppUpdateDialog(
             Column(
               modifier = Modifier
                 .fillMaxWidth()
-                .background(VantaColors.StudioCanvas, RoundedCornerShape(3.dp))
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState())
+                .background(VantaColors.StudioCanvas, RoundedCornerShape(6.dp))
                 .border(
                   1.dp,
-                  if (info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.HairlineBorder,
-                  RoundedCornerShape(3.dp),
+                  if (info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.AccentBlue.copy(alpha = 0.6f),
+                  RoundedCornerShape(6.dp),
                 )
-                .padding(8.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(10.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               Text(
-                text = if (info.isUpdateAvailable) {
-                  "NEW BUILD AVAILABLE: ${info.releaseTitle}"
-                } else {
-                  "UP TO DATE (${info.releaseTitle})"
+                text = when {
+                  info.syncedPresetsCount > 0 -> "SYNCED ${info.syncedPresetsCount} PACK(S) IN-APP · ${info.releaseTitle}"
+                  info.isUpdateAvailable -> "CHANGELOG SYNCED · ${info.releaseTitle}"
+                  else -> "SYNCED & UP TO DATE (${info.releaseTitle})"
                 },
                 style = VantaMonoSmallStyle,
-                color = if (info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.AccentBlue,
+                color = if (info.isUpdateAvailable || info.syncedPresetsCount > 0) VantaColors.SavedGreen else VantaColors.AccentBlue,
               )
-              Text(
-                text = info.releaseNotes,
-                style = MaterialTheme.typography.bodySmall,
-                color = VantaColors.SilverSecondary,
-              )
+              info.changelogBullets.forEach { bullet ->
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .padding(top = 5.dp)
+                      .size(5.dp)
+                      .clip(CircleShape)
+                      .background(VantaColors.AccentBlue),
+                  )
+                  Text(
+                    text = bullet,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VantaColors.SilverSecondary,
+                  )
+                }
+              }
             }
           }
         }
@@ -540,28 +573,240 @@ fun AppUpdateDialog(
     confirmButton = {
       val ready = updateState as? com.example.vanta.data.update.UpdateCheckState.Ready
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton(onClick = {
-          if (repoInput.trim() != repoSlug.trim()) {
-            onSaveAndCheckRepo(repoInput)
-          } else {
-            onCheckNow()
-          }
-        }) {
-          Text("Check Repo", color = VantaColors.AccentBlue)
-        }
-        if (ready != null) {
+        if (ready != null && ready.info.isUpdateAvailable) {
           TextButton(onClick = { onDownloadApk(ready.info.downloadUrl) }) {
-            Text(
-              text = if (ready.info.isUpdateAvailable) "Download Update" else "Download APK",
-              color = if (ready.info.isUpdateAvailable) VantaColors.SavedGreen else VantaColors.SilverPrimary,
-            )
+            Text("Optional APK", color = VantaColors.SilverMuted)
           }
+        }
+        TextButton(
+          onClick = {
+            if (repoInput.trim() != repoSlug.trim()) {
+              onSaveAndCheckRepo(repoInput)
+            } else {
+              onCheckNow()
+            }
+          },
+          modifier = Modifier.testTag("update_sync_now_button"),
+        ) {
+          Text(
+            text = if (updateState is com.example.vanta.data.update.UpdateCheckState.Checking) "Syncing..." else "Update Now",
+            color = VantaColors.AccentBlue,
+          )
         }
       }
     },
     dismissButton = {
       TextButton(onClick = onDismiss) {
         Text("Close", color = VantaColors.SilverSecondary)
+      }
+    },
+  )
+}
+
+@Composable
+fun VantaLoadingScreen(
+  progress: Float,
+  stageLabel: String,
+  modifier: Modifier = Modifier,
+) {
+  val animatedProgress by animateFloatAsState(
+    targetValue = progress.coerceIn(0f, 1f),
+    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+    label = "vanta_splash_progress",
+  )
+  val pulseTransition = rememberInfiniteTransition(label = "vanta_splash_pulse")
+  val pulseScale by pulseTransition.animateFloat(
+    initialValue = 0.96f,
+    targetValue = 1.05f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(1100, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "pulse_scale",
+  )
+  val glowAlpha by pulseTransition.animateFloat(
+    initialValue = 0.25f,
+    targetValue = 0.55f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(1100, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "pulse_alpha",
+  )
+
+  Box(
+    modifier = modifier
+      .fillMaxSize()
+      .background(
+        Brush.radialGradient(
+          colors = listOf(
+            VantaColors.AccentBlue.copy(alpha = 0.14f),
+            VantaColors.OledBlack,
+            VantaColors.OledBlack,
+          ),
+        ),
+      )
+      .testTag("vanta_loading_screen"),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+      modifier = Modifier.padding(32.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .size(78.dp)
+          .scale(pulseScale)
+          .clip(RoundedCornerShape(22.dp))
+          .background(
+            Brush.linearGradient(
+              listOf(VantaColors.AccentBlue, Color(0xFF22D3EE)),
+            ),
+          )
+          .border(1.5.dp, Color.White.copy(alpha = glowAlpha), RoundedCornerShape(22.dp)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "V",
+          style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
+          color = VantaColors.OledBlack,
+        )
+      }
+
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = "VANTA",
+          style = MaterialTheme.typography.headlineSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 4.sp,
+          ),
+          color = VantaColors.SilverPrimary,
+        )
+        Text(
+          text = "UNIFIED MOTION STUDIO · #${com.example.BuildConfig.VERSION_CODE}",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverMuted,
+        )
+      }
+
+      Column(
+        modifier = Modifier.width(220.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        LinearProgressIndicator(
+          progress = { animatedProgress },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(CircleShape),
+          color = VantaColors.AccentBlue,
+          trackColor = VantaColors.PanelSurface,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = stageLabel,
+            style = VantaMonoSmallStyle,
+            color = VantaColors.SilverSecondary,
+          )
+          Text(
+            text = "${(animatedProgress * 100).toInt()}%",
+            style = VantaMonoSmallStyle,
+            color = VantaColors.AccentBlue,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun WhatsNewDialog(
+  title: String,
+  bullets: List<String>,
+  onDismiss: () -> Unit,
+  onCheckRepoUpdates: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = VantaColors.PanelHeader,
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .background(VantaColors.AccentBlueMuted)
+              .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(6.dp))
+              .padding(horizontal = 8.dp, vertical = 2.dp),
+          ) {
+            Text("UPDATED", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+          }
+          Text(
+            text = "Build #${com.example.BuildConfig.VERSION_CODE}",
+            style = VantaMonoSmallStyle,
+            color = VantaColors.SilverMuted,
+          )
+        }
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleMedium,
+          color = VantaColors.SilverPrimary,
+        )
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(max = 280.dp)
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        bullets.forEach { item ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+              .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+          ) {
+            Box(
+              modifier = Modifier
+                .padding(top = 5.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(VantaColors.AccentBlue),
+            )
+            Text(
+              text = item,
+              style = MaterialTheme.typography.bodySmall,
+              color = VantaColors.SilverPrimary,
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("whats_new_dismiss_button"),
+      ) {
+        Text("Got it", color = VantaColors.AccentBlue)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onCheckRepoUpdates) {
+        Text("Sync Updates", color = VantaColors.SilverSecondary)
       }
     },
   )

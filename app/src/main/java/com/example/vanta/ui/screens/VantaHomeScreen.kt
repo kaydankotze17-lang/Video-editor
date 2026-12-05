@@ -3,6 +3,7 @@ package com.example.vanta.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,23 +23,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,37 +60,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
-import com.example.ui.theme.VantaMonoTimecodeStyle
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.data.project.SavedProjectSummary
+import com.example.vanta.data.update.UpdateCheckState
 import com.example.vanta.ui.viewmodel.BottomDockPane
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class HomeToolItem(
+private data class HomeShortcutItem(
   val title: String,
-  val subtitle: String,
   val icon: ImageVector,
   val targetPane: BottomDockPane,
   val accent: Color,
 )
 
-private val HomeStudioTools = listOf(
-  HomeToolItem("Timeline Studio", "Multi-track cut & trim", Icons.Default.PlayArrow, BottomDockPane.TIMELINE, VantaColors.AccentBlue),
-  HomeToolItem("Anime & 60 FX", "AMV presets, aura & glow", Icons.Default.Bolt, BottomDockPane.ANIME_LAB, VantaColors.PlayheadNeedle),
-  HomeToolItem("Color & LUTs", "Wheels, curves & .cube", Icons.Default.Palette, BottomDockPane.CC_STUDIO, VantaColors.MarkerAmber),
-  HomeToolItem("Speed & Camera", "Velocity ramps & 3D shake", Icons.Default.Speed, BottomDockPane.VELOCITY, VantaColors.SavedGreen),
-  HomeToolItem("Node Compositor", "Visual & motion node rig", Icons.Default.Hub, BottomDockPane.NODES, VantaColors.NodeFx),
-  HomeToolItem("MP4 Export", "Hardware H.264 / H.265", Icons.Default.MovieCreation, BottomDockPane.EXPORT, VantaColors.AudioClipBorder),
+private val HomeShortcuts = listOf(
+  HomeShortcutItem("Studio FX", Icons.Default.AutoAwesome, BottomDockPane.EFFECTS, VantaColors.AccentBlue),
+  HomeShortcutItem("Node Studio", Icons.Default.Hub, BottomDockPane.NODES, VantaColors.NodeFx),
+  HomeShortcutItem("Customize", Icons.Default.Palette, BottomDockPane.CC_STUDIO, VantaColors.MarkerAmber),
+  HomeShortcutItem("Audio", Icons.Default.MusicNote, BottomDockPane.AUDIO_LIB, VantaColors.AudioClipBorder),
+  HomeShortcutItem("Export", Icons.Default.MovieCreation, BottomDockPane.EXPORT, VantaColors.SilverPrimary),
 )
 
 @Composable
@@ -103,6 +107,7 @@ fun VantaHomeScreen(
   onLaunchTool: (BottomDockPane) -> Unit,
   onOpenRoadmap: () -> Unit,
   onOpenUpdates: () -> Unit = {},
+  onOpenWhatsNew: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var searchQuery by remember { mutableStateOf("") }
@@ -128,14 +133,12 @@ fun VantaHomeScreen(
         .padding(innerPadding)
         .background(VantaColors.OledBlack),
     ) {
-      // Studio Home Header
+      // Minimal CapCut-style Header
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .height(50.dp)
-          .background(VantaColors.PanelHeader)
-          .border(1.dp, VantaColors.HairlineBorder)
-          .padding(horizontal = 12.dp),
+          .height(52.dp)
+          .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
@@ -143,84 +146,79 @@ fun VantaHomeScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(
-            text = "VANTA",
-            style = MaterialTheme.typography.titleMedium,
-            color = VantaColors.OledBlack,
+          Box(
             modifier = Modifier
-              .background(VantaColors.SilverPrimary, RoundedCornerShape(2.dp))
-              .padding(horizontal = 8.dp, vertical = 3.dp),
-          )
-          Column {
+              .size(28.dp)
+              .clip(RoundedCornerShape(8.dp))
+              .background(
+                Brush.linearGradient(
+                  listOf(VantaColors.AccentBlue, Color(0xFF22D3EE)),
+                ),
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
             Text(
-              text = "STUDIO WORKSPACE",
-              style = VantaMonoSmallStyle,
-              color = VantaColors.SilverPrimary,
-            )
-            val caps = state.deviceCapabilities
-            val hwLabel = if (caps != null) {
-              "${if (caps.supportsOpenGlEs3) "ES3" else "ES2"} · ${if (caps.supportsHevcEncode) "HEVC" else "AVC"}"
-            } else {
-              "LOCAL ENGINE"
-            }
-            Text(
-              text = hwLabel,
-              style = VantaMonoSmallStyle,
-              color = VantaColors.SilverMuted,
+              text = "V",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+              color = VantaColors.OledBlack,
             )
           }
+          Text(
+            text = "VANTA",
+            style = MaterialTheme.typography.titleLarge.copy(
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 1.2.sp,
+            ),
+            color = VantaColors.SilverPrimary,
+          )
         }
 
+        val updateReady = (state.updateCheckState as? UpdateCheckState.Ready)
+          ?.info?.isUpdateAvailable == true
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          val updateReady = (state.updateCheckState as? com.example.vanta.data.update.UpdateCheckState.Ready)
-            ?.info?.isUpdateAvailable == true
           Box(
             modifier = Modifier
               .height(34.dp)
-              .clip(RoundedCornerShape(4.dp))
-              .background(if (updateReady) VantaColors.SavedGreen.copy(alpha = 0.18f) else VantaColors.ControlSurface)
+              .clip(RoundedCornerShape(17.dp))
+              .background(VantaColors.PanelSurface)
+              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(17.dp))
+              .clickable(onClick = onOpenWhatsNew)
+              .padding(horizontal = 11.dp)
+              .testTag("home_whats_new_button"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text("What's New", style = MaterialTheme.typography.labelMedium, color = VantaColors.SilverSecondary)
+          }
+          Row(
+            modifier = Modifier
+              .height(34.dp)
+              .clip(RoundedCornerShape(17.dp))
+              .background(if (updateReady) VantaColors.SavedGreen.copy(alpha = 0.18f) else VantaColors.PanelSurface)
               .border(
                 1.dp,
                 if (updateReady) VantaColors.SavedGreen else VantaColors.HairlineBorder,
-                RoundedCornerShape(4.dp),
+                RoundedCornerShape(17.dp),
               )
               .clickable(onClick = onOpenUpdates)
-              .padding(horizontal = 9.dp)
+              .padding(horizontal = 12.dp)
               .testTag("home_updates_button"),
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              Icon(
-                Icons.Default.SystemUpdate,
-                contentDescription = "Check Updates",
-                tint = if (updateReady) VantaColors.SavedGreen else VantaColors.SilverSecondary,
-                modifier = Modifier.size(14.dp),
-              )
-              Text(
-                text = if (updateReady) "Update" else "Repo Sync",
-                style = VantaMonoSmallStyle,
-                color = if (updateReady) VantaColors.SavedGreen else VantaColors.SilverSecondary,
-              )
-            }
-          }
-
-          Box(
-            modifier = Modifier
-              .height(34.dp)
-              .clip(RoundedCornerShape(4.dp))
-              .background(VantaColors.AccentBlue)
-              .clickable(onClick = onNewProject)
-              .padding(horizontal = 10.dp)
-              .testTag("home_new_project_button"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              Icon(Icons.Default.Add, contentDescription = "New Project", tint = VantaColors.OledBlack, modifier = Modifier.size(15.dp))
-              Text("New", style = VantaMonoSmallStyle, color = VantaColors.OledBlack)
-            }
+            Icon(
+              Icons.Default.SystemUpdate,
+              contentDescription = "Updates",
+              tint = if (updateReady) VantaColors.SavedGreen else VantaColors.SilverSecondary,
+              modifier = Modifier.size(15.dp),
+            )
+            Text(
+              text = if (updateReady) "Update" else "Sync",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (updateReady) VantaColors.SavedGreen else VantaColors.SilverSecondary,
+            )
           }
         }
       }
@@ -229,36 +227,34 @@ fun VantaHomeScreen(
         modifier = Modifier
           .weight(1f)
           .fillMaxWidth()
-          .padding(10.dp),
+          .padding(horizontal = 16.dp),
       ) {
         val isWide = maxWidth >= 680.dp
 
         if (isWide) {
           Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize().padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            ProjectsPane(
-              state = state,
+            Column(
+              modifier = Modifier.weight(0.45f).fillMaxHeight(),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              HeroNewProjectCard(onNewProject = onNewProject, onQuickImportMedia = onQuickImportMedia)
+              ContinueSessionCard(state = state, onContinueActiveProject = onContinueActiveProject)
+              QuickShortcutsRow(onLaunchTool = onLaunchTool)
+            }
+
+            ProjectsListSection(
+              activeProjectId = state.project.id,
               filteredProjects = filteredProjects,
               searchQuery = searchQuery,
               onSearchChange = { searchQuery = it },
-              onContinueActiveProject = onContinueActiveProject,
-              onQuickImportMedia = onQuickImportMedia,
               onOpenProject = onOpenProject,
               onDuplicateProject = onDuplicateProject,
               onRequestDelete = { projectPendingDelete = it },
-              modifier = Modifier
-                .weight(0.55f)
-                .fillMaxHeight(),
-            )
-
-            ToolsPane(
-              columns = 2,
-              onLaunchTool = onLaunchTool,
-              modifier = Modifier
-                .weight(0.45f)
-                .fillMaxHeight(),
+              useLazyList = true,
+              modifier = Modifier.weight(0.55f).fillMaxHeight(),
             )
           }
         } else {
@@ -266,20 +262,13 @@ fun VantaHomeScreen(
             modifier = Modifier
               .fillMaxSize()
               .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            ActiveProjectBanner(
-              state = state,
-              onContinueActiveProject = onContinueActiveProject,
-              onQuickImportMedia = onQuickImportMedia,
-            )
+            HeroNewProjectCard(onNewProject = onNewProject, onQuickImportMedia = onQuickImportMedia)
 
-            ToolsPane(
-              columns = 2,
-              onLaunchTool = onLaunchTool,
-              modifier = Modifier.fillMaxWidth(),
-              scrollable = false,
-            )
+            ContinueSessionCard(state = state, onContinueActiveProject = onContinueActiveProject)
+
+            QuickShortcutsRow(onLaunchTool = onLaunchTool)
 
             ProjectsListSection(
               activeProjectId = state.project.id,
@@ -292,6 +281,8 @@ fun VantaHomeScreen(
               useLazyList = false,
               modifier = Modifier.fillMaxWidth(),
             )
+
+            Spacer(Modifier.height(14.dp))
           }
         }
       }
@@ -301,13 +292,13 @@ fun VantaHomeScreen(
   projectPendingDelete?.let { target ->
     AlertDialog(
       onDismissRequest = { projectPendingDelete = null },
-      containerColor = VantaColors.PanelHeader,
+      containerColor = VantaColors.PanelSurface,
       title = {
-        Text("Delete Project?", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+        Text("Delete project?", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
       },
       text = {
         Text(
-          text = "Remove '${target.name}' from local VANTA storage? Source videos and audio on your device remain untouched.",
+          text = "Remove '${target.name}' from VANTA? Your original videos and photos stay safe on your device.",
           style = MaterialTheme.typography.bodySmall,
           color = VantaColors.SilverSecondary,
         )
@@ -330,123 +321,175 @@ fun VantaHomeScreen(
 }
 
 @Composable
-private fun ProjectsPane(
-  state: VantaStudioUiState,
-  filteredProjects: List<SavedProjectSummary>,
-  searchQuery: String,
-  onSearchChange: (String) -> Unit,
-  onContinueActiveProject: () -> Unit,
+private fun HeroNewProjectCard(
+  onNewProject: () -> Unit,
   onQuickImportMedia: () -> Unit,
-  onOpenProject: (String) -> Unit,
-  onDuplicateProject: (String) -> Unit,
-  onRequestDelete: (SavedProjectSummary) -> Unit,
-  modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    ActiveProjectBanner(
-      state = state,
-      onContinueActiveProject = onContinueActiveProject,
-      onQuickImportMedia = onQuickImportMedia,
-    )
-    ProjectsListSection(
-      activeProjectId = state.project.id,
-      filteredProjects = filteredProjects,
-      searchQuery = searchQuery,
-      onSearchChange = onSearchChange,
-      onOpenProject = onOpenProject,
-      onDuplicateProject = onDuplicateProject,
-      onRequestDelete = onRequestDelete,
-      useLazyList = true,
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(
       modifier = Modifier
-        .weight(1f)
-        .fillMaxWidth(),
-    )
+        .fillMaxWidth()
+        .height(92.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .background(
+          Brush.horizontalGradient(
+            listOf(VantaColors.AccentBlue, Color(0xFF06B6D4)),
+          ),
+        )
+        .clickable(onClick = onQuickImportMedia)
+        .padding(horizontal = 20.dp)
+        .testTag("home_quick_import_button"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Box(
+          modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(VantaColors.OledBlack.copy(alpha = 0.22f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            Icons.Default.Add,
+            contentDescription = "New Project",
+            tint = VantaColors.OledBlack,
+            modifier = Modifier.size(24.dp),
+          )
+        }
+        Column {
+          Text(
+            text = "New project",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = VantaColors.OledBlack,
+          )
+          Text(
+            text = "Pick videos or photos to start editing",
+            style = MaterialTheme.typography.bodySmall,
+            color = VantaColors.OledBlack.copy(alpha = 0.78f),
+          )
+        }
+      }
+    }
+
+    // Secondary blank project button
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(40.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(VantaColors.PanelSurface)
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+        .clickable(onClick = onNewProject)
+        .testTag("home_new_project_button"),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      Icon(Icons.Default.Add, contentDescription = null, tint = VantaColors.SilverSecondary, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(6.dp))
+      Text("Create blank project with custom aspect", style = MaterialTheme.typography.labelLarge, color = VantaColors.SilverSecondary)
+    }
   }
 }
 
 @Composable
-private fun ActiveProjectBanner(
+private fun ContinueSessionCard(
   state: VantaStudioUiState,
   onContinueActiveProject: () -> Unit,
-  onQuickImportMedia: () -> Unit,
 ) {
   val seq = state.project.activeSequence
   val totalClips = state.project.sequences.sumOf { s -> s.tracks.sumOf { it.clips.size } }
 
-  Column(
+  Row(
     modifier = Modifier
       .fillMaxWidth()
-      .background(VantaColors.PanelSurface, RoundedCornerShape(3.dp))
-      .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp))
-      .padding(10.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+      .clip(RoundedCornerShape(14.dp))
+      .background(VantaColors.PanelSurface)
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(14.dp))
+      .clickable(onClick = onContinueActiveProject)
+      .padding(12.dp)
+      .testTag("home_continue_button"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+    Box(
+      modifier = Modifier
+        .size(44.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(VantaColors.AccentBlueMuted),
+      contentAlignment = Alignment.Center,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text("ACTIVE SESSION", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
-        Text(
-          text = state.project.name,
-          style = MaterialTheme.typography.titleMedium,
-          color = VantaColors.SilverPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
+      Icon(Icons.Default.PlayArrow, contentDescription = "Resume", tint = VantaColors.AccentBlue, modifier = Modifier.size(24.dp))
+    }
+
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
-        text = Timebase.formatTimecode(seq.durationTicks, seq.frameRate),
-        style = VantaMonoTimecodeStyle,
-        color = VantaColors.SilverSecondary,
+        text = state.project.name,
+        style = MaterialTheme.typography.titleSmall,
+        color = VantaColors.SilverPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = "${Timebase.formatCompactDuration(seq.durationTicks)} · $totalClips clip(s)",
+        style = MaterialTheme.typography.bodySmall,
+        color = VantaColors.SilverMuted,
       )
     }
 
-    Text(
-      text = "${seq.width}×${seq.height} · ${seq.frameRate.label} · $totalClips clip(s) · ${state.project.mediaPool.size} asset(s)",
-      style = VantaMonoSmallStyle,
-      color = VantaColors.SilverMuted,
-    )
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Box(
+      modifier = Modifier
+        .clip(RoundedCornerShape(16.dp))
+        .background(VantaColors.ControlSurface)
+        .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-      Row(
-        modifier = Modifier
-          .weight(1f)
-          .height(38.dp)
-          .clip(RoundedCornerShape(2.dp))
-          .background(VantaColors.AccentBlue)
-          .clickable(onClick = onContinueActiveProject)
-          .testTag("home_continue_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-      ) {
-        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = VantaColors.OledBlack, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(5.dp))
-        Text("Open Timeline", style = MaterialTheme.typography.labelLarge, color = VantaColors.OledBlack)
-      }
+      Text("Resume", style = MaterialTheme.typography.labelMedium, color = VantaColors.AccentBlue)
+    }
+  }
+}
 
-      Row(
+@Composable
+private fun QuickShortcutsRow(
+  onLaunchTool: (BottomDockPane) -> Unit,
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    HomeShortcuts.forEach { item ->
+      Column(
         modifier = Modifier
-          .weight(1f)
-          .height(38.dp)
-          .clip(RoundedCornerShape(2.dp))
-          .background(VantaColors.ControlSurface)
-          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(2.dp))
-          .clickable(onClick = onQuickImportMedia)
-          .testTag("home_quick_import_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+          .clip(RoundedCornerShape(10.dp))
+          .clickable { onLaunchTool(item.targetPane) }
+          .padding(horizontal = 4.dp, vertical = 4.dp)
+          .testTag("home_tool_${item.targetPane.name.lowercase()}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Icon(Icons.Default.Add, contentDescription = null, tint = VantaColors.SilverPrimary, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("Quick Import", style = MaterialTheme.typography.labelLarge, color = VantaColors.SilverPrimary)
+        Box(
+          modifier = Modifier
+            .size(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(VantaColors.PanelSurface)
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(14.dp)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = item.icon,
+            contentDescription = item.title,
+            tint = item.accent,
+            modifier = Modifier.size(21.dp),
+          )
+        }
+        Text(
+          text = item.title,
+          style = MaterialTheme.typography.labelSmall,
+          color = VantaColors.SilverSecondary,
+        )
       }
     }
   }
@@ -464,39 +507,47 @@ private fun ProjectsListSection(
   useLazyList: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val dateFmt = remember { SimpleDateFormat("MMM dd · HH:mm", Locale.getDefault()) }
+  val dateFmt = remember { SimpleDateFormat("MMM dd", Locale.getDefault()) }
 
   Column(
-    modifier = modifier
-      .background(VantaColors.PanelSurface, RoundedCornerShape(3.dp))
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
-      .padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text("PROJECTS (${filteredProjects.size})", style = VantaMonoSmallStyle, color = VantaColors.SilverSecondary)
-      Text("LOCAL JSON ARCHIVE", style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+      Text(
+        text = "Projects",
+        style = MaterialTheme.typography.titleMedium,
+        color = VantaColors.SilverPrimary,
+      )
+      Text(
+        text = "${filteredProjects.size} saved",
+        style = MaterialTheme.typography.labelMedium,
+        color = VantaColors.SilverMuted,
+      )
     }
 
     OutlinedTextField(
       value = searchQuery,
       onValueChange = onSearchChange,
-      placeholder = { Text("Filter saved projects...", style = MaterialTheme.typography.bodySmall) },
-      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp)) },
+      placeholder = { Text("Search projects", style = MaterialTheme.typography.bodySmall) },
+      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
       singleLine = true,
+      shape = RoundedCornerShape(12.dp),
       colors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = VantaColors.AccentBlue,
         unfocusedBorderColor = VantaColors.HairlineBorder,
+        focusedContainerColor = VantaColors.PanelSurface,
+        unfocusedContainerColor = VantaColors.PanelSurface,
         focusedTextColor = VantaColors.SilverPrimary,
         unfocusedTextColor = VantaColors.SilverPrimary,
       ),
       modifier = Modifier
         .fillMaxWidth()
-        .height(46.dp)
+        .height(48.dp)
         .testTag("home_projects_search"),
     )
 
@@ -504,11 +555,13 @@ private fun ProjectsListSection(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(vertical = 20.dp),
+          .clip(RoundedCornerShape(14.dp))
+          .background(VantaColors.PanelSurface)
+          .padding(vertical = 28.dp, horizontal = 16.dp),
         contentAlignment = Alignment.Center,
       ) {
         Text(
-          text = if (searchQuery.isBlank()) "No saved projects yet. Tap New Project to begin." else "No projects match '$searchQuery'.",
+          text = if (searchQuery.isBlank()) "No saved projects yet. Tap New project above." else "No projects matching '$searchQuery'.",
           style = MaterialTheme.typography.bodySmall,
           color = VantaColors.SilverMuted,
         )
@@ -517,7 +570,7 @@ private fun ProjectsListSection(
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         items(filteredProjects, key = { it.id }) { item ->
           ProjectSummaryRow(
@@ -531,7 +584,7 @@ private fun ProjectsListSection(
         }
       }
     } else {
-      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         filteredProjects.forEach { item ->
           ProjectSummaryRow(
             item = item,
@@ -556,164 +609,80 @@ private fun ProjectSummaryRow(
   onDuplicate: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  var menuOpen by remember { mutableStateOf(false) }
+  val ratioBadge = when {
+    item.width == 1080 && item.height == 1920 -> "9:16"
+    item.width == item.height -> "1:1"
+    else -> "16:9"
+  }
+
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(2.dp))
-      .background(if (isActive) VantaColors.ControlSurfaceHover else VantaColors.StudioCanvas)
+      .clip(RoundedCornerShape(12.dp))
+      .background(VantaColors.PanelSurface)
       .border(
         1.dp,
-        if (isActive) VantaColors.AccentBlue else VantaColors.HairlineBorder,
-        RoundedCornerShape(2.dp),
+        if (isActive) VantaColors.AccentBlue.copy(alpha = 0.7f) else VantaColors.HairlineBorder,
+        RoundedCornerShape(12.dp),
       )
       .clickable(onClick = onOpen)
-      .padding(horizontal = 8.dp, vertical = 7.dp)
+      .padding(horizontal = 12.dp, vertical = 10.dp)
       .testTag("home_project_${item.id}"),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = item.name,
-          style = MaterialTheme.typography.titleSmall,
-          color = VantaColors.SilverPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (isActive) {
-          Text(
-            text = "ACTIVE",
-            style = VantaMonoSmallStyle,
-            color = VantaColors.AccentBlue,
-            modifier = Modifier
-              .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.6f), RoundedCornerShape(2.dp))
-              .padding(horizontal = 4.dp, vertical = 1.dp),
-          )
-        }
-      }
-      Text(
-        text = "${item.width}×${item.height} · ${item.fpsLabel} · ${item.clipCount} clips · $dateText",
-        style = VantaMonoSmallStyle,
-        color = VantaColors.SilverMuted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-
-    IconButton(onClick = onOpen, modifier = Modifier.size(34.dp)) {
-      Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open Project", tint = VantaColors.AccentBlue, modifier = Modifier.size(16.dp))
-    }
-    IconButton(onClick = onDuplicate, modifier = Modifier.size(34.dp)) {
-      Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate Project", tint = VantaColors.SilverSecondary, modifier = Modifier.size(15.dp))
-    }
-    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-      Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Project", tint = VantaColors.SilverMuted, modifier = Modifier.size(16.dp))
-    }
-  }
-}
-
-@Composable
-private fun ToolsPane(
-  columns: Int,
-  onLaunchTool: (BottomDockPane) -> Unit,
-  modifier: Modifier = Modifier,
-  scrollable: Boolean = true,
-) {
-  val colModifier = if (scrollable) {
-    modifier
-      .background(VantaColors.PanelSurface, RoundedCornerShape(3.dp))
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
-      .padding(8.dp)
-      .verticalScroll(rememberScrollState())
-  } else {
-    modifier
-      .background(VantaColors.PanelSurface, RoundedCornerShape(3.dp))
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
-      .padding(8.dp)
-  }
-
-  Column(
-    modifier = colModifier,
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text("STUDIO TOOLS", style = VantaMonoSmallStyle, color = VantaColors.SilverSecondary)
-      Text("TAP TO LAUNCH IN EDITOR", style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
-    }
-
-    val rows = HomeStudioTools.chunked(columns.coerceAtLeast(1))
-    rows.forEach { rowTools ->
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        rowTools.forEach { tool ->
-          ToolTile(
-            tool = tool,
-            onClick = { onLaunchTool(tool.targetPane) },
-            modifier = Modifier.weight(1f),
-          )
-        }
-        if (rowTools.size < columns) {
-          Spacer(modifier = Modifier.weight((columns - rowTools.size).toFloat()))
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun ToolTile(
-  tool: HomeToolItem,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  Row(
-    modifier = modifier
-      .height(58.dp)
-      .clip(RoundedCornerShape(2.dp))
-      .background(VantaColors.StudioCanvas)
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
-      .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp, vertical = 6.dp)
-      .testTag("home_tool_${tool.targetPane.name.lowercase()}"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Box(
       modifier = Modifier
-        .size(32.dp)
-        .background(tool.accent.copy(alpha = 0.12f), RoundedCornerShape(2.dp))
-        .border(1.dp, tool.accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
+        .size(width = 44.dp, height = 44.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(VantaColors.ControlSurface),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(
-        imageVector = tool.icon,
-        contentDescription = tool.title,
-        tint = tool.accent,
-        modifier = Modifier.size(17.dp),
-      )
+      Text(ratioBadge, style = VantaMonoSmallStyle, color = if (isActive) VantaColors.AccentBlue else VantaColors.SilverSecondary)
     }
-    Column(modifier = Modifier.weight(1f)) {
+
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(
-        text = tool.title,
+        text = item.name,
         style = MaterialTheme.typography.titleSmall,
         color = VantaColors.SilverPrimary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
-        text = tool.subtitle,
-        style = VantaMonoSmallStyle,
+        text = "${item.clipCount} clips · ${item.fpsLabel} · $dateText",
+        style = MaterialTheme.typography.bodySmall,
         color = VantaColors.SilverMuted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+
+    Box {
+      IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(36.dp)) {
+        Icon(Icons.Default.MoreVert, contentDescription = "Project Actions", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
+      }
+      DropdownMenu(
+        expanded = menuOpen,
+        onDismissRequest = { menuOpen = false },
+        modifier = Modifier
+          .background(VantaColors.PanelHeader)
+          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp)),
+      ) {
+        DropdownMenuItem(
+          text = { Text("Open", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary) },
+          onClick = { menuOpen = false; onOpen() },
+        )
+        DropdownMenuItem(
+          text = { Text("Duplicate", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary) },
+          onClick = { menuOpen = false; onDuplicate() },
+        )
+        DropdownMenuItem(
+          text = { Text("Delete", style = MaterialTheme.typography.bodySmall, color = VantaColors.WarningRed) },
+          onClick = { menuOpen = false; onDelete() },
+        )
+      }
     }
   }
 }

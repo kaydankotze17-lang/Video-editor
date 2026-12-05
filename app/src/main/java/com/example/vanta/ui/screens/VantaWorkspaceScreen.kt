@@ -32,14 +32,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewTimeline
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -76,9 +76,12 @@ import com.example.vanta.ui.components.RenameProjectDialog
 import com.example.vanta.ui.components.RoadmapStatusDialog
 import com.example.vanta.ui.components.SequenceSettingsDialog
 import com.example.vanta.ui.components.TimelinePanel
+import com.example.vanta.ui.components.VantaLoadingScreen
 import com.example.vanta.ui.components.VantaTopBar
+import com.example.vanta.ui.components.WhatsNewDialog
 import com.example.vanta.ui.viewmodel.BottomDockPane
 import com.example.vanta.ui.viewmodel.EffectsSubTab
+import com.example.vanta.ui.viewmodel.LeftPanelTab
 import com.example.vanta.ui.viewmodel.VantaDestination
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import com.example.vanta.ui.viewmodel.VantaStudioViewModel
@@ -160,14 +163,11 @@ fun VantaWorkspaceScreen(
   }
 
   if (state.isLoading) {
-    Box(
-      modifier = modifier
-        .fillMaxSize()
-        .background(VantaColors.OledBlack),
-      contentAlignment = Alignment.Center,
-    ) {
-      CircularProgressIndicator(color = VantaColors.AccentBlue)
-    }
+    VantaLoadingScreen(
+      progress = state.loadingProgress,
+      stageLabel = state.loadingStage,
+      modifier = modifier,
+    )
   } else {
     AnimatedContent(
       targetState = state.destination,
@@ -188,6 +188,7 @@ fun VantaWorkspaceScreen(
           onLaunchTool = { pane -> viewModel.openEditor(pane) },
           onOpenRoadmap = { showRoadmapDialog = true },
           onOpenUpdates = { showUpdateDialog = true },
+          onOpenWhatsNew = viewModel::openWhatsNewPopup,
         )
 
         VantaDestination.EDITOR -> Scaffold(
@@ -213,23 +214,22 @@ fun VantaWorkspaceScreen(
               onImportVisualMedia = launchVisualPicker,
               onImportAudioMedia = launchAudioPicker,
               onRenameProject = { showRenameDialog = true },
-              onUndo = viewModel::undo,
-              onRedo = viewModel::redo,
               onToggleBeforeAfter = viewModel::toggleBeforeAfter,
               onToggleSafeGuides = viewModel::toggleSafeGuides,
               onSequenceSettings = { showSequenceDialog = true },
+              onSelectPreviewResolution = viewModel::setPreviewResolution,
               onAddVideoTrack = { viewModel.addTrack(TrackType.VIDEO) },
               onAddAudioTrack = { viewModel.addTrack(TrackType.AUDIO) },
               onAddMarker = { viewModel.addMarkerAtPlayhead() },
               onOpenRoadmap = { showRoadmapDialog = true },
               onOpenUpdates = { showUpdateDialog = true },
+              onOpenWhatsNew = viewModel::openWhatsNewPopup,
             )
 
             BoxWithConstraints(
               modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .padding(1.dp),
+                .fillMaxWidth(),
             ) {
               val isWideStudio = maxWidth >= 600.dp
               val isNodeExpanded = state.bottomPane == BottomDockPane.EFFECTS &&
@@ -237,15 +237,14 @@ fun VantaWorkspaceScreen(
                 state.isNodeWorkspaceExpanded
               val monitorWeight = when {
                 state.isMonitorExpanded -> 0.78f
-                isWideStudio -> 0.54f
-                else -> 0.56f
+                isWideStudio -> 0.56f
+                else -> 0.58f
               }
 
               Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
               ) {
-                // Upper Zone: Large Program Monitor (+ optional Inspector side panel on wide tablets)
+                // Upper Zone: Large Unobstructed Video Monitor
                 if (!isNodeExpanded) {
                   Row(
                     modifier = Modifier
@@ -255,16 +254,14 @@ fun VantaWorkspaceScreen(
                   ) {
                     ProgramMonitorPanel(
                       state = state,
+                      livePlayheadFlow = viewModel.livePlayheadTicks,
                       videoPlayer = viewModel.videoPlayer,
                       onTogglePlayPause = viewModel::togglePlayPause,
                       onStepFrames = viewModel::stepFrames,
-                      onJumpToStart = { viewModel.seekToTicks(0L) },
-                      onJumpEditPoint = viewModel::jumpToEditPoint,
-                      onToggleLoop = viewModel::toggleLoop,
+                      onUndo = viewModel::undo,
+                      onRedo = viewModel::redo,
                       onToggleBeforeAfter = viewModel::toggleBeforeAfter,
-                      onToggleSafeGuides = viewModel::toggleSafeGuides,
                       onToggleMonitorExpanded = viewModel::toggleMonitorExpanded,
-                      onSelectPreviewResolution = viewModel::setPreviewResolution,
                       modifier = Modifier
                         .weight(if (isWideStudio && state.showRightInspectorOnWide && !state.isMonitorExpanded) 0.70f else 1f)
                         .fillMaxHeight(),
@@ -288,16 +285,7 @@ fun VantaWorkspaceScreen(
                   }
                 }
 
-                // Simplified Bottom Dock Bar: + Import FIRST + 5 clean destinations
-                StudioDockStrip(
-                  state = state,
-                  isWideStudio = isWideStudio,
-                  onImportVisualMedia = launchVisualPicker,
-                  onSelectPane = viewModel::setBottomPane,
-                  onToggleWideInspector = viewModel::toggleRightInspectorOnWide,
-                )
-
-                // Bottom Slot
+                // Middle Workspace Slot: Timeline or Tool Sheet
                 Box(
                   modifier = Modifier
                     .weight(if (isNodeExpanded) 1f else (1f - monitorWeight).coerceAtLeast(0.20f))
@@ -306,6 +294,8 @@ fun VantaWorkspaceScreen(
                   when (state.bottomPane) {
                     BottomDockPane.TIMELINE -> TimelinePanel(
                       state = state,
+                      livePlayheadFlow = viewModel.livePlayheadTicks,
+                      onImportVisualMedia = launchVisualPicker,
                       onSeekTicks = viewModel::seekToTicks,
                       onSelectClip = viewModel::selectClip,
                       onMoveClip = viewModel::moveClip,
@@ -339,6 +329,7 @@ fun VantaWorkspaceScreen(
                     BottomDockPane.NODES, -> EffectsHubPanel(
                       state = state,
                       onSelectSubTab = viewModel::setEffectsSubTab,
+                      onBackToTimeline = { viewModel.setBottomPane(BottomDockPane.TIMELINE) },
                       onImportVisualMedia = launchVisualPicker,
                       onImportCubeLut = { lutDocumentPicker.launch(arrayOf("*/*")) },
                       onExportCubeLut = {
@@ -445,6 +436,15 @@ fun VantaWorkspaceScreen(
                     )
                   }
                 }
+
+                // CapCut-style Icon-over-Label Bottom Navigation Bar
+                StudioBottomNavBar(
+                  state = state,
+                  isWideStudio = isWideStudio,
+                  onImportVisualMedia = launchVisualPicker,
+                  onSelectPane = viewModel::setBottomPane,
+                  onToggleWideInspector = viewModel::toggleRightInspectorOnWide,
+                )
               }
             }
           }
@@ -517,6 +517,18 @@ fun VantaWorkspaceScreen(
     )
   }
 
+  if (state.showWhatsNewPopup && !state.isLoading) {
+    WhatsNewDialog(
+      title = state.whatsNewTitle,
+      bullets = state.whatsNewBullets,
+      onDismiss = viewModel::dismissWhatsNewPopup,
+      onCheckRepoUpdates = {
+        viewModel.dismissWhatsNewPopup()
+        showUpdateDialog = true
+      },
+    )
+  }
+
   state.exportedJsonPreview?.let { json ->
     ExportedJsonDialog(
       jsonText = json,
@@ -540,126 +552,148 @@ fun VantaWorkspaceScreen(
 }
 
 @Composable
-private fun StudioDockStrip(
+private fun StudioBottomNavBar(
   state: VantaStudioUiState,
   isWideStudio: Boolean,
   onImportVisualMedia: () -> Unit,
   onSelectPane: (BottomDockPane) -> Unit,
   onToggleWideInspector: () -> Unit,
 ) {
+  val isFilesTab = state.bottomPane == BottomDockPane.MEDIA_POOL && state.leftTab != LeftPanelTab.AUDIO
+  val isAudioTab = state.bottomPane == BottomDockPane.MEDIA_POOL && state.leftTab == LeftPanelTab.AUDIO
+
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .height(34.dp)
+      .height(54.dp)
       .background(VantaColors.PanelHeader)
       .border(0.5.dp, VantaColors.HairlineBorder)
-      .padding(horizontal = 6.dp)
-      .horizontalScroll(rememberScrollState()),
+      .padding(horizontal = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
   ) {
-    // Primary 1-tap Import Media CTA
-    Row(
-      modifier = Modifier
-        .height(25.dp)
-        .clip(RoundedCornerShape(4.dp))
-        .background(VantaColors.AccentBlue)
-        .clickable(onClick = onImportVisualMedia)
-        .padding(horizontal = 9.dp)
-        .testTag("dock_import_media_button"),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-      Icon(Icons.Default.Add, contentDescription = "Import Media", tint = VantaColors.OledBlack, modifier = Modifier.size(14.dp))
-      Text("Import", style = VantaMonoSmallStyle, color = VantaColors.OledBlack)
-    }
-
-    DockNavTab(
+    BottomNavButton(
       icon = Icons.Default.ViewTimeline,
       label = "Timeline",
       active = state.bottomPane == BottomDockPane.TIMELINE,
       onClick = { onSelectPane(BottomDockPane.TIMELINE) },
       tag = "dock_pane_timeline",
+      modifier = Modifier.weight(1f),
     )
 
-    DockNavTab(
+    BottomNavButton(
+      icon = Icons.Default.AddCircle,
+      label = "Import",
+      active = false,
+      tintOverride = VantaColors.AccentBlue,
+      onClick = onImportVisualMedia,
+      tag = "dock_import_media_button",
+      modifier = Modifier.weight(1f),
+    )
+
+    BottomNavButton(
       icon = Icons.Default.AutoAwesome,
       label = "Effects",
       active = state.bottomPane == BottomDockPane.EFFECTS,
-      onClick = { onSelectPane(BottomDockPane.EFFECTS) },
+      onClick = {
+        onSelectPane(
+          if (state.bottomPane == BottomDockPane.EFFECTS) BottomDockPane.TIMELINE else BottomDockPane.EFFECTS,
+        )
+      },
       tag = "dock_pane_effects",
+      modifier = Modifier.weight(1f),
+    )
+
+    BottomNavButton(
+      icon = Icons.Default.MusicNote,
+      label = "Audio",
+      active = isAudioTab,
+      onClick = {
+        onSelectPane(
+          if (isAudioTab) BottomDockPane.TIMELINE else BottomDockPane.AUDIO_LIB,
+        )
+      },
+      tag = "dock_pane_audio",
+      modifier = Modifier.weight(1f),
     )
 
     if (!isWideStudio) {
-      DockNavTab(
+      BottomNavButton(
         icon = Icons.Default.Tune,
         label = "Adjust",
         active = state.bottomPane == BottomDockPane.INSPECTOR,
-        onClick = { onSelectPane(BottomDockPane.INSPECTOR) },
+        onClick = {
+          onSelectPane(
+            if (state.bottomPane == BottomDockPane.INSPECTOR) BottomDockPane.TIMELINE else BottomDockPane.INSPECTOR,
+          )
+        },
         tag = "dock_pane_inspector",
+        modifier = Modifier.weight(1f),
       )
     } else {
-      DockNavTab(
+      BottomNavButton(
         icon = Icons.Default.Tune,
-        label = if (state.showRightInspectorOnWide) "Hide Side" else "Side Ctrl",
+        label = "Adjust",
         active = state.showRightInspectorOnWide,
         onClick = onToggleWideInspector,
         tag = "dock_toggle_side_inspector",
+        modifier = Modifier.weight(1f),
       )
     }
 
-    DockNavTab(
+    BottomNavButton(
       icon = Icons.Default.FolderOpen,
-      label = if (state.project.mediaPool.isEmpty()) "Media" else "Media (${state.project.mediaPool.size})",
-      active = state.bottomPane == BottomDockPane.MEDIA_POOL,
-      onClick = { onSelectPane(BottomDockPane.MEDIA_POOL) },
+      label = "Files",
+      active = isFilesTab,
+      onClick = {
+        if (isFilesTab) {
+          onSelectPane(BottomDockPane.TIMELINE)
+        } else {
+          onSelectPane(BottomDockPane.MEDIA_POOL)
+        }
+      },
       tag = "dock_media_pool_button",
-    )
-
-    DockNavTab(
-      icon = Icons.Default.MovieCreation,
-      label = "Export",
-      active = state.bottomPane == BottomDockPane.EXPORT,
-      onClick = { onSelectPane(BottomDockPane.EXPORT) },
-      tag = "dock_pane_export",
+      modifier = Modifier.weight(1f),
     )
   }
 }
 
 @Composable
-private fun DockNavTab(
+private fun BottomNavButton(
   icon: ImageVector,
   label: String,
   active: Boolean,
   onClick: () -> Unit,
   tag: String,
+  modifier: Modifier = Modifier,
+  tintOverride: androidx.compose.ui.graphics.Color? = null,
 ) {
-  Row(
-    modifier = Modifier
-      .height(25.dp)
-      .clip(RoundedCornerShape(4.dp))
-      .background(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-      .border(
-        1.dp,
-        if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder,
-        RoundedCornerShape(4.dp),
-      )
+  val tint = when {
+    tintOverride != null -> tintOverride
+    active -> VantaColors.AccentBlue
+    else -> VantaColors.SilverSecondary
+  }
+  Column(
+    modifier = modifier
+      .fillMaxHeight()
+      .clip(RoundedCornerShape(8.dp))
       .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp)
+      .padding(vertical = 5.dp)
       .testTag(tag),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
   ) {
     Icon(
       imageVector = icon,
       contentDescription = label,
-      tint = if (active) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-      modifier = Modifier.size(13.dp),
+      tint = tint,
+      modifier = Modifier.size(20.dp),
     )
+    Spacer(Modifier.height(2.dp))
     Text(
       text = label,
-      style = VantaMonoSmallStyle,
-      color = if (active) VantaColors.SilverPrimary else VantaColors.SilverSecondary,
+      style = MaterialTheme.typography.labelSmall,
+      color = if (active || tintOverride != null) tint else VantaColors.SilverMuted,
+      maxLines = 1,
     )
   }
 }

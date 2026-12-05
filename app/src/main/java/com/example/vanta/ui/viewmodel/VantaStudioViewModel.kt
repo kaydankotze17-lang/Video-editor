@@ -102,13 +102,9 @@ enum class BottomDockPane(val label: String) {
 }
 
 enum class EffectsSubTab(val label: String) {
-  ANIME("Anime"),
-  FX_60("60 FX"),
-  COLOR("Color"),
-  SPEED("Speed"),
-  CAMERA("Camera"),
-  RIPPLE("Ripple"),
-  NODES("Nodes"),
+  LIBRARY("Effects"),
+  CUSTOMIZE("Customize"),
+  NODES("Node Studio"),
 }
 
 enum class LeftPanelTab(val label: String) {
@@ -128,6 +124,8 @@ enum class InspectorTab(val label: String) {
 
 data class VantaStudioUiState(
   val isLoading: Boolean = true,
+  val loadingProgress: Float = 0.15f,
+  val loadingStage: String = "Starting VANTA Studio...",
   val destination: VantaDestination = VantaDestination.HOME,
   val project: VantaProject = VantaProject.createNew(),
   val playheadTicks: Long = 0L,
@@ -140,7 +138,7 @@ data class VantaStudioUiState(
   val previewResolution: PreviewResolution = PreviewResolution.HALF,
   val workspaceMode: WorkspaceMode = WorkspaceMode.EDITING,
   val bottomPane: BottomDockPane = BottomDockPane.TIMELINE,
-  val activeEffectsTab: EffectsSubTab = EffectsSubTab.ANIME,
+  val activeEffectsTab: EffectsSubTab = EffectsSubTab.LIBRARY,
   val showRightInspectorOnWide: Boolean = true,
   val leftTab: LeftPanelTab = LeftPanelTab.MEDIA,
   val inspectorTab: InspectorTab = InspectorTab.TRANSFORM,
@@ -159,6 +157,9 @@ data class VantaStudioUiState(
   val deviceCapabilities: DeviceCapabilities? = null,
   val updateRepoSlug: String = "",
   val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
+  val showWhatsNewPopup: Boolean = false,
+  val whatsNewTitle: String = "What Changed in VANTA",
+  val whatsNewBullets: List<String> = emptyList(),
   val exportedJsonPreview: String? = null,
   val audioCatalog: List<VantaLibraryTrack> = emptyList(),
   val audioCategoryFilter: VantaAudioCategory = VantaAudioCategory.ALL,
@@ -203,20 +204,32 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   )
   val uiState: StateFlow<VantaStudioUiState> = _uiState.asStateFlow()
 
+  private val _livePlayheadTicks = MutableStateFlow(0L)
+  val livePlayheadTicks: StateFlow<Long> = _livePlayheadTicks.asStateFlow()
+
   private var playbackJob: Job? = null
   private var autosaveJob: Job? = null
 
   init {
     viewModelScope.launch {
+      _uiState.update { it.copy(loadingProgress = 0.25f, loadingStage = "Initializing video engine...") }
       val caps = DeviceCapabilityDetector.detect(application)
+      _uiState.update { it.copy(loadingProgress = 0.55f, loadingStage = "Loading unified effects & nodes...") }
       val initial = repository.loadInitialProject()
       val savedList = repository.listSavedProjects()
       val customNodePresets = nodePresetRepo.loadCustomPresets()
       val configuredRepo = updateChecker.getConfiguredRepo()
       val firstClip = initial.project.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
+      _uiState.update { it.copy(loadingProgress = 0.88f, loadingStage = "Restoring workspace...") }
+      delay(480L)
+      val showWhatsNew = updateChecker.shouldShowWhatsNewOnLaunch()
+      val releaseBullets = updateChecker.getWhatsNewNotes()
+      _livePlayheadTicks.value = initial.project.playheadTicks
       _uiState.update {
         it.copy(
           isLoading = false,
+          loadingProgress = 1f,
+          loadingStage = "Ready",
           project = initial.project,
           playheadTicks = initial.project.playheadTicks,
           previewResolution = caps.maxRecommendedPreviewResolution,
@@ -227,6 +240,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           updateRepoSlug = configuredRepo,
           selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
           bottomPane = BottomDockPane.TIMELINE,
+          showWhatsNewPopup = showWhatsNew,
+          whatsNewTitle = "What Changed in VANTA #${updateChecker.currentVersionCode()}",
+          whatsNewBullets = releaseBullets,
           statusMessage = if (initial.recoveredFromAutosave) {
             "Recovered unsaved session from autosave"
           } else {
@@ -234,7 +250,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           },
         )
       }
-      playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true)
+      playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
       if (configuredRepo.isNotBlank()) {
         checkForAppUpdate(silent = true)
       }
@@ -244,25 +260,63 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   val videoPlayer: Player
     get() = playbackController.videoPlayer
 
-  // --- Repository Auto-Update Checker ---
+  // --- Repository Auto-Update & What's New ---
+
+  fun dismissWhatsNewPopup() {
+    updateChecker.markWhatsNewSeen()
+    _uiState.update { it.copy(showWhatsNewPopup = false) }
+  }
+
+  fun openWhatsNewPopup() {
+    val readyInfo = (_uiState.value.updateCheckState as? UpdateCheckState.Ready)?.info
+    val bullets = readyInfo?.changelogBullets ?: updateChecker.getWhatsNewNotes()
+    val title = if (readyInfo != null) {
+      "What Changed · ${readyInfo.releaseTitle}"
+    } else {
+      "What Changed in VANTA #${updateChecker.currentVersionCode()}"
+    }
+    _uiState.update {
+      it.copy(
+        showWhatsNewPopup = true,
+        whatsNewTitle = title,
+        whatsNewBullets = bullets,
+      )
+    }
+  }
 
   fun checkForAppUpdate(silent: Boolean = false, overrideRepo: String? = null) {
     viewModelScope.launch {
       if (!silent) {
         _uiState.update { it.copy(updateCheckState = UpdateCheckState.Checking) }
       }
-      val result = updateChecker.checkLatestRelease(overrideRepo)
+      val outcome = updateChecker.syncInAppUpdates(overrideRepo)
+      if (outcome.syncedPresets.isNotEmpty()) {
+        val currentCustom = nodePresetRepo.loadCustomPresets().filter { cur ->
+          outcome.syncedPresets.none { it.id == cur.id }
+        }
+        val mergedCustom = currentCustom + outcome.syncedPresets
+        nodePresetRepo.saveCustomPresets(mergedCustom)
+        _uiState.update {
+          it.copy(nodePresets = NodePresetRepository.builtInPresets + mergedCustom)
+        }
+      }
+      val result = outcome.checkState
       _uiState.update { state ->
+        val readyInfo = (result as? UpdateCheckState.Ready)?.info
         val nextMsg = when {
-          !silent && result is UpdateCheckState.Ready && result.info.isUpdateAvailable ->
-            "Update #${result.info.latestBuildNumber} ready on GitHub"
-          !silent && result is UpdateCheckState.Ready ->
-            "VANTA #${result.info.currentBuildNumber} is up to date"
+          !silent && readyInfo != null && readyInfo.syncedPresetsCount > 0 ->
+            "Synced ${readyInfo.syncedPresetsCount} studio pack(s) & changelog in-app"
+          !silent && readyInfo != null && readyInfo.isUpdateAvailable ->
+            "Synced notes for ${readyInfo.releaseTitle}"
+          !silent && readyInfo != null ->
+            "VANTA #${readyInfo.currentBuildNumber} is up to date"
           !silent && result is UpdateCheckState.Error -> result.message
           else -> state.statusMessage
         }
         state.copy(
           updateCheckState = result,
+          whatsNewTitle = readyInfo?.let { "What Changed · ${it.releaseTitle}" } ?: state.whatsNewTitle,
+          whatsNewBullets = readyInfo?.changelogBullets ?: state.whatsNewBullets,
           statusMessage = nextMsg,
         )
       }
@@ -280,8 +334,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   fun openHomeScreen() {
     pausePlayback()
     viewModelScope.launch {
+      val tick = _livePlayheadTicks.value
       val current = _uiState.value.project.copy(
-        playheadTicks = _uiState.value.playheadTicks,
+        playheadTicks = tick,
         updatedAtEpochMs = System.currentTimeMillis(),
       )
       repository.saveProject(current)
@@ -289,6 +344,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       _uiState.update {
         it.copy(
           project = current,
+          playheadTicks = tick,
           destination = VantaDestination.HOME,
           saveStatus = SaveStatus.SAVED,
           savedProjects = list,
@@ -300,21 +356,22 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   fun openEditor(targetPane: BottomDockPane = BottomDockPane.TIMELINE) {
     _uiState.update { it.copy(destination = VantaDestination.EDITOR) }
     setBottomPane(targetPane)
-    syncPlayerToCurrentPlayhead(forceSeek = true)
+    syncPlayerToCurrentPlayhead(forceSeek = true, useExactSeek = true)
   }
 
   fun setBottomPane(pane: BottomDockPane) {
     _uiState.update { state ->
       when (pane) {
-        BottomDockPane.ANIME_LAB -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.ANIME)
-        BottomDockPane.FX_BROWSER -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.FX_60)
-        BottomDockPane.CC_STUDIO -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.COLOR)
-        BottomDockPane.VELOCITY -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.SPEED)
-        BottomDockPane.CAMERA -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.CAMERA)
-        BottomDockPane.RIPPLE -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.RIPPLE)
+        BottomDockPane.ANIME_LAB,
+        BottomDockPane.FX_BROWSER, -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.LIBRARY)
+        BottomDockPane.CC_STUDIO,
+        BottomDockPane.VELOCITY,
+        BottomDockPane.CAMERA,
+        BottomDockPane.RIPPLE, -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.CUSTOMIZE)
         BottomDockPane.NODES -> state.copy(bottomPane = BottomDockPane.EFFECTS, activeEffectsTab = EffectsSubTab.NODES)
         BottomDockPane.AUDIO_LIB -> state.copy(bottomPane = BottomDockPane.MEDIA_POOL, leftTab = LeftPanelTab.AUDIO)
         BottomDockPane.AI_TOOLS -> state.copy(bottomPane = BottomDockPane.MEDIA_POOL, leftTab = LeftPanelTab.AI)
+        BottomDockPane.MEDIA_POOL -> state.copy(bottomPane = BottomDockPane.MEDIA_POOL, leftTab = LeftPanelTab.MEDIA)
         else -> state.copy(bottomPane = pane)
       }
     }
@@ -349,17 +406,18 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         }
         return@launch
       }
-      var firstAddedClipId: String? = null
+      var lastAddedClipId: String? = null
       mutateProject("Import Media") { proj ->
         var acc = proj.copy(
           mediaPool = proj.mediaPool + imported,
           updatedAtEpochMs = System.currentTimeMillis(),
         )
-        // If timeline is empty, automatically drop the first imported clip onto timeline
-        if (acc.activeSequence.tracks.all { it.clips.isEmpty() }) {
-          val (withClip, clip) = TimelineEngine.addAssetToTimeline(acc, imported.first())
+        imported.forEach { asset ->
+          val (withClip, clip) = TimelineEngine.addAssetToTimeline(acc, asset)
           acc = withClip
-          firstAddedClipId = clip?.id
+          if (clip != null) {
+            lastAddedClipId = clip.id
+          }
         }
         acc
       }
@@ -368,9 +426,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           isImportingMedia = false,
           destination = VantaDestination.EDITOR,
           selectedMediaId = imported.first().id,
-          selectedClipIds = firstAddedClipId?.let { id -> setOf(id) } ?: it.selectedClipIds,
+          selectedClipIds = lastAddedClipId?.let { id -> setOf(id) } ?: it.selectedClipIds,
           bottomPane = BottomDockPane.TIMELINE,
-          statusMessage = "Imported ${imported.size} asset(s)",
+          statusMessage = "Added ${imported.size} clip(s) to timeline",
         )
       }
       syncPlayerToCurrentPlayhead(forceSeek = true)
@@ -448,38 +506,63 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       _uiState.update { it.copy(statusMessage = "Import media to timeline to play") }
       return
     }
-    val startTick = if (state.playheadTicks >= seqDuration) 0L else state.playheadTicks
+    val curTick = _livePlayheadTicks.value
+    val startTick = if (curTick >= seqDuration) 0L else curTick
+    _livePlayheadTicks.value = startTick
     _uiState.update { it.copy(isPlaying = true, playheadTicks = startTick) }
-    playbackController.syncState(_uiState.value.project, startTick, isPlaying = true, forceSeek = true)
+    playbackController.syncState(_uiState.value.project, startTick, isPlaying = true, forceSeek = true, useExactSeek = true)
 
     playbackJob?.cancel()
     playbackJob = viewModelScope.launch {
       var lastNanos = SystemClock.elapsedRealtimeNanos()
+      var lastClipId = TimelineEngine.evaluateActiveVisualClip(_uiState.value.project, startTick)?.clip?.id
+      var lastAudioId = TimelineEngine.evaluateActiveAudioClips(_uiState.value.project, startTick).firstOrNull()?.clip?.id
+      var lastParamSyncMs = SystemClock.elapsedRealtime()
+
       while (isActive && _uiState.value.isPlaying) {
-        delay(28L)
+        delay(16L)
         val now = SystemClock.elapsedRealtimeNanos()
         val deltaSec = (now - lastNanos) / 1_000_000_000.0
         lastNanos = now
 
         val cur = _uiState.value
+        val curLive = _livePlayheadTicks.value
         val maxTicks = cur.project.activeSequence.durationTicks
-        val masterTick = playbackController.readMasterTimelineTicks(cur.project, cur.playheadTicks)
-        val nextTick = masterTick ?: (cur.playheadTicks + Timebase.secondsToTicks(deltaSec))
+        val masterTick = playbackController.readMasterTimelineTicks(cur.project, curLive)
+        val nextTick = masterTick ?: (curLive + Timebase.secondsToTicks(deltaSec))
 
         if (nextTick >= maxTicks) {
           if (cur.isLoopEnabled && maxTicks > 0L) {
+            _livePlayheadTicks.value = 0L
             _uiState.update { it.copy(playheadTicks = 0L) }
-            playbackController.syncState(cur.project, 0L, isPlaying = true, forceSeek = true)
+            playbackController.syncState(cur.project, 0L, isPlaying = true, forceSeek = true, useExactSeek = true)
+            lastClipId = TimelineEngine.evaluateActiveVisualClip(cur.project, 0L)?.clip?.id
+            lastAudioId = TimelineEngine.evaluateActiveAudioClips(cur.project, 0L).firstOrNull()?.clip?.id
           } else {
+            _livePlayheadTicks.value = maxTicks
             _uiState.update { it.copy(playheadTicks = maxTicks, isPlaying = false) }
             playbackController.pauseAll()
             break
           }
         } else {
-          if (nextTick != cur.playheadTicks) {
+          _livePlayheadTicks.value = nextTick
+          val nextVisual = TimelineEngine.evaluateActiveVisualClip(cur.project, nextTick)
+          val nextAudio = TimelineEngine.evaluateActiveAudioClips(cur.project, nextTick).firstOrNull()
+          val clipChanged = nextVisual?.clip?.id != lastClipId || nextAudio?.clip?.id != lastAudioId
+          val nowMs = SystemClock.elapsedRealtime()
+          if (clipChanged) {
+            lastClipId = nextVisual?.clip?.id
+            lastAudioId = nextAudio?.clip?.id
             _uiState.update { it.copy(playheadTicks = nextTick) }
+            playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false)
+            lastParamSyncMs = nowMs
+          } else if (nowMs - lastParamSyncMs >= 90L &&
+            (nextVisual?.clip?.velocity?.preset != com.example.vanta.core.model.VelocityPreset.NORMAL ||
+              nextAudio != null)
+          ) {
+            playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false)
+            lastParamSyncMs = nowMs
           }
-          playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false)
         }
       }
     }
@@ -489,10 +572,12 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     playbackJob?.cancel()
     playbackJob = null
     val cur = _uiState.value
-    val settledTick = playbackController.readMasterTimelineTicks(cur.project, cur.playheadTicks)
+    val curLive = _livePlayheadTicks.value
+    val settledTick = playbackController.readMasterTimelineTicks(cur.project, curLive)
       ?.coerceIn(0L, cur.project.activeSequence.durationTicks.coerceAtLeast(0L))
-      ?: cur.playheadTicks
+      ?: curLive
     playbackController.pauseAll()
+    _livePlayheadTicks.value = settledTick
     _uiState.update { it.copy(isPlaying = false, playheadTicks = settledTick) }
   }
 
@@ -500,6 +585,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     val state = _uiState.value
     val maxTicks = state.project.activeSequence.durationTicks.coerceAtLeast(Timebase.secondsToTicks(10.0))
     val snapped = Timebase.snapTicksToFrame(rawTicks.coerceIn(0L, maxTicks), state.project.activeSequence.frameRate)
+    _livePlayheadTicks.value = snapped
     _uiState.update {
       it.copy(
         playheadTicks = snapped,
@@ -513,9 +599,17 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     pausePlayback()
     val state = _uiState.value
     val rate = state.project.activeSequence.frameRate
-    val curFrame = Timebase.ticksToFrameIndex(state.playheadTicks, rate)
+    val curFrame = Timebase.ticksToFrameIndex(_livePlayheadTicks.value, rate)
     val nextFrame = (curFrame + frameDelta).coerceAtLeast(0L)
-    seekToTicks(Timebase.frameIndexToTicks(nextFrame, rate))
+    val snapped = Timebase.frameIndexToTicks(nextFrame, rate).coerceAtLeast(0L)
+    _livePlayheadTicks.value = snapped
+    _uiState.update {
+      it.copy(
+        playheadTicks = snapped,
+        project = it.project.copy(playheadTicks = snapped),
+      )
+    }
+    playbackController.syncState(_uiState.value.project, snapped, isPlaying = false, forceSeek = true, useExactSeek = true)
   }
 
   fun jumpToEditPoint(forward: Boolean) {
@@ -1617,10 +1711,12 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     pausePlayback()
     val state = _uiState.value
     val restored = undoRedo.undo(state.project) ?: return
+    val clamped = restored.playheadTicks.coerceIn(0L, restored.activeSequence.durationTicks)
+    _livePlayheadTicks.value = clamped
     _uiState.update {
       it.copy(
         project = restored,
-        playheadTicks = restored.playheadTicks.coerceIn(0L, restored.activeSequence.durationTicks),
+        playheadTicks = clamped,
         canUndo = undoRedo.canUndo,
         canRedo = undoRedo.canRedo,
         undoLabel = undoRedo.undoLabel,
@@ -1628,7 +1724,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         saveStatus = SaveStatus.UNSAVED,
       )
     }
-    syncPlayerToCurrentPlayhead(forceSeek = true)
+    syncPlayerToCurrentPlayhead(forceSeek = true, useExactSeek = true)
     scheduleAutosave()
   }
 
@@ -1636,10 +1732,12 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     pausePlayback()
     val state = _uiState.value
     val restored = undoRedo.redo(state.project) ?: return
+    val clamped = restored.playheadTicks.coerceIn(0L, restored.activeSequence.durationTicks)
+    _livePlayheadTicks.value = clamped
     _uiState.update {
       it.copy(
         project = restored,
-        playheadTicks = restored.playheadTicks.coerceIn(0L, restored.activeSequence.durationTicks),
+        playheadTicks = clamped,
         canUndo = undoRedo.canUndo,
         canRedo = undoRedo.canRedo,
         undoLabel = undoRedo.undoLabel,
@@ -1647,7 +1745,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         saveStatus = SaveStatus.UNSAVED,
       )
     }
-    syncPlayerToCurrentPlayhead(forceSeek = true)
+    syncPlayerToCurrentPlayhead(forceSeek = true, useExactSeek = true)
     scheduleAutosave()
   }
 
@@ -1655,9 +1753,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   fun setWorkspaceMode(mode: WorkspaceMode) {
     val nextTab = when (mode) {
-      WorkspaceMode.COLOR -> EffectsSubTab.COLOR
-      WorkspaceMode.AUDIO -> EffectsSubTab.ANIME
-      WorkspaceMode.EDITING -> EffectsSubTab.ANIME
+      WorkspaceMode.COLOR -> EffectsSubTab.CUSTOMIZE
+      WorkspaceMode.AUDIO -> EffectsSubTab.LIBRARY
+      WorkspaceMode.EDITING -> EffectsSubTab.LIBRARY
     }
     val nextPane = when (mode) {
       WorkspaceMode.COLOR -> BottomDockPane.EFFECTS
@@ -1721,6 +1819,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       repository.saveProject(fresh)
       undoRedo.clear()
       val list = repository.listSavedProjects()
+      _livePlayheadTicks.value = 0L
       _uiState.update {
         it.copy(
           destination = VantaDestination.EDITOR,
@@ -1736,7 +1835,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           statusMessage = "Created project '${fresh.name}'",
         )
       }
-      playbackController.syncState(fresh, 0L, isPlaying = false, forceSeek = true)
+      playbackController.syncState(fresh, 0L, isPlaying = false, forceSeek = true, useExactSeek = true)
     }
   }
 
@@ -1746,6 +1845,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       val loaded = repository.loadProjectById(projectId) ?: return@launch
       undoRedo.clear()
       val firstClip = loaded.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
+      _livePlayheadTicks.value = loaded.playheadTicks
       _uiState.update {
         it.copy(
           destination = VantaDestination.EDITOR,
@@ -1760,7 +1860,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           statusMessage = "Loaded '${loaded.name}'",
         )
       }
-      playbackController.syncState(loaded, loaded.playheadTicks, isPlaying = false, forceSeek = true)
+      playbackController.syncState(loaded, loaded.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
     }
   }
 
@@ -1787,6 +1887,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           ?: VantaProject.createNew().also { repository.saveProject(it) }
         list = repository.listSavedProjects()
         undoRedo.clear()
+        _livePlayheadTicks.value = replacement.playheadTicks
         _uiState.update {
           it.copy(
             project = replacement,
@@ -1814,8 +1915,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   fun saveProjectNow() {
     viewModelScope.launch {
       _uiState.update { it.copy(saveStatus = SaveStatus.SAVING) }
+      val tick = _livePlayheadTicks.value
       val current = _uiState.value.project.copy(
-        playheadTicks = _uiState.value.playheadTicks,
+        playheadTicks = tick,
         updatedAtEpochMs = System.currentTimeMillis(),
       )
       repository.saveProject(current)
@@ -1823,6 +1925,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       _uiState.update {
         it.copy(
           project = current,
+          playheadTicks = tick,
           saveStatus = SaveStatus.SAVED,
           savedProjects = list,
           statusMessage = "Project saved",
@@ -1842,7 +1945,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   fun clearStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
 
   private fun mutateProject(actionLabel: String, transform: (VantaProject) -> VantaProject) {
-    val current = _uiState.value.project.copy(playheadTicks = _uiState.value.playheadTicks)
+    val current = _uiState.value.project.copy(playheadTicks = _livePlayheadTicks.value)
     val next = transform(current)
     if (next == current) return
     undoRedo.record(current, actionLabel)
@@ -1863,14 +1966,14 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     autosaveJob?.cancel()
     autosaveJob = viewModelScope.launch {
       delay(1200L)
-      val current = _uiState.value.project.copy(playheadTicks = _uiState.value.playheadTicks)
+      val current = _uiState.value.project.copy(playheadTicks = _livePlayheadTicks.value)
       repository.writeAutosave(current)
     }
   }
 
-  private fun syncPlayerToCurrentPlayhead(forceSeek: Boolean) {
+  private fun syncPlayerToCurrentPlayhead(forceSeek: Boolean, useExactSeek: Boolean = false) {
     val state = _uiState.value
-    playbackController.syncState(state.project, state.playheadTicks, state.isPlaying, forceSeek)
+    playbackController.syncState(state.project, _livePlayheadTicks.value, state.isPlaying, forceSeek, useExactSeek)
   }
 
   private fun computeSnapThresholdTicks(): Long {

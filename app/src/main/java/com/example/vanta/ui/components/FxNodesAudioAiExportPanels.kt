@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -161,13 +163,11 @@ fun FxBrowserPanel(
           )
         }
       } else {
-        Column(
-          modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+        LazyColumn(
+          modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-          compiled.forEach { fx ->
+          items(compiled, key = { it.id }) { fx ->
             Column(
               modifier = Modifier
                 .fillMaxWidth()
@@ -245,13 +245,11 @@ fun FxBrowserPanel(
       }
 
       // Effect List: Tap anywhere on card to immediately import/toggle onto the clip
-      Column(
-        modifier = Modifier
-          .fillMaxSize()
-          .verticalScroll(rememberScrollState()),
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        filtered.forEach { entry ->
+        items(filtered, key = { it.fxId }) { entry ->
           val isFav = entry.fxId in state.favoriteFxIds
           val isImported = entry.fxId in activeFxIds
           Row(
@@ -274,7 +272,7 @@ fun FxBrowserPanel(
               Text(
                 text = entry.name,
                 style = MaterialTheme.typography.titleSmall,
-                color = if (isImported) VantaColors.SilverPrimary else VantaColors.SilverPrimary,
+                color = VantaColors.SilverPrimary,
               )
               Text(
                 text = entry.description,
@@ -360,13 +358,11 @@ fun VantaAudioPanel(
       StudioChoiceChip("+ Device Audio", false, onClick = onImportAudio)
     }
 
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .verticalScroll(rememberScrollState()),
+    LazyColumn(
+      modifier = Modifier.fillMaxSize(),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      filtered.forEach { track ->
+      items(filtered, key = { it.id }) { track ->
         val isFav = track.id in state.favoriteAudioIds
         Row(
           modifier = Modifier

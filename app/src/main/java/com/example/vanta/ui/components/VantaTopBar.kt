@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,10 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,10 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
+import com.example.vanta.core.model.PreviewResolution
 import com.example.vanta.core.model.SaveStatus
 import com.example.vanta.data.update.UpdateCheckState
 import com.example.vanta.ui.viewmodel.BottomDockPane
@@ -56,16 +55,16 @@ fun VantaTopBar(
   onImportVisualMedia: () -> Unit,
   onImportAudioMedia: () -> Unit,
   onRenameProject: () -> Unit,
-  onUndo: () -> Unit,
-  onRedo: () -> Unit,
   onToggleBeforeAfter: () -> Unit,
   onToggleSafeGuides: () -> Unit,
   onSequenceSettings: () -> Unit,
+  onSelectPreviewResolution: (PreviewResolution) -> Unit,
   onAddVideoTrack: () -> Unit,
   onAddAudioTrack: () -> Unit,
   onAddMarker: () -> Unit,
   onOpenRoadmap: () -> Unit,
   onOpenUpdates: () -> Unit,
+  onOpenWhatsNew: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var studioMenuOpen by remember { mutableStateOf(false) }
@@ -80,53 +79,41 @@ fun VantaTopBar(
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .height(38.dp)
-      .background(VantaColors.PanelHeader)
-      .border(0.5.dp, VantaColors.HairlineBorder)
-      .padding(horizontal = 6.dp),
+      .height(42.dp)
+      .background(VantaColors.OledBlack)
+      .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    // Home Pill
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    // Clean Close / Back to Home Icon (CapCut style)
+    IconButton(
+      onClick = onOpenHome,
       modifier = Modifier
-        .height(28.dp)
-        .clip(RoundedCornerShape(4.dp))
-        .background(VantaColors.ControlSurface)
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
-        .clickable(onClick = onOpenHome)
-        .padding(horizontal = 8.dp)
+        .size(34.dp)
         .testTag("top_home_button"),
     ) {
       Icon(
-        imageVector = Icons.Default.Home,
-        contentDescription = "Home Screen",
-        tint = VantaColors.AccentBlue,
-        modifier = Modifier.size(14.dp),
-      )
-      Text(
-        text = "VANTA",
-        style = MaterialTheme.typography.titleSmall,
-        color = VantaColors.SilverPrimary,
+        imageVector = Icons.Default.Close,
+        contentDescription = "Back to Home",
+        tint = VantaColors.SilverPrimary,
+        modifier = Modifier.size(19.dp),
       )
     }
 
-    // Project Title + Live Save Indicator
+    // Project Title + Subtle Save Dot
     Row(
       modifier = Modifier
         .weight(1f)
-        .clip(RoundedCornerShape(4.dp))
+        .clip(RoundedCornerShape(6.dp))
         .clickable(onClick = onRenameProject)
-        .padding(horizontal = 6.dp, vertical = 4.dp)
+        .padding(horizontal = 6.dp, vertical = 6.dp)
         .testTag("project_name_button"),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Box(
         modifier = Modifier
-          .size(7.dp)
+          .size(6.dp)
           .clip(CircleShape)
           .background(statusColor),
       )
@@ -139,84 +126,57 @@ fun VantaTopBar(
       )
     }
 
-    // Repo Update indicator (highlighted when update is ready on GitHub)
+    // Repo Update pill (only when an update is actually ready)
     if (hasUpdate) {
       Row(
         modifier = Modifier
           .height(26.dp)
-          .clip(RoundedCornerShape(4.dp))
-          .background(VantaColors.SavedGreen.copy(alpha = 0.18f))
-          .border(1.dp, VantaColors.SavedGreen, RoundedCornerShape(4.dp))
+          .clip(RoundedCornerShape(13.dp))
+          .background(VantaColors.SavedGreen.copy(alpha = 0.2f))
+          .border(1.dp, VantaColors.SavedGreen, RoundedCornerShape(13.dp))
           .clickable(onClick = onOpenUpdates)
-          .padding(horizontal = 6.dp)
+          .padding(horizontal = 8.dp)
           .testTag("top_update_badge"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
       ) {
         Icon(Icons.Default.SystemUpdate, contentDescription = "Update Ready", tint = VantaColors.SavedGreen, modifier = Modifier.size(13.dp))
-        Text("UPD", style = VantaMonoSmallStyle, color = VantaColors.SavedGreen)
+        Text("Update", style = VantaMonoSmallStyle, color = VantaColors.SavedGreen)
       }
     }
 
-    // Quick Undo / Redo
-    IconButton(
-      onClick = onUndo,
-      enabled = state.canUndo,
-      modifier = Modifier
-        .size(30.dp)
-        .testTag("top_undo_button"),
-    ) {
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.Undo,
-        contentDescription = "Undo",
-        tint = if (state.canUndo) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.35f),
-        modifier = Modifier.size(16.dp),
-      )
-    }
-
-    IconButton(
-      onClick = onRedo,
-      enabled = state.canRedo,
-      modifier = Modifier
-        .size(30.dp)
-        .testTag("top_redo_button"),
-    ) {
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.Redo,
-        contentDescription = "Redo",
-        tint = if (state.canRedo) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.35f),
-        modifier = Modifier.size(16.dp),
-      )
-    }
-
-    // Compact Resolution Spec Badge
+    // Clean Resolution/Aspect Pill
     val seq = state.project.activeSequence
+    val ratioText = when {
+      seq.width == 1080 && seq.height == 1920 -> "9:16"
+      seq.width == seq.height -> "1:1"
+      else -> "${seq.height}p"
+    }
     Text(
-      text = if (seq.width == 1080 && seq.height == 1920) "9:16·${seq.frameRate.nominalFps}" else "${seq.height}p·${seq.frameRate.nominalFps}",
+      text = ratioText,
       style = VantaMonoSmallStyle,
       color = VantaColors.SilverSecondary,
       modifier = Modifier
-        .clip(RoundedCornerShape(4.dp))
-        .background(VantaColors.ControlSurface)
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
+        .clip(RoundedCornerShape(12.dp))
+        .background(VantaColors.PanelSurface)
         .clickable(onClick = onSequenceSettings)
-        .padding(horizontal = 6.dp, vertical = 4.dp)
+        .padding(horizontal = 9.dp, vertical = 5.dp)
         .testTag("sequence_spec_badge"),
     )
 
-    // Overflow Studio Menu (File, Tracks, Guides, JSON, Updates)
+    // Overflow Studio Menu
     Box {
       IconButton(
         onClick = { studioMenuOpen = true },
         modifier = Modifier
-          .size(30.dp)
+          .size(32.dp)
           .testTag("top_studio_menu_button"),
       ) {
         Icon(
-          imageVector = Icons.Default.MoreVert,
-          contentDescription = "Studio Menu",
+          imageVector = Icons.Default.MoreHoriz,
+          contentDescription = "More Options",
           tint = VantaColors.SilverPrimary,
-          modifier = Modifier.size(17.dp),
+          modifier = Modifier.size(18.dp),
         )
       }
       DropdownMenu(
@@ -224,7 +184,7 @@ fun VantaTopBar(
         onDismissRequest = { studioMenuOpen = false },
         modifier = Modifier
           .background(VantaColors.PanelHeader)
-          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(4.dp)),
+          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp)),
       ) {
         StudioMenuItem("Save Project", { studioMenuOpen = false; onSaveProject() })
         StudioMenuItem("New Project...", { studioMenuOpen = false; onNewProject() })
@@ -233,36 +193,42 @@ fun VantaTopBar(
         StudioMenuItem("Import Video / Image...", { studioMenuOpen = false; onImportVisualMedia() })
         StudioMenuItem("Import Audio...", { studioMenuOpen = false; onImportAudioMedia() })
         HorizontalDivider(color = VantaColors.HairlineBorder)
-        StudioMenuItem("Sequence Settings...", { studioMenuOpen = false; onSequenceSettings() })
+        StudioMenuItem("Sequence & FPS Settings...", { studioMenuOpen = false; onSequenceSettings() })
+        StudioMenuItem("Preview Quality (${state.previewResolution.label})", {
+          studioMenuOpen = false
+          val entries = PreviewResolution.entries
+          val next = entries[(entries.indexOf(state.previewResolution) + 1) % entries.size]
+          onSelectPreviewResolution(next)
+        })
         StudioMenuItem("Add Video Track", { studioMenuOpen = false; onAddVideoTrack() })
         StudioMenuItem("Add Audio Track", { studioMenuOpen = false; onAddAudioTrack() })
         StudioMenuItem("Add Marker at Playhead", { studioMenuOpen = false; onAddMarker() })
-        StudioMenuItem(if (state.beforeAfterEnabled) "Before/After: ON" else "Before/After: OFF", { studioMenuOpen = false; onToggleBeforeAfter() })
+        StudioMenuItem(if (state.beforeAfterEnabled) "Compare Raw: ON" else "Compare Raw: OFF", { studioMenuOpen = false; onToggleBeforeAfter() })
         StudioMenuItem(if (state.showSafeGuides) "Safe Guides: ON" else "Safe Guides: OFF", { studioMenuOpen = false; onToggleSafeGuides() })
         HorizontalDivider(color = VantaColors.HairlineBorder)
-        StudioMenuItem("Check Repo Updates...", { studioMenuOpen = false; onOpenUpdates() })
+        StudioMenuItem("Sync In-App Updates...", { studioMenuOpen = false; onOpenUpdates() })
+        StudioMenuItem("What's New...", { studioMenuOpen = false; onOpenWhatsNew() })
         StudioMenuItem("Project JSON...", { studioMenuOpen = false; onExportJson() })
-        StudioMenuItem("Engine Status...", { studioMenuOpen = false; onOpenRoadmap() })
+        StudioMenuItem("Engine Info...", { studioMenuOpen = false; onOpenRoadmap() })
       }
     }
 
-    // Export Action Pill
+    // Crisp CapCut-style Export Pill
     val exportActive = state.bottomPane == BottomDockPane.EXPORT || state.exportProgress.isExporting
     Box(
       modifier = Modifier
-        .height(28.dp)
-        .clip(RoundedCornerShape(4.dp))
-        .background(if (exportActive) VantaColors.AccentBlue else VantaColors.AccentBlueMuted)
-        .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(4.dp))
+        .height(30.dp)
+        .clip(RoundedCornerShape(15.dp))
+        .background(if (exportActive) VantaColors.SilverPrimary else VantaColors.AccentBlue)
         .clickable(onClick = onOpenExport)
-        .padding(horizontal = 9.dp)
+        .padding(horizontal = 12.dp)
         .testTag("top_export_button"),
       contentAlignment = Alignment.Center,
     ) {
       Text(
         text = if (state.exportProgress.isExporting) "${state.exportProgress.progressPercent}%" else "Export",
-        style = VantaMonoSmallStyle,
-        color = if (exportActive) VantaColors.OledBlack else VantaColors.SilverPrimary,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = VantaColors.OledBlack,
       )
     }
   }

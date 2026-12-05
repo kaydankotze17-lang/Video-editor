@@ -181,4 +181,22 @@ class TikTokAnimeEngineTest {
       com.example.vanta.data.update.GitHubUpdateChecker.parseBuildNumber("Latest", "Automatic APK build #108 from main"),
     )
   }
+
+  @Test
+  fun githubUpdateCheckerParsesChangelogBulletsAndDefaults() {
+    val parsed = com.example.vanta.data.update.GitHubUpdateChecker.parseReleaseNotesBullets(
+      """
+      # VANTA #45
+      - Unified 1-Engine Studio
+      * 60fps smooth playback
+      • Fixed loading screen
+      Built from commit abcdef1
+      """.trimIndent(),
+    )
+    assertEquals(
+      listOf("Unified 1-Engine Studio", "60fps smooth playback", "Fixed loading screen"),
+      parsed,
+    )
+    assertTrue(com.example.vanta.data.update.GitHubUpdateChecker.defaultChangelogBullets().size >= 3)
+  }
 }

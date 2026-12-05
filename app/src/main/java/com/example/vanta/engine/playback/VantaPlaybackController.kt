@@ -1,11 +1,17 @@
 package com.example.vanta.engine.playback
 
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import com.example.vanta.core.model.EvaluatedClipState
 import com.example.vanta.core.model.MediaType
 import com.example.vanta.core.model.VantaProject
@@ -18,18 +24,45 @@ import kotlin.math.pow
 import kotlin.math.roundToLong
 
 /**
- * Coordinates Media3 ExoPlayer instances for simultaneous timeline video and audio playback.
- * Uses ExoPlayer as the master playback clock during active playback to eliminate keyframe re-seek stutter.
+ * Coordinates Media3 ExoPlayer instances for smooth hardware-accelerated timeline playback.
+ * Uses ExoPlayer's hardware clock as master during linear playback, low-latency buffering,
+ * and adaptive SeekParameters so scrubbing feels instant while playback remains uninterrupted.
  */
+@OptIn(UnstableApi::class)
 class VantaPlaybackController(context: Context) {
 
-  val videoPlayer: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build().apply {
-    repeatMode = Player.REPEAT_MODE_OFF
-  }
+  private val appContext = context.applicationContext
 
-  val audioPlayer: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build().apply {
-    repeatMode = Player.REPEAT_MODE_OFF
-  }
+  private fun buildSmoothLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
+    .setBufferDurationsMs(
+      /* minBufferMs = */ 1500,
+      /* maxBufferMs = */ 12_000,
+      /* bufferForPlaybackMs = */ 120,
+      /* bufferForPlaybackAfterRebufferMs = */ 350,
+    )
+    .setPrioritizeTimeOverSizeThresholds(true)
+    .build()
+
+  val videoPlayer: ExoPlayer = ExoPlayer.Builder(
+    appContext,
+    DefaultRenderersFactory(appContext).setEnableDecoderFallback(true),
+  )
+    .setLoadControl(buildSmoothLoadControl())
+    .build()
+    .apply {
+      repeatMode = Player.REPEAT_MODE_OFF
+      videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+    }
+
+  val audioPlayer: ExoPlayer = ExoPlayer.Builder(
+    appContext,
+    DefaultRenderersFactory(appContext).setEnableDecoderFallback(true),
+  )
+    .setLoadControl(buildSmoothLoadControl())
+    .build()
+    .apply {
+      repeatMode = Player.REPEAT_MODE_OFF
+    }
 
   private var loadedVideoUri: String? = null
   private var loadedAudioUri: String? = null
@@ -39,13 +72,23 @@ class VantaPlaybackController(context: Context) {
   private var lastVideoPitch: Float = 1f
   private var lastAudioSpeed: Float = 1f
   private var lastAudioPitch: Float = 1f
+  private var lastUseClosestSync: Boolean? = null
 
   fun syncState(
     project: VantaProject,
     playheadTicks: Long,
     isPlaying: Boolean,
     forceSeek: Boolean = false,
+    useExactSeek: Boolean = false,
   ) {
+    val wantClosest = !isPlaying && !useExactSeek
+    if (lastUseClosestSync != wantClosest) {
+      lastUseClosestSync = wantClosest
+      val params = if (wantClosest) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
+      videoPlayer.setSeekParameters(params)
+      audioPlayer.setSeekParameters(params)
+    }
+
     val visualState = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
     val audioStates = TimelineEngine.evaluateActiveAudioClips(project, playheadTicks)
 
@@ -55,7 +98,7 @@ class VantaPlaybackController(context: Context) {
 
   /**
    * Returns the authoritative timeline tick derived from ExoPlayer's real hardware playback position
-   * when playing a linear-speed video or audio clip, or null if wall-clock should drive playhead
+   * when playing a linear-speed video or audio clip, or null if VSync wall-clock should drive playhead
    * (e.g., still images, gaps, or non-linear velocity ramps).
    */
   fun readMasterTimelineTicks(project: VantaProject, currentPlayheadTicks: Long): Long? {
@@ -145,8 +188,6 @@ class VantaPlaybackController(context: Context) {
       videoPlayer.playbackParameters = PlaybackParameters(speed, pitch)
     }
 
-    // If a linked audio clip on an Audio track is managing this asset's audio, mute videoPlayer
-    // so track Mute/Solo/Volume on the Audio track controls output without double-audio echo.
     val managedByAudioTrack = visualState.clip.groupId != null &&
       projectHasGroupAudio(visualState.clip.groupId, audioStates)
     val allAudioTracksMuted = audioStates.none { it.clip.groupId == visualState.clip.groupId }
@@ -164,8 +205,7 @@ class VantaPlaybackController(context: Context) {
     val targetMs = Timebase.ticksToMillis(visualState.sourcePositionTicks)
     val shouldSeek = when {
       forceSeek || clipChanged -> true
-      !isPlaying -> abs(videoPlayer.currentPosition - targetMs) > 30L
-      // During active playback, NEVER re-seek unless velocity is non-linear/reversed and drift is extreme
+      !isPlaying -> abs(videoPlayer.currentPosition - targetMs) > 35L
       visualState.clip.velocity.isReversed || visualState.clip.velocity.isTimeFreeze ->
         abs(videoPlayer.currentPosition - targetMs) > 120L
       else -> false
@@ -218,7 +258,7 @@ class VantaPlaybackController(context: Context) {
     }
 
     val targetMs = Timebase.ticksToMillis(activeAudio.sourcePositionTicks)
-    val shouldSeek = forceSeek || clipChanged || (!isPlaying && abs(audioPlayer.currentPosition - targetMs) > 30L)
+    val shouldSeek = forceSeek || clipChanged || (!isPlaying && abs(audioPlayer.currentPosition - targetMs) > 35L)
     if (shouldSeek) {
       audioPlayer.seekTo(targetMs)
     }

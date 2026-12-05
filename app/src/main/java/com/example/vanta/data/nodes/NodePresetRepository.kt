@@ -70,22 +70,24 @@ class NodePresetRepository(context: Context) {
     }.toString(2)
   }
 
-  fun importPresetJson(raw: String): NodeGraphPreset? {
-    return runCatching {
-      val obj = JSONObject(raw)
-      val graphObj = obj.optJSONObject("graph") ?: obj
-      val graph = VantaProjectSerializer.nodeGraphFromJson(graphObj)
-      NodeGraphPreset(
-        name = obj.optString("name", "Imported Rig").ifBlank { "Imported Rig" },
-        description = obj.optString("description", "Imported JSON node graph"),
-        category = "Imported",
-        isBuiltIn = false,
-        graph = graph,
-      )
-    }.getOrNull()
-  }
+  fun importPresetJson(raw: String): NodeGraphPreset? = presetFromJson(raw)
 
   companion object {
+    fun presetFromJson(raw: String): NodeGraphPreset? {
+      return runCatching {
+        val obj = JSONObject(raw)
+        val graphObj = obj.optJSONObject("graph") ?: obj
+        val graph = VantaProjectSerializer.nodeGraphFromJson(graphObj)
+        NodeGraphPreset(
+          id = obj.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+          name = obj.optString("name", "Imported Rig").ifBlank { "Imported Rig" },
+          description = obj.optString("description", "Imported JSON node graph"),
+          category = obj.optString("category", "Synced Pack").ifBlank { "Synced Pack" },
+          isBuiltIn = false,
+          graph = graph,
+        )
+      }.getOrNull()
+    }
     val builtInPresets: List<NodeGraphPreset> by lazy {
       listOf(
         preset(

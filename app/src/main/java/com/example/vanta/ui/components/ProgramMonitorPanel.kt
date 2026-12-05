@@ -17,22 +17,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Compare
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,127 +87,51 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 
+import androidx.compose.runtime.State
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.vanta.core.model.AnimeTransitionStyle
+import com.example.vanta.core.model.CameraMovementPreset
+import com.example.vanta.core.model.ClipEffectItem
+import com.example.vanta.core.model.ClipTransform
+import com.example.vanta.core.model.EvaluatedClipState
+import com.example.vanta.core.model.MediaAsset
+import com.example.vanta.core.model.TimelineClip
+import com.example.vanta.core.model.TimelineMarker
+import com.example.vanta.core.model.TimelineTrack
+import com.example.vanta.core.time.RationalRate
+import com.example.vanta.engine.anime.TikTokAnimeEngine
+import com.example.vanta.engine.timeline.TimelineEngine
+import kotlinx.coroutines.flow.StateFlow
+
 @OptIn(UnstableApi::class)
 @Composable
 fun ProgramMonitorPanel(
   state: VantaStudioUiState,
+  livePlayheadFlow: StateFlow<Long>,
   videoPlayer: Player,
   onTogglePlayPause: () -> Unit,
   onStepFrames: (Int) -> Unit,
-  onJumpToStart: () -> Unit,
-  onJumpEditPoint: (Boolean) -> Unit,
-  onToggleLoop: () -> Unit,
+  onUndo: () -> Unit,
+  onRedo: () -> Unit,
   onToggleBeforeAfter: () -> Unit,
-  onToggleSafeGuides: () -> Unit,
   onToggleMonitorExpanded: () -> Unit,
-  onSelectPreviewResolution: (PreviewResolution) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val seq = state.project.activeSequence
   val visualState = state.activeVisualState
   val aspectRatio = (seq.width.toFloat() / seq.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 2.4f)
+  val liveTickState = livePlayheadFlow.collectAsStateWithLifecycle()
 
   Column(
-    modifier = modifier
-      .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder),
+    modifier = modifier.background(VantaColors.OledBlack),
   ) {
-    // Compact Program Monitor Header
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(26.dp)
-        .background(VantaColors.PanelHeader)
-        .border(1.dp, VantaColors.HairlineBorder)
-        .padding(horizontal = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.weight(1f),
-      ) {
-        Text(
-          text = visualState?.clip?.label ?: seq.name,
-          style = MaterialTheme.typography.labelMedium,
-          color = VantaColors.SilverPrimary,
-          maxLines = 1,
-        )
-        Text(
-          text = "${seq.width}×${seq.height}",
-          style = VantaMonoSmallStyle,
-          color = VantaColors.SilverMuted,
-        )
-      }
-
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        // Before / After toggle
-        MonitorToggleChip(
-          active = state.beforeAfterEnabled,
-          onClick = onToggleBeforeAfter,
-          tag = "before_after_toggle",
-        ) {
-          Icon(
-            imageVector = Icons.Default.Compare,
-            contentDescription = "Before/After Comparison",
-            tint = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-            modifier = Modifier.size(12.dp),
-          )
-          Spacer(Modifier.width(3.dp))
-          Text(
-            text = if (state.beforeAfterEnabled) "RAW" else "FX",
-            style = VantaMonoSmallStyle,
-            color = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-          )
-        }
-
-        // Safe Guides toggle
-        MonitorToggleChip(
-          active = state.showSafeGuides,
-          onClick = onToggleSafeGuides,
-          tag = "safe_guides_toggle",
-        ) {
-          Icon(
-            imageVector = Icons.Default.GridOn,
-            contentDescription = "Safe Margin Guides",
-            tint = if (state.showSafeGuides) VantaColors.AccentBlue else VantaColors.SilverSecondary,
-            modifier = Modifier.size(12.dp),
-          )
-        }
-
-        // Preview Resolution selector
-        PreviewResolutionSelector(
-          current = state.previewResolution,
-          onSelect = onSelectPreviewResolution,
-        )
-
-        // Expand / Shrink monitor toggle
-        MonitorToggleChip(
-          active = state.isMonitorExpanded,
-          onClick = onToggleMonitorExpanded,
-          tag = "monitor_expand_toggle",
-        ) {
-          Icon(
-            imageVector = if (state.isMonitorExpanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-            contentDescription = if (state.isMonitorExpanded) "Shrink Monitor" else "Expand Monitor",
-            tint = if (state.isMonitorExpanded) VantaColors.AccentBlue else VantaColors.SilverPrimary,
-            modifier = Modifier.size(12.dp),
-          )
-        }
-      }
-    }
-
-    // Maximized Video Viewport Canvas
+    // Unobstructed CapCut-style Video Viewport
     Box(
       modifier = Modifier
         .weight(1f)
         .fillMaxWidth()
         .background(VantaColors.OledBlack)
-        .padding(1.dp),
+        .padding(horizontal = 4.dp, vertical = 2.dp),
       contentAlignment = Alignment.Center,
     ) {
       Box(
@@ -223,41 +143,90 @@ fun ProgramMonitorPanel(
         contentAlignment = Alignment.Center,
       ) {
         if (visualState != null && visualState.asset != null) {
+          val clip = visualState.clip
+          val asset = visualState.asset
           val applyFx = !state.beforeAfterEnabled
-          val tr = if (applyFx) visualState.transform else com.example.vanta.core.model.ClipTransform()
-          val col = if (applyFx) visualState.color else ColorAdjustments()
-          val normT = ((state.playheadTicks - visualState.clip.timelineStartTicks).toFloat() /
-            visualState.clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-          val camFrame = if (applyFx) {
-            CameraEngine.evaluate(visualState.clip.camera, normT, visualState.clip.speed)
+          val compiledFx = remember(clip.id, clip.effects, clip.nodeGraph) {
+            if (applyFx) NodeCompositorEngine.compileGraphToEffects(clip) else emptyList()
+          }
+          val hasDynamicAnim = remember(clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph) {
+            clip.keyframes.isNotEmpty() ||
+              clip.camera.preset != CameraMovementPreset.NONE ||
+              clip.camera.shakeIntensity > 0f ||
+              clip.animeFx.introTransition != AnimeTransitionStyle.NONE ||
+              clip.animeFx.beatPulseStrength > 0f ||
+              clip.animeFx.impactInvert > 0f ||
+              clip.nodeGraph.nodes.size > 2
+          }
+          val resScale = state.previewResolution.scaleFactor
+          val density = LocalDensity.current.density
+          val staticTr = if (applyFx) visualState.transform else ClipTransform()
+          val staticCam = if (applyFx) {
+            CameraEngine.evaluate(
+              clip.camera,
+              ((state.playheadTicks - clip.timelineStartTicks).toFloat() /
+                clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f),
+              clip.speed,
+            )
           } else {
             EvaluatedCameraFrame()
           }
-          val nodeFrame = if (applyFx) {
-            visualState.nodeFrame
-          } else {
-            com.example.vanta.engine.nodes.EvaluatedNodeFrame()
-          }
-          val compiledFx = if (applyFx) NodeCompositorEngine.compileGraphToEffects(visualState.clip) else emptyList()
-          val resScale = state.previewResolution.scaleFactor
-          val density = LocalDensity.current.density
+          val staticNode = if (applyFx) visualState.nodeFrame else com.example.vanta.engine.nodes.EvaluatedNodeFrame()
+          val col = if (applyFx) visualState.color else ColorAdjustments()
 
+          // Reading liveTickState.value inside graphicsLayer avoids recomposing PlayerSurface during playback
           val layerMod = Modifier
             .fillMaxSize()
             .graphicsLayer {
-              transformOrigin = TransformOrigin(nodeFrame.anchorX, nodeFrame.anchorY)
-              translationX = tr.positionX
-              translationY = tr.positionY
-              scaleX = tr.scale
-              scaleY = tr.scale
-              rotationZ = tr.rotationDeg
-              rotationX = (camFrame.pitchXDeg + nodeFrame.pitchXDeg).coerceIn(-65f, 65f)
-              rotationY = (camFrame.yawYDeg + nodeFrame.yawYDeg).coerceIn(-65f, 65f)
-              cameraDistance = (14f / nodeFrame.perspectiveScale.coerceIn(0.4f, 2.2f)) * density
-              alpha = tr.opacity
+              if (!applyFx) {
+                translationX = 0f
+                translationY = 0f
+                scaleX = 1f
+                scaleY = 1f
+                rotationZ = 0f
+                rotationX = 0f
+                rotationY = 0f
+                alpha = 1f
+              } else if (!hasDynamicAnim) {
+                transformOrigin = TransformOrigin(staticNode.anchorX, staticNode.anchorY)
+                translationX = staticTr.positionX
+                translationY = staticTr.positionY
+                scaleX = staticTr.scale
+                scaleY = staticTr.scale
+                rotationZ = staticTr.rotationDeg
+                rotationX = (staticCam.pitchXDeg + staticNode.pitchXDeg).coerceIn(-65f, 65f)
+                rotationY = (staticCam.yawYDeg + staticNode.yawYDeg).coerceIn(-65f, 65f)
+                cameraDistance = (14f / staticNode.perspectiveScale.coerceIn(0.4f, 2.2f)) * density
+                alpha = staticTr.opacity
+              } else {
+                val tick = liveTickState.value
+                val eval = TimelineEngine.evaluateClip(
+                  clip = clip,
+                  asset = asset,
+                  track = visualState.track,
+                  timelineTick = tick,
+                  waveformPeaks = asset.waveformPeaks,
+                  markers = seq.markers,
+                )
+                val normT = ((tick - clip.timelineStartTicks).toFloat() /
+                  clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val cam = CameraEngine.evaluate(clip.camera, normT, clip.speed)
+                val nf = eval.nodeFrame
+                val tr = eval.transform
+                transformOrigin = TransformOrigin(nf.anchorX, nf.anchorY)
+                translationX = tr.positionX
+                translationY = tr.positionY
+                scaleX = tr.scale
+                scaleY = tr.scale
+                rotationZ = tr.rotationDeg
+                rotationX = (cam.pitchXDeg + nf.pitchXDeg).coerceIn(-65f, 65f)
+                rotationY = (cam.yawYDeg + nf.yawYDeg).coerceIn(-65f, 65f)
+                cameraDistance = (14f / nf.perspectiveScale.coerceIn(0.4f, 2.2f)) * density
+                alpha = tr.opacity
+              }
             }
 
-          when (visualState.asset.type) {
+          when (asset.type) {
             MediaType.VIDEO -> {
               PlayerSurface(
                 player = videoPlayer,
@@ -268,8 +237,8 @@ fun ProgramMonitorPanel(
             }
             MediaType.IMAGE -> {
               AsyncImage(
-                model = visualState.asset.uriString.toUri(),
-                contentDescription = visualState.clip.label,
+                model = asset.uriString.toUri(),
+                contentDescription = clip.label,
                 contentScale = ContentScale.Fit,
                 colorFilter = ColorFilter.colorMatrix(buildColorMatrix(col)),
                 modifier = layerMod,
@@ -279,17 +248,30 @@ fun ProgramMonitorPanel(
           }
 
           if (applyFx) {
-            val animeFx = visualState.clip.animeFx
-            val animeFrame = visualState.animeFrame
-            VantaPreviewFxOverlay(
-              ripple = visualState.clip.ripple,
-              camFrame = camFrame,
-              nodeFrame = nodeFrame,
-              animeFx = animeFx,
-              animeFrame = animeFrame,
-              effects = compiledFx,
-              normT = normT,
-            )
+            val animeFx = clip.animeFx
+            val needsFxOverlay = remember(clip.id, clip.ripple, compiledFx, animeFx, clip.nodeGraph) {
+              clip.ripple.enabled ||
+                compiledFx.any { it.isEnabled } ||
+                animeFx.auraIntensity > 0.02f ||
+                animeFx.speedLines > 0.02f ||
+                animeFx.letterboxRatio > 0.01f ||
+                animeFx.vhsRetro > 0.04f ||
+                animeFx.mangaInk > 0.04f ||
+                animeFx.particleTheme != AnimeParticleTheme.NONE ||
+                animeFx.impactInvert > 0.04f ||
+                animeFx.introTransition != AnimeTransitionStyle.NONE ||
+                clip.nodeGraph.nodes.size > 2
+            }
+            if (needsFxOverlay) {
+              VantaPreviewFxOverlay(
+                clip = clip,
+                asset = asset,
+                track = visualState.track,
+                markers = seq.markers,
+                compiledEffects = compiledFx,
+                liveTickState = liveTickState,
+              )
+            }
             if (animeFx.vhsRetro > 0.25f) {
               Text(
                 text = "PLAY ▸ 1998  SP",
@@ -302,31 +284,14 @@ fun ProgramMonitorPanel(
                   .padding(horizontal = 5.dp, vertical = 2.dp),
               )
             }
-            if (animeFx.captionStyle != AnimeCaptionStyle.NONE && animeFx.captionText.isNotBlank()) {
-              AnimeCaptionOverlay(
-                animeFx = animeFx,
-                animeFrame = animeFrame,
-                opacity = tr.opacity,
-                modifier = Modifier
-                  .align(
-                    when {
-                      animeFx.captionPositionY < 0.34f -> Alignment.TopCenter
-                      animeFx.captionPositionY > 0.66f -> Alignment.BottomCenter
-                      else -> Alignment.Center
-                    },
-                  )
-                  .padding(horizontal = 12.dp, vertical = 14.dp),
-              )
-            }
-            nodeFrame.overlayText?.let { txt ->
-              Text(
-                text = txt,
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White.copy(alpha = tr.opacity),
-                modifier = Modifier
-                  .align(Alignment.Center)
-                  .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
-                  .padding(horizontal = 10.dp, vertical = 4.dp),
+            if ((animeFx.captionStyle != AnimeCaptionStyle.NONE && animeFx.captionText.isNotBlank()) ||
+              staticNode.overlayText != null
+            ) {
+              MonitorAnimatedTextOverlays(
+                visualState = visualState,
+                markers = seq.markers,
+                livePlayheadFlow = livePlayheadFlow,
+                modifier = Modifier.fillMaxSize(),
               )
             }
           }
@@ -363,18 +328,18 @@ fun ProgramMonitorPanel(
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(
-              text = if (state.project.mediaPool.isEmpty()) "VANTA MONITOR" else "BLANK FRAME",
-              style = VantaMonoTimecodeStyle,
-              color = VantaColors.SilverMuted,
+              text = if (state.project.mediaPool.isEmpty()) "No media yet" else "Empty gap",
+              style = MaterialTheme.typography.titleSmall,
+              color = VantaColors.SilverSecondary,
             )
             Text(
               text = if (state.project.mediaPool.isEmpty()) {
-                "Import media & add to timeline"
+                "Tap + below to add a video or photo"
               } else {
-                "Move playhead over a video or image clip"
+                "Scrub to a clip on the timeline"
               },
               style = MaterialTheme.typography.bodySmall,
-              color = VantaColors.SilverMuted.copy(alpha = 0.7f),
+              color = VantaColors.SilverMuted,
             )
           }
         }
@@ -413,53 +378,40 @@ fun ProgramMonitorPanel(
       }
     }
 
-    // Compact Timecode & Transport Bar
+    // Single Clean CapCut-style Transport Row
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(34.dp)
-        .background(VantaColors.PanelHeader)
-        .border(1.dp, VantaColors.HairlineBorder)
-        .padding(horizontal = 8.dp),
+        .height(40.dp)
+        .background(VantaColors.OledBlack)
+        .padding(horizontal = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      // Tabular Timecode Readout
+      // Left: Compact Timecode isolated in leaf composable
+      MonitorTimecodeReadout(
+        livePlayheadFlow = livePlayheadFlow,
+        frameRate = seq.frameRate,
+        durationTicks = seq.durationTicks,
+      )
+
+      // Center: Step -1 · Play/Pause · Step +1
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text(
-          text = Timebase.formatTimecode(state.playheadTicks, seq.frameRate),
-          style = VantaMonoTimecodeStyle,
-          color = VantaColors.AccentBlue,
-          modifier = Modifier.testTag("monitor_timecode"),
-        )
-        Text(
-          text = "/ ${Timebase.formatTimecode(seq.durationTicks, seq.frameRate)}",
-          style = VantaMonoSmallStyle,
-          color = VantaColors.SilverMuted,
-        )
-      }
+        IconButton(
+          onClick = { onStepFrames(-1) },
+          modifier = Modifier.size(28.dp).testTag("transport_step_back"),
+        ) {
+          Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Frame", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
+        }
 
-      // Transport Controls
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        TransportButton(Icons.Default.SkipPrevious, "Jump to Start", "transport_start", onJumpToStart)
-        TransportButton(Icons.Default.FastRewind, "Previous Edit Point", "transport_prev_edit") {
-          onJumpEditPoint(false)
-        }
-        TransportButton(Icons.Default.ChevronLeft, "Step Back 1 Frame", "transport_step_back") {
-          onStepFrames(-1)
-        }
         Box(
           modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(if (state.isPlaying) VantaColors.AccentBlue else VantaColors.ControlSurface)
-            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp))
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(if (state.isPlaying) VantaColors.AccentBlue else VantaColors.SilverPrimary)
             .clickable(onClick = onTogglePlayPause)
             .testTag("transport_play_pause"),
           contentAlignment = Alignment.Center,
@@ -467,27 +419,68 @@ fun ProgramMonitorPanel(
           Icon(
             imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
             contentDescription = if (state.isPlaying) "Pause" else "Play",
-            tint = if (state.isPlaying) VantaColors.OledBlack else VantaColors.SilverPrimary,
-            modifier = Modifier.size(18.dp),
+            tint = VantaColors.OledBlack,
+            modifier = Modifier.size(20.dp),
           )
         }
-        TransportButton(Icons.Default.ChevronRight, "Step Forward 1 Frame", "transport_step_fwd") {
-          onStepFrames(1)
-        }
-        TransportButton(Icons.Default.FastForward, "Next Edit Point", "transport_next_edit") {
-          onJumpEditPoint(true)
-        }
+
         IconButton(
-          onClick = onToggleLoop,
-          modifier = Modifier
-            .size(28.dp)
-            .testTag("transport_loop"),
+          onClick = { onStepFrames(1) },
+          modifier = Modifier.size(28.dp).testTag("transport_step_fwd"),
+        ) {
+          Icon(Icons.Default.ChevronRight, contentDescription = "Next Frame", tint = VantaColors.SilverSecondary, modifier = Modifier.size(18.dp))
+        }
+      }
+
+      // Right: Undo · Redo · Compare · Expand
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        IconButton(
+          onClick = onUndo,
+          enabled = state.canUndo,
+          modifier = Modifier.size(28.dp).testTag("top_undo_button"),
         ) {
           Icon(
-            imageVector = Icons.Default.Repeat,
-            contentDescription = "Toggle Loop",
-            tint = if (state.isLoopEnabled) VantaColors.AccentBlue else VantaColors.SilverMuted,
-            modifier = Modifier.size(15.dp),
+            Icons.AutoMirrored.Filled.Undo,
+            contentDescription = "Undo",
+            tint = if (state.canUndo) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.3f),
+            modifier = Modifier.size(16.dp),
+          )
+        }
+        IconButton(
+          onClick = onRedo,
+          enabled = state.canRedo,
+          modifier = Modifier.size(28.dp).testTag("top_redo_button"),
+        ) {
+          Icon(
+            Icons.AutoMirrored.Filled.Redo,
+            contentDescription = "Redo",
+            tint = if (state.canRedo) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.3f),
+            modifier = Modifier.size(16.dp),
+          )
+        }
+        IconButton(
+          onClick = onToggleBeforeAfter,
+          modifier = Modifier.size(28.dp).testTag("before_after_toggle"),
+        ) {
+          Icon(
+            Icons.Default.Compare,
+            contentDescription = "Compare Raw vs FX",
+            tint = if (state.beforeAfterEnabled) VantaColors.AccentBlue else VantaColors.SilverSecondary,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+        IconButton(
+          onClick = onToggleMonitorExpanded,
+          modifier = Modifier.size(28.dp).testTag("monitor_expand_toggle"),
+        ) {
+          Icon(
+            if (state.isMonitorExpanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+            contentDescription = if (state.isMonitorExpanded) "Shrink Monitor" else "Expand Monitor",
+            tint = if (state.isMonitorExpanded) VantaColors.AccentBlue else VantaColors.SilverPrimary,
+            modifier = Modifier.size(16.dp),
           )
         }
       }
@@ -496,95 +489,82 @@ fun ProgramMonitorPanel(
 }
 
 @Composable
-private fun TransportButton(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  desc: String,
-  tag: String,
-  onClick: () -> Unit,
+private fun MonitorTimecodeReadout(
+  livePlayheadFlow: StateFlow<Long>,
+  frameRate: RationalRate,
+  durationTicks: Long,
 ) {
-  IconButton(
-    onClick = onClick,
-    modifier = Modifier
-      .size(28.dp)
-      .testTag(tag),
+  val liveTicks by livePlayheadFlow.collectAsStateWithLifecycle()
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = desc,
-      tint = VantaColors.SilverSecondary,
-      modifier = Modifier.size(17.dp),
+    Text(
+      text = Timebase.formatTimecode(liveTicks, frameRate),
+      style = VantaMonoSmallStyle,
+      color = VantaColors.SilverPrimary,
+      modifier = Modifier.testTag("monitor_timecode"),
+    )
+    Text(
+      text = "/ ${Timebase.formatCompactDuration(durationTicks)}",
+      style = VantaMonoSmallStyle,
+      color = VantaColors.SilverMuted,
     )
   }
 }
 
 @Composable
-private fun MonitorToggleChip(
-  active: Boolean,
-  onClick: () -> Unit,
-  tag: String,
-  content: @Composable () -> Unit,
+private fun MonitorAnimatedTextOverlays(
+  visualState: EvaluatedClipState,
+  markers: List<TimelineMarker>,
+  livePlayheadFlow: StateFlow<Long>,
+  modifier: Modifier = Modifier,
 ) {
-  Row(
-    modifier = Modifier
-      .height(22.dp)
-      .clip(RoundedCornerShape(2.dp))
-      .background(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-      .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
-      .clickable(onClick = onClick)
-      .padding(horizontal = 5.dp)
-      .testTag(tag),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    content()
-  }
-}
+  val liveTicks by livePlayheadFlow.collectAsStateWithLifecycle()
+  val clip = visualState.clip
+  val asset = visualState.asset ?: return
+  val animeFx = clip.animeFx
+  val normT = ((liveTicks - clip.timelineStartTicks).toFloat() /
+    clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+  val eval = TimelineEngine.evaluateClip(
+    clip = clip,
+    asset = asset,
+    track = visualState.track,
+    timelineTick = liveTicks,
+    waveformPeaks = asset.waveformPeaks,
+    markers = markers,
+  )
+  val animeFrame = eval.animeFrame
+  val nodeFrame = eval.nodeFrame
+  val opacity = eval.transform.opacity
 
-@Composable
-private fun PreviewResolutionSelector(
-  current: PreviewResolution,
-  onSelect: (PreviewResolution) -> Unit,
-) {
-  var expanded by remember { mutableStateOf(false) }
-  Box {
-    Box(
-      modifier = Modifier
-        .height(22.dp)
-        .clip(RoundedCornerShape(2.dp))
-        .background(VantaColors.ControlSurface)
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
-        .clickable { expanded = true }
-        .padding(horizontal = 6.dp)
-        .testTag("preview_resolution_button"),
-      contentAlignment = Alignment.Center,
-    ) {
-      Text(
-        text = current.label,
-        style = VantaMonoSmallStyle,
-        color = VantaColors.SilverPrimary,
+  Box(modifier = modifier) {
+    if (animeFx.captionStyle != AnimeCaptionStyle.NONE && animeFx.captionText.isNotBlank()) {
+      AnimeCaptionOverlay(
+        animeFx = animeFx,
+        animeFrame = animeFrame,
+        opacity = opacity,
+        modifier = Modifier
+          .align(
+            when {
+              animeFx.captionPositionY < 0.34f -> Alignment.TopCenter
+              animeFx.captionPositionY > 0.66f -> Alignment.BottomCenter
+              else -> Alignment.Center
+            },
+          )
+          .padding(horizontal = 12.dp, vertical = 14.dp),
       )
     }
-    DropdownMenu(
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-      modifier = Modifier
-        .background(VantaColors.PanelHeader)
-        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp)),
-    ) {
-      PreviewResolution.entries.forEach { res ->
-        DropdownMenuItem(
-          text = {
-            Text(
-              text = "${res.label} (${(res.scaleFactor * 100).toInt()}%)",
-              style = MaterialTheme.typography.bodySmall,
-              color = VantaColors.SilverPrimary,
-            )
-          },
-          onClick = {
-            expanded = false
-            onSelect(res)
-          },
-        )
-      }
+    nodeFrame.overlayText?.let { txt ->
+      Text(
+        text = txt,
+        style = MaterialTheme.typography.titleLarge,
+        color = Color.White.copy(alpha = opacity),
+        modifier = Modifier
+          .align(Alignment.Center)
+          .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+          .padding(horizontal = 10.dp, vertical = 4.dp),
+      )
     }
   }
 }
@@ -662,31 +642,50 @@ private fun AnimeCaptionOverlay(
 
 @Composable
 private fun VantaPreviewFxOverlay(
-  ripple: RippleSettings,
-  camFrame: EvaluatedCameraFrame,
-  nodeFrame: com.example.vanta.engine.nodes.EvaluatedNodeFrame,
-  animeFx: AnimeStyleConfig,
-  animeFrame: EvaluatedAnimeFrame,
-  effects: List<com.example.vanta.core.model.ClipEffectItem>,
-  normT: Float,
+  clip: TimelineClip,
+  asset: MediaAsset,
+  track: TimelineTrack,
+  markers: List<TimelineMarker>,
+  compiledEffects: List<ClipEffectItem>,
+  liveTickState: State<Long>,
 ) {
-  val activeEffects = effects.filter { it.isEnabled }
-  val flashFx = activeEffects.firstOrNull { it.fxId.contains("flash") }
-  val glowFx = activeEffects.firstOrNull { it.fxId.contains("glow") || it.fxId.contains("bloom") || it.fxId.contains("aura") }
-  val vignetteFx = activeEffects.firstOrNull { it.fxId == "col_vignette" }
-  val rgbFx = activeEffects.firstOrNull { it.fxId == "dst_rgb_split" }
-  val scanlinesFx = activeEffects.firstOrNull { it.fxId == "col_crt_scanlines" }
-  val rgbSplit = maxOf(
-    camFrame.rgbSplitAmount,
-    rgbFx?.intensity ?: 0f,
-    nodeFrame.rgbSplit,
-    nodeFrame.chromaticAberration,
-    animeFrame.glitchTear * 0.85f,
-    if (ripple.enabled) ripple.chromaticShift * 0.6f else 0f,
-  )
+  val activeEffects = remember(compiledEffects) { compiledEffects.filter { it.isEnabled } }
+  val flashFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId.contains("flash") } }
+  val glowFx = remember(activeEffects) {
+    activeEffects.firstOrNull { it.fxId.contains("glow") || it.fxId.contains("bloom") || it.fxId.contains("aura") }
+  }
+  val vignetteFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "col_vignette" } }
+  val rgbFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "dst_rgb_split" } }
+  val scanlinesFx = remember(activeEffects) { activeEffects.firstOrNull { it.fxId == "col_crt_scanlines" } }
+  val ripple = clip.ripple
+  val animeFx = clip.animeFx
   val auraColor = Color(animeFx.auraColor.argbHex)
 
+  // Reading liveTickState.value inside Canvas.onDraw skips Compose recomposition completely
   Canvas(modifier = Modifier.fillMaxSize()) {
+    val tick = liveTickState.value
+    val normT = ((tick - clip.timelineStartTicks).toFloat() /
+      clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    val eval = TimelineEngine.evaluateClip(
+      clip = clip,
+      asset = asset,
+      track = track,
+      timelineTick = tick,
+      waveformPeaks = asset.waveformPeaks,
+      markers = markers,
+    )
+    val camFrame = CameraEngine.evaluate(clip.camera, normT, clip.speed)
+    val nodeFrame = eval.nodeFrame
+    val animeFrame = eval.animeFrame
+    val rgbSplit = maxOf(
+      camFrame.rgbSplitAmount,
+      rgbFx?.intensity ?: 0f,
+      nodeFrame.rgbSplit,
+      nodeFrame.chromaticAberration,
+      animeFrame.glitchTear * 0.85f,
+      if (ripple.enabled) ripple.chromaticShift * 0.6f else 0f,
+    )
+
     val w = size.width
     val h = size.height
     val cx = w / 2f
@@ -747,7 +746,7 @@ private fun VantaPreviewFxOverlay(
     // Anime Radial Speed Lines
     if (animeFx.speedLines > 0.02f) {
       val lineBoost = animeFx.speedLines * (0.72f + 0.35f * animeFrame.beatPulse)
-      val count = (20 + lineBoost * 24).toInt()
+      val count = (18 + lineBoost * 20).toInt()
       val outerR = maxOf(w, h) * 0.85f
       val innerR = minOf(w, h) * (0.34f - 0.12f * animeFx.speedLines).coerceAtLeast(0.16f)
       for (i in 0 until count) {
@@ -810,8 +809,8 @@ private fun VantaPreviewFxOverlay(
 
     // Anime Particle Themes + Procedural Particle Generator
     val totalParticles = maxOf(
-      if (nodeFrame.particleIntensity > 0.05f) (10 + nodeFrame.particleIntensity * 26).toInt() else 0,
-      if (animeFx.particleTheme != AnimeParticleTheme.NONE) (12 + animeFx.particleDensity * 28).toInt() else 0,
+      if (nodeFrame.particleIntensity > 0.05f) (10 + nodeFrame.particleIntensity * 22).toInt() else 0,
+      if (animeFx.particleTheme != AnimeParticleTheme.NONE) (10 + animeFx.particleDensity * 24).toInt() else 0,
     )
     if (totalParticles > 0) {
       for (i in 0 until totalParticles) {
@@ -913,17 +912,17 @@ private fun VantaPreviewFxOverlay(
       drawRect(color = flashColor.copy(alpha = (flashStrength * 0.78f).coerceIn(0f, 0.85f)))
     }
 
-    // Halftone dot grid + Manga Ink emphasis
+    // Halftone dot grid capped for smooth 60fps mobile drawing
     val halftoneAmt = maxOf(nodeFrame.halftoneAmount, animeFx.mangaInk * 0.55f)
     if (halftoneAmt > 0.05f) {
-      val step = 12.dp.toPx()
+      val step = maxOf(18.dp.toPx(), maxOf(w, h) / 14f)
       var hx = step / 2f
       while (hx < w) {
         var hy = step / 2f
         while (hy < h) {
           drawCircle(
             color = Color.Black.copy(alpha = (halftoneAmt * 0.42f).coerceIn(0f, 0.55f)),
-            radius = (2.2f * halftoneAmt).dp.toPx(),
+            radius = (2.4f * halftoneAmt).dp.toPx(),
             center = Offset(hx, hy),
           )
           hy += step
