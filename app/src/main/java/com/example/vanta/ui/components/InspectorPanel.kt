@@ -90,22 +90,21 @@ fun InspectorPanel(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(30.dp)
-        .background(VantaColors.PanelHeader)
-        .border(1.dp, VantaColors.HairlineBorder)
-        .padding(horizontal = 4.dp),
+        .height(36.dp)
+        .background(VantaColors.StudioCanvas)
+        .padding(horizontal = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         InspectorTab.entries.forEach { tab ->
           val selected = state.inspectorTab == tab
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(2.dp))
-              .background(if (selected) VantaColors.ControlSurface else VantaColors.PanelHeader)
+              .clip(RoundedCornerShape(8.dp))
+              .background(if (selected) VantaColors.ControlSurface else androidx.compose.ui.graphics.Color.Transparent)
               .clickable { onSelectTab(tab) }
-              .padding(horizontal = 7.dp, vertical = 4.dp)
+              .padding(horizontal = 8.dp, vertical = 4.dp)
               .testTag("inspector_tab_${tab.name.lowercase()}"),
           ) {
             Text(
@@ -175,8 +174,8 @@ fun InspectorPanel(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+            .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 5.dp),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
@@ -487,9 +486,9 @@ private fun BlendModeRow(
     Box {
       Box(
         modifier = Modifier
-          .clip(RoundedCornerShape(2.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(VantaColors.ControlSurface)
-          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(2.dp))
+          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
           .clickable { expanded = true }
           .padding(horizontal = 10.dp, vertical = 4.dp),
       ) {
@@ -504,7 +503,7 @@ private fun BlendModeRow(
         onDismissRequest = { expanded = false },
         modifier = Modifier
           .background(VantaColors.PanelHeader)
-          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp)),
+          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp)),
       ) {
         BlendMode.entries.forEach { mode ->
           DropdownMenuItem(

@@ -87,13 +87,16 @@ fun NodeCatalogDialog(
           placeholder = { Text("Search motion, anim, FX, audio...", style = MaterialTheme.typography.bodySmall) },
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp)) },
           singleLine = true,
+          shape = RoundedCornerShape(10.dp),
           colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = VantaColors.SilverPrimary,
+            focusedBorderColor = VantaColors.ActiveBorder,
             unfocusedBorderColor = VantaColors.HairlineBorder,
+            focusedContainerColor = VantaColors.StudioCanvas,
+            unfocusedContainerColor = VantaColors.StudioCanvas,
             focusedTextColor = VantaColors.SilverPrimary,
             unfocusedTextColor = VantaColors.SilverPrimary,
           ),
-          modifier = Modifier.fillMaxWidth().height(46.dp).testTag("node_catalog_search"),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("node_catalog_search"),
         )
 
         Row(
@@ -122,9 +125,9 @@ fun NodeCatalogDialog(
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(VantaColors.StudioCanvas)
-                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable {
                   onSelectType(type)
                   onDismiss()
@@ -247,12 +250,12 @@ fun NodePresetsDialog(
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (isActive) VantaColors.ControlSurfaceHover else VantaColors.StudioCanvas)
                 .border(
                   1.dp,
                   if (isActive) VantaColors.SilverPrimary else VantaColors.HairlineBorder,
-                  RoundedCornerShape(2.dp),
+                  RoundedCornerShape(8.dp),
                 )
                 .clickable {
                   onApplyPreset(preset)

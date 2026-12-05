@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,15 +77,15 @@ fun VantaTopBar(
     SaveStatus.RECOVERED -> VantaColors.MarkerAmber
   }
 
-  Row(
-    modifier = modifier
-      .fillMaxWidth()
-      .height(42.dp)
-      .background(VantaColors.OledBlack)
-      .padding(horizontal = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
+  Column(modifier = modifier.fillMaxWidth().background(VantaColors.OledBlack)) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(44.dp)
+        .padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
     // Clean Close / Back to Home Icon (CapCut style)
     IconButton(
       onClick = onOpenHome,
@@ -213,15 +214,15 @@ fun VantaTopBar(
       }
     }
 
-    // Crisp CapCut-style Export Pill
+    // Crisp Pro-Studio Export Pill
     val exportActive = state.bottomPane == BottomDockPane.EXPORT || state.exportProgress.isExporting
     Box(
       modifier = Modifier
         .height(30.dp)
         .clip(RoundedCornerShape(15.dp))
-        .background(if (exportActive) VantaColors.SilverPrimary else VantaColors.AccentBlue)
+        .background(if (exportActive) VantaColors.AccentBlue else VantaColors.SilverPrimary)
         .clickable(onClick = onOpenExport)
-        .padding(horizontal = 12.dp)
+        .padding(horizontal = 13.dp)
         .testTag("top_export_button"),
       contentAlignment = Alignment.Center,
     ) {
@@ -231,6 +232,8 @@ fun VantaTopBar(
         color = VantaColors.OledBlack,
       )
     }
+  }
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
   }
 }
 

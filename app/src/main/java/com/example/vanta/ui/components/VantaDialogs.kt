@@ -116,9 +116,9 @@ fun NewProjectDialog(
             val selected = selectedRate == rate
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (selected) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                .border(1.dp, if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable { selectedRate = rate }
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             ) {
@@ -266,9 +266,9 @@ fun OpenProjectDialog(
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(VantaColors.StudioCanvas)
-                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable { onOpen(item.id) }
                 .padding(8.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -313,8 +313,8 @@ fun ExportedJsonDialog(
         modifier = Modifier
           .fillMaxWidth()
           .heightIn(max = 280.dp)
-          .background(VantaColors.OledBlack, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .verticalScroll(rememberScrollState())
           .padding(8.dp),
       ) {
@@ -355,8 +355,8 @@ fun CubeLutExportDialog(
         modifier = Modifier
           .fillMaxWidth()
           .heightIn(max = 260.dp)
-          .background(VantaColors.OledBlack, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .verticalScroll(rememberScrollState())
           .padding(8.dp),
       ) {
@@ -411,8 +411,8 @@ fun RoadmapStatusDialog(onDismiss: () -> Unit) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
               .padding(horizontal = 8.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -450,9 +450,9 @@ private fun SelectableOptionRow(
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(2.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(if (selected) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-      .border(1.dp, if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+      .border(1.dp, if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 8.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -640,7 +640,7 @@ fun VantaLoadingScreen(
       .background(
         Brush.radialGradient(
           colors = listOf(
-            VantaColors.AccentBlue.copy(alpha = 0.14f),
+            VantaColors.PanelHeader,
             VantaColors.OledBlack,
             VantaColors.OledBlack,
           ),
@@ -651,35 +651,44 @@ fun VantaLoadingScreen(
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+      verticalArrangement = Arrangement.spacedBy(18.dp),
       modifier = Modifier.padding(32.dp),
     ) {
       Box(
         modifier = Modifier
-          .size(78.dp)
+          .size(80.dp)
           .scale(pulseScale)
           .clip(RoundedCornerShape(22.dp))
           .background(
             Brush.linearGradient(
-              listOf(VantaColors.AccentBlue, Color(0xFF22D3EE)),
+              listOf(VantaColors.ControlSurfaceHover, VantaColors.StudioCanvas),
             ),
           )
-          .border(1.5.dp, Color.White.copy(alpha = glowAlpha), RoundedCornerShape(22.dp)),
+          .border(
+            1.5.dp,
+            Brush.linearGradient(
+              listOf(
+                VantaColors.SilverPrimary.copy(alpha = glowAlpha),
+                VantaColors.ActiveBorder,
+              ),
+            ),
+            RoundedCornerShape(22.dp),
+          ),
         contentAlignment = Alignment.Center,
       ) {
         Text(
           text = "V",
-          style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black),
-          color = VantaColors.OledBlack,
+          style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+          color = VantaColors.SilverPrimary,
         )
       }
 
-      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
           text = "VANTA",
           style = MaterialTheme.typography.headlineSmall.copy(
             fontWeight = FontWeight.Bold,
-            letterSpacing = 4.sp,
+            letterSpacing = 5.sp,
           ),
           color = VantaColors.SilverPrimary,
         )
@@ -699,10 +708,10 @@ fun VantaLoadingScreen(
           progress = { animatedProgress },
           modifier = Modifier
             .fillMaxWidth()
-            .height(5.dp)
+            .height(4.dp)
             .clip(CircleShape),
-          color = VantaColors.AccentBlue,
-          trackColor = VantaColors.PanelSurface,
+          color = VantaColors.SilverPrimary,
+          trackColor = VantaColors.ControlSurface,
         )
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -716,7 +725,7 @@ fun VantaLoadingScreen(
           Text(
             text = "${(animatedProgress * 100).toInt()}%",
             style = VantaMonoSmallStyle,
-            color = VantaColors.AccentBlue,
+            color = VantaColors.SilverPrimary,
           )
         }
       }

@@ -131,12 +131,12 @@ fun TimelinePanel(
   Column(
     modifier = modifier.background(VantaColors.OledBlack),
   ) {
-    // Slim CapCut-style Contextual Action Row
+    // Slim Pro-Studio Contextual Action Row
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
-        .height(34.dp)
-        .background(VantaColors.PanelSurface)
+        .height(36.dp)
+        .background(VantaColors.StudioCanvas)
         .padding(horizontal = 8.dp),
     ) {
       val availableLaneWidth = (maxWidth - TrackHeaderWidth).value.coerceAtLeast(120f)
@@ -487,13 +487,13 @@ private fun TimelinePlayheadNeedle(
       color = VantaColors.SilverPrimary,
       start = Offset(playheadXpx, 0f),
       end = Offset(playheadXpx, size.height),
-      strokeWidth = 2.dp.toPx(),
+      strokeWidth = 1.8.dp.toPx(),
     )
     drawRoundRect(
-      color = VantaColors.SilverPrimary,
-      topLeft = Offset(playheadXpx - 4.dp.toPx(), 1.dp.toPx()),
-      size = Size(8.dp.toPx(), 10.dp.toPx()),
-      cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+      color = VantaColors.PlayheadNeedle,
+      topLeft = Offset(playheadXpx - 4.5.dp.toPx(), 1.dp.toPx()),
+      size = Size(9.dp.toPx(), 11.dp.toPx()),
+      cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
     )
   }
 }

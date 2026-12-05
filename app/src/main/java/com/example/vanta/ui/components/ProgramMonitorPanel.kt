@@ -280,7 +280,7 @@ fun ProgramMonitorPanel(
                 modifier = Modifier
                   .align(Alignment.TopStart)
                   .padding(8.dp)
-                  .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
+                  .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                   .padding(horizontal = 5.dp, vertical = 2.dp),
               )
             }
@@ -304,7 +304,7 @@ fun ProgramMonitorPanel(
               modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(4.dp)
-                .background(VantaColors.OledBlack.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+                .background(VantaColors.OledBlack.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             )
           }
@@ -317,8 +317,8 @@ fun ProgramMonitorPanel(
               modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(4.dp)
-                .background(VantaColors.OledBlack.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
-                .border(1.dp, VantaColors.MarkerAmber.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                .background(VantaColors.OledBlack.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                .border(1.dp, VantaColors.MarkerAmber.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 5.dp, vertical = 2.dp),
             )
           }
@@ -378,12 +378,12 @@ fun ProgramMonitorPanel(
       }
     }
 
-    // Single Clean CapCut-style Transport Row
+    // Single Clean Pro-Studio Transport Row
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(40.dp)
-        .background(VantaColors.OledBlack)
+        .height(42.dp)
+        .background(VantaColors.StudioCanvas)
         .padding(horizontal = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,

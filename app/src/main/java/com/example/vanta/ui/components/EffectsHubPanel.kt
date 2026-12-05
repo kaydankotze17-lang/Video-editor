@@ -210,8 +210,8 @@ fun EffectsHubPanel(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(40.dp)
-        .background(VantaColors.OledBlack)
+        .height(42.dp)
+        .background(VantaColors.StudioCanvas)
         .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -229,7 +229,7 @@ fun EffectsHubPanel(
             modifier = Modifier
               .height(28.dp)
               .clip(RoundedCornerShape(14.dp))
-              .background(if (active) VantaColors.AccentBlue else VantaColors.PanelSurface)
+              .background(if (active) VantaColors.SilverPrimary else VantaColors.ControlSurface)
               .clickable { onSelectSubTab(tab) }
               .padding(horizontal = 13.dp)
               .testTag("effects_subtab_${tab.name.lowercase()}"),
@@ -249,13 +249,14 @@ fun EffectsHubPanel(
           .height(28.dp)
           .clip(RoundedCornerShape(14.dp))
           .background(VantaColors.ControlSurface)
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(14.dp))
           .clickable(onClick = onBackToTimeline)
           .padding(horizontal = 10.dp)
           .testTag("effects_done_button"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        Icon(Icons.Default.Check, contentDescription = "Done", tint = VantaColors.AccentBlue, modifier = Modifier.size(13.dp))
+        Icon(Icons.Default.Check, contentDescription = "Done", tint = VantaColors.SavedGreen, modifier = Modifier.size(13.dp))
         Text("Done", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverPrimary)
       }
     }
@@ -284,14 +285,14 @@ fun EffectsHubPanel(
           )
           Row(
             modifier = Modifier
-              .height(38.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(VantaColors.AccentBlue)
+              .height(40.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(VantaColors.SilverPrimary)
               .clickable(onClick = onImportVisualMedia)
               .padding(horizontal = 16.dp)
               .testTag("effects_empty_import_button"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Icon(Icons.Default.Add, contentDescription = "Import Video or Photo", tint = VantaColors.OledBlack, modifier = Modifier.size(16.dp))
             Text("Import Video / Photo", style = MaterialTheme.typography.labelLarge, color = VantaColors.OledBlack)
@@ -518,16 +519,19 @@ private fun UnifiedOfflineLibraryView(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search all offline effects, looks & motion...", style = MaterialTheme.typography.bodySmall) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(15.dp)) },
+        placeholder = { Text("Search offline effects, looks & motion...", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = VantaColors.SilverMuted, modifier = Modifier.size(15.dp)) },
         singleLine = true,
+        shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = VantaColors.AccentBlue,
+          focusedBorderColor = VantaColors.ActiveBorder,
           unfocusedBorderColor = VantaColors.HairlineBorder,
+          focusedContainerColor = VantaColors.StudioCanvas,
+          unfocusedContainerColor = VantaColors.StudioCanvas,
           focusedTextColor = VantaColors.SilverPrimary,
           unfocusedTextColor = VantaColors.SilverPrimary,
         ),
-        modifier = Modifier.weight(1f).height(44.dp),
+        modifier = Modifier.weight(1f).height(48.dp),
       )
       StudioChoiceChip("+ LUT", false, onClick = onImportCubeLut)
     }
@@ -613,8 +617,8 @@ private fun UnifiedOfflineLibraryView(
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .background(VantaColors.StudioCanvas, RoundedCornerShape(6.dp))
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(6.dp))
+            .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
             .padding(16.dp),
           contentAlignment = Alignment.Center,
         ) {
@@ -633,8 +637,8 @@ private fun UnifiedOfflineLibraryView(
             Column(
               modifier = Modifier
                 .fillMaxWidth()
-                .background(VantaColors.StudioCanvas, RoundedCornerShape(6.dp))
-                .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(6.dp))
+                .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
+                .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
                 .padding(8.dp),
             ) {
               Row(
@@ -777,9 +781,9 @@ private fun UnifiedEffectRow(
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(6.dp))
+      .clip(RoundedCornerShape(10.dp))
       .background(if (isApplied) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas)
-      .border(1.dp, if (isApplied) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(6.dp))
+      .border(1.dp, if (isApplied) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 9.dp, vertical = 8.dp)
       .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
@@ -821,9 +825,9 @@ private fun UnifiedEffectRow(
     if (isApplied && onCustomize != null) {
       Box(
         modifier = Modifier
-          .clip(RoundedCornerShape(4.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(VantaColors.ControlSurface)
-          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(4.dp))
+          .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
           .clickable(onClick = onCustomize)
           .padding(horizontal = 7.dp, vertical = 4.dp),
       ) {
@@ -832,9 +836,9 @@ private fun UnifiedEffectRow(
     }
     Box(
       modifier = Modifier
-        .clip(RoundedCornerShape(4.dp))
+        .clip(RoundedCornerShape(8.dp))
         .background(if (isApplied) VantaColors.SavedGreen.copy(alpha = 0.2f) else VantaColors.ControlSurface)
-        .border(1.dp, if (isApplied) VantaColors.SavedGreen else VantaColors.ActiveBorder, RoundedCornerShape(4.dp))
+        .border(1.dp, if (isApplied) VantaColors.SavedGreen else VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
         .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
       Text(
@@ -857,9 +861,9 @@ private fun UnifiedFxCatalogRow(
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(6.dp))
+      .clip(RoundedCornerShape(10.dp))
       .background(if (isImported) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas)
-      .border(1.dp, if (isImported) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(6.dp))
+      .border(1.dp, if (isImported) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
       .clickable(onClick = onApply)
       .padding(horizontal = 9.dp, vertical = 7.dp)
       .testTag("fx_item_${entry.fxId}"),
@@ -899,9 +903,9 @@ private fun UnifiedFxCatalogRow(
     }
     Box(
       modifier = Modifier
-        .clip(RoundedCornerShape(4.dp))
+        .clip(RoundedCornerShape(8.dp))
         .background(if (isImported) VantaColors.SavedGreen.copy(alpha = 0.2f) else VantaColors.ControlSurface)
-        .border(1.dp, if (isImported) VantaColors.SavedGreen else VantaColors.ActiveBorder, RoundedCornerShape(4.dp))
+        .border(1.dp, if (isImported) VantaColors.SavedGreen else VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
         .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
       Text(

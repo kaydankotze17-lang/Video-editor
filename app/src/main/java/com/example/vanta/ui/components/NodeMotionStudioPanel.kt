@@ -154,17 +154,16 @@ fun NodeMotionStudioPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
-      .padding(4.dp),
-    verticalArrangement = Arrangement.spacedBy(4.dp),
+      .padding(6.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     // 1. Studio Header Bar: Mode Switch, Add Node, Presets, Actions, Expand
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .height(30.dp)
-        .background(VantaColors.PanelHeader, RoundedCornerShape(2.dp))
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+        .background(VantaColors.PanelHeader, RoundedCornerShape(8.dp))
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
         .padding(horizontal = 4.dp)
         .horizontalScroll(rememberScrollState()),
       verticalAlignment = Alignment.CenterVertically,
@@ -173,15 +172,15 @@ fun NodeMotionStudioPanel(
       // Simple / Advanced Segmented Toggle
       Row(
         modifier = Modifier
-          .background(VantaColors.OledBlack, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(1.dp),
       ) {
         NodeStudioMode.entries.forEach { mode ->
           val active = graph.mode == mode
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(if (active) VantaColors.AccentBlue else Color.Transparent)
               .clickable { onSetMode(mode) }
               .padding(horizontal = 7.dp, vertical = 2.dp)
@@ -417,8 +416,8 @@ private fun SimpleNodeMotionView(
         modifier = Modifier
           .weight(0.46f)
           .fillMaxHeight()
-          .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(5.dp)
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -431,9 +430,9 @@ private fun SimpleNodeMotionView(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(if (isSel) VantaColors.AccentBlueMuted else VantaColors.PanelHeader)
-              .border(1.dp, if (isSel) catColor else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .border(1.dp, if (isSel) catColor else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
               .clickable { onSelectNode(node.id) }
               .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -532,8 +531,8 @@ private fun AdvancedNodeCanvas(
 
   Box(
     modifier = modifier
-      .background(VantaColors.OledBlack, RoundedCornerShape(3.dp))
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
+      .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
       .clipToBounds()
       .pointerInput(clip.id) {
         detectTransformGestures { _, pan, gestureZoom, _ ->
@@ -622,8 +621,8 @@ private fun AdvancedNodeCanvas(
         Row(
           modifier = Modifier
             .offset(x = gx, y = gy)
-            .background(VantaColors.ControlSurface, RoundedCornerShape(2.dp))
-            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(2.dp))
+            .background(VantaColors.ControlSurface, RoundedCornerShape(8.dp))
+            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
             .clickable { onUngroup(grp.id) }
             .padding(horizontal = 5.dp, vertical = 1.dp),
           horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -661,12 +660,12 @@ private fun AdvancedNodeCanvas(
           modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 6.dp)
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (node.isBypassed) VantaColors.StudioCanvas else VantaColors.PanelHeader)
             .border(
               if (isSelected) 1.5.dp else 1.dp,
               if (isSelected) VantaColors.AccentBlue else VantaColors.ActiveBorder,
-              RoundedCornerShape(3.dp),
+              RoundedCornerShape(8.dp),
             )
             .clickable { onTapNode(node.id) }
             .padding(horizontal = 7.dp, vertical = 4.dp),
@@ -771,7 +770,7 @@ private fun AdvancedNodeCanvas(
         modifier = Modifier
           .align(Alignment.TopCenter)
           .padding(top = 4.dp)
-          .background(VantaColors.SilverPrimary, RoundedCornerShape(2.dp))
+          .background(VantaColors.SilverPrimary, RoundedCornerShape(8.dp))
           .padding(horizontal = 8.dp, vertical = 2.dp),
       ) {
         Text(
@@ -792,9 +791,9 @@ private fun AdvancedNodeCanvas(
       Box(
         modifier = Modifier
           .height(22.dp)
-          .clip(RoundedCornerShape(2.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(VantaColors.PanelHeader.copy(alpha = 0.85f))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .clickable(onClick = onResetViewport)
           .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
@@ -809,8 +808,8 @@ private fun AdvancedNodeCanvas(
         .align(Alignment.BottomEnd)
         .padding(5.dp)
         .size(width = 76.dp, height = 44.dp)
-        .background(VantaColors.PanelHeader.copy(alpha = 0.88f), RoundedCornerShape(2.dp))
-        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(2.dp)),
+        .background(VantaColors.PanelHeader.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
+        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp)),
     ) {
       Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
         val maxX = (graph.nodes.maxOfOrNull { it.x + NODE_WIDTH_DP } ?: 500f).coerceAtLeast(500f)
@@ -844,8 +843,8 @@ private fun NodePropertyInspector(
 ) {
   Column(
     modifier = modifier
-      .background(VantaColors.StudioCanvas, RoundedCornerShape(3.dp))
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
+      .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
       .padding(6.dp)
       .verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -948,7 +947,7 @@ private fun NodePropertyInspector(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(VantaColors.PanelHeader)
             .clickable { onDisconnectWire(conn.id) }
             .padding(horizontal = 5.dp, vertical = 3.dp),
@@ -982,9 +981,9 @@ private fun NodeActionChip(
   Row(
     modifier = Modifier
       .height(22.dp)
-      .clip(RoundedCornerShape(2.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(if (active) VantaColors.AccentBlue else VantaColors.ControlSurface)
-      .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+      .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
       .clickable(onClick = onClick)
       .padding(horizontal = 6.dp)
       .testTag(tag),
@@ -1014,9 +1013,9 @@ private fun MiniCanvasBtn(
   Box(
     modifier = Modifier
       .size(22.dp)
-      .clip(RoundedCornerShape(2.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(VantaColors.PanelHeader.copy(alpha = 0.85f))
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
       .clickable(onClick = onClick),
     contentAlignment = Alignment.Center,
   ) {

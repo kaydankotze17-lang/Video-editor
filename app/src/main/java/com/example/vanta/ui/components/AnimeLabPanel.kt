@@ -82,8 +82,7 @@ fun AnimeLabPanel(
   Column(
     modifier = modifier
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
-      .padding(8.dp),
+      .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     // Header + One-Tap TikTok 9:16 Action
@@ -104,9 +103,9 @@ fun AnimeLabPanel(
       Row(
         modifier = Modifier
           .height(30.dp)
-          .clip(RoundedCornerShape(2.dp))
+          .clip(RoundedCornerShape(8.dp))
           .background(if (isVertical) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-          .border(1.dp, if (isVertical) VantaColors.AccentBlue else VantaColors.ActiveBorder, RoundedCornerShape(2.dp))
+          .border(1.dp, if (isVertical) VantaColors.AccentBlue else VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
           .clickable(onClick = onConvertTikTok9x16)
           .padding(horizontal = 8.dp)
           .testTag("anime_9x16_button"),
@@ -122,8 +121,8 @@ fun AnimeLabPanel(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(16.dp),
         contentAlignment = Alignment.Center,
       ) {
@@ -148,8 +147,8 @@ fun AnimeLabPanel(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
@@ -164,9 +163,9 @@ fun AnimeLabPanel(
               val sel = selectedBpm == bpm
               Box(
                 modifier = Modifier
-                  .clip(RoundedCornerShape(2.dp))
+                  .clip(RoundedCornerShape(8.dp))
                   .background(if (sel) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                  .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                  .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                   .clickable { selectedBpm = bpm }
                   .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
@@ -183,9 +182,9 @@ fun AnimeLabPanel(
             modifier = Modifier
               .weight(1f)
               .height(34.dp)
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(VantaColors.ControlSurface)
-              .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+              .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
               .clickable { onRunBeatSync(selectedBpm) }
               .testTag("anime_beat_sync_button"),
             verticalAlignment = Alignment.CenterVertically,
@@ -199,9 +198,9 @@ fun AnimeLabPanel(
             modifier = Modifier
               .weight(1f)
               .height(34.dp)
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(VantaColors.ControlSurface)
-              .border(1.dp, VantaColors.PlayheadNeedle.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+              .border(1.dp, VantaColors.PlayheadNeedle.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
               .clickable(onClick = onTriggerImpactFrame)
               .testTag("anime_impact_frame_button"),
             verticalAlignment = Alignment.CenterVertically,
@@ -226,9 +225,9 @@ fun AnimeLabPanel(
           Box(
             modifier = Modifier
               .height(26.dp)
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(if (active) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-              .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .border(1.dp, if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
               .clickable { selectedCategory = cat }
               .padding(horizontal = 8.dp)
               .testTag("anime_cat_${cat.name.lowercase()}"),
@@ -250,9 +249,9 @@ fun AnimeLabPanel(
           Column(
             modifier = Modifier
               .width(148.dp)
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(if (isActive) VantaColors.AccentBlueMuted else VantaColors.StudioCanvas)
-              .border(1.dp, if (isActive) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .border(1.dp, if (isActive) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
               .clickable { onApplyPreset(preset) }
               .padding(7.dp)
               .testTag("anime_preset_${preset.id}"),
@@ -292,8 +291,8 @@ fun AnimeLabPanel(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
@@ -309,9 +308,9 @@ fun AnimeLabPanel(
             Box(
               modifier = Modifier
                 .height(26.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (sel) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable { onUpdateAnimeFx { it.copy(introTransition = tr) } }
                 .padding(horizontal = 8.dp),
               contentAlignment = Alignment.Center,
@@ -333,9 +332,9 @@ fun AnimeLabPanel(
             Row(
               modifier = Modifier
                 .height(26.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (sel) VantaColors.ControlSurfaceHover else VantaColors.ControlSurface)
-                .border(1.dp, if (sel) Color(col.argbHex) else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, if (sel) Color(col.argbHex) else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable {
                   onUpdateAnimeFx {
                     it.copy(auraColor = col, auraIntensity = if (it.auraIntensity < 0.1f) 0.65f else it.auraIntensity)
@@ -362,9 +361,9 @@ fun AnimeLabPanel(
             Box(
               modifier = Modifier
                 .height(26.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (sel) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable { onUpdateAnimeFx { it.copy(particleTheme = pt) } }
                 .padding(horizontal = 8.dp),
               contentAlignment = Alignment.Center,
@@ -379,8 +378,8 @@ fun AnimeLabPanel(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
@@ -413,8 +412,8 @@ fun AnimeLabPanel(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(VantaColors.StudioCanvas, RoundedCornerShape(2.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+          .background(VantaColors.StudioCanvas, RoundedCornerShape(8.dp))
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
           .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
@@ -453,9 +452,9 @@ fun AnimeLabPanel(
           TikTokAnimeEngine.quickCaptionTags.forEach { tag ->
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(VantaColors.ControlSurface)
-                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable {
                   onUpdateAnimeFx {
                     it.copy(
@@ -482,9 +481,9 @@ fun AnimeLabPanel(
             Box(
               modifier = Modifier
                 .height(26.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (sel) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable { onUpdateAnimeFx { it.copy(captionStyle = st) } }
                 .padding(horizontal = 8.dp),
               contentAlignment = Alignment.Center,
@@ -504,9 +503,9 @@ fun AnimeLabPanel(
               modifier = Modifier
                 .weight(1f)
                 .height(26.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (sel) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
-                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+                .border(1.dp, if (sel) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
                 .clickable { onUpdateAnimeFx { it.copy(captionPositionY = posY) } },
               contentAlignment = Alignment.Center,
             ) {

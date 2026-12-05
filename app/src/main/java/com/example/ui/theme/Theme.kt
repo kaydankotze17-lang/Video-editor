@@ -25,15 +25,15 @@ private val VantaDarkColorScheme = darkColorScheme(
   outline = VantaColors.HairlineBorder,
   outlineVariant = VantaColors.ActiveBorder,
   error = VantaColors.WarningRed,
-  onError = VantaColors.SilverPrimary,
+  onError = VantaColors.OledBlack,
 )
 
-private val VantaShapes = Shapes(
-  extraSmall = RoundedCornerShape(2.dp),
-  small = RoundedCornerShape(3.dp),
-  medium = RoundedCornerShape(4.dp),
-  large = RoundedCornerShape(6.dp),
-  extraLarge = RoundedCornerShape(8.dp),
+val VantaShapes = Shapes(
+  extraSmall = RoundedCornerShape(6.dp),
+  small = RoundedCornerShape(8.dp),
+  medium = RoundedCornerShape(10.dp),
+  large = RoundedCornerShape(14.dp),
+  extraLarge = RoundedCornerShape(18.dp),
 )
 
 @Composable

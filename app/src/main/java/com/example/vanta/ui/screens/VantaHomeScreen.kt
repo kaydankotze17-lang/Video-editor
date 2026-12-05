@@ -148,26 +148,33 @@ fun VantaHomeScreen(
         ) {
           Box(
             modifier = Modifier
-              .size(28.dp)
-              .clip(RoundedCornerShape(8.dp))
+              .size(30.dp)
+              .clip(RoundedCornerShape(9.dp))
               .background(
                 Brush.linearGradient(
-                  listOf(VantaColors.AccentBlue, Color(0xFF22D3EE)),
+                  listOf(VantaColors.ControlSurfaceHover, VantaColors.PanelSurface),
                 ),
+              )
+              .border(
+                1.dp,
+                Brush.linearGradient(
+                  listOf(VantaColors.SilverPrimary.copy(alpha = 0.42f), VantaColors.HairlineBorder),
+                ),
+                RoundedCornerShape(9.dp),
               ),
             contentAlignment = Alignment.Center,
           ) {
             Text(
               text = "V",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-              color = VantaColors.OledBlack,
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = VantaColors.SilverPrimary,
             )
           }
           Text(
             text = "VANTA",
             style = MaterialTheme.typography.titleLarge.copy(
               fontWeight = FontWeight.Bold,
-              letterSpacing = 1.2.sp,
+              letterSpacing = 1.6.sp,
             ),
             color = VantaColors.SilverPrimary,
           )
@@ -332,24 +339,32 @@ private fun HeroNewProjectCard(
         .height(92.dp)
         .clip(RoundedCornerShape(16.dp))
         .background(
-          Brush.horizontalGradient(
-            listOf(VantaColors.AccentBlue, Color(0xFF06B6D4)),
+          Brush.linearGradient(
+            listOf(VantaColors.PanelHeader, VantaColors.StudioCanvas),
           ),
         )
+        .border(
+          1.dp,
+          Brush.verticalGradient(
+            listOf(VantaColors.SilverPrimary.copy(alpha = 0.24f), VantaColors.HairlineBorder),
+          ),
+          RoundedCornerShape(16.dp),
+        )
         .clickable(onClick = onQuickImportMedia)
-        .padding(horizontal = 20.dp)
+        .padding(horizontal = 18.dp)
         .testTag("home_quick_import_button"),
-      contentAlignment = Alignment.Center,
+      contentAlignment = Alignment.CenterStart,
     ) {
       Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Box(
           modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(VantaColors.OledBlack.copy(alpha = 0.22f)),
+            .size(44.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(VantaColors.SilverPrimary),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
@@ -359,17 +374,26 @@ private fun HeroNewProjectCard(
             modifier = Modifier.size(24.dp),
           )
         }
-        Column {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             text = "New project",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = VantaColors.OledBlack,
+            color = VantaColors.SilverPrimary,
           )
           Text(
-            text = "Pick videos or photos to start editing",
+            text = "Import videos or photos into studio",
             style = MaterialTheme.typography.bodySmall,
-            color = VantaColors.OledBlack.copy(alpha = 0.78f),
+            color = VantaColors.SilverSecondary,
           )
+        }
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(VantaColors.ControlSurface)
+            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+          Text("IMPORT", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
         }
       }
     }
@@ -378,10 +402,10 @@ private fun HeroNewProjectCard(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(40.dp)
-        .clip(RoundedCornerShape(10.dp))
+        .height(42.dp)
+        .clip(RoundedCornerShape(12.dp))
         .background(VantaColors.PanelSurface)
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(12.dp))
         .clickable(onClick = onNewProject)
         .testTag("home_new_project_button"),
       verticalAlignment = Alignment.CenterVertically,
@@ -389,7 +413,7 @@ private fun HeroNewProjectCard(
     ) {
       Icon(Icons.Default.Add, contentDescription = null, tint = VantaColors.SilverSecondary, modifier = Modifier.size(16.dp))
       Spacer(Modifier.width(6.dp))
-      Text("Create blank project with custom aspect", style = MaterialTheme.typography.labelLarge, color = VantaColors.SilverSecondary)
+      Text("Create blank sequence", style = MaterialTheme.typography.labelLarge, color = VantaColors.SilverSecondary)
     }
   }
 }
@@ -417,11 +441,12 @@ private fun ContinueSessionCard(
     Box(
       modifier = Modifier
         .size(44.dp)
-        .clip(RoundedCornerShape(10.dp))
-        .background(VantaColors.AccentBlueMuted),
+        .clip(RoundedCornerShape(11.dp))
+        .background(VantaColors.ControlSurface)
+        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(11.dp)),
       contentAlignment = Alignment.Center,
     ) {
-      Icon(Icons.Default.PlayArrow, contentDescription = "Resume", tint = VantaColors.AccentBlue, modifier = Modifier.size(24.dp))
+      Icon(Icons.Default.PlayArrow, contentDescription = "Resume", tint = VantaColors.SilverPrimary, modifier = Modifier.size(22.dp))
     }
 
     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -442,10 +467,10 @@ private fun ContinueSessionCard(
     Box(
       modifier = Modifier
         .clip(RoundedCornerShape(16.dp))
-        .background(VantaColors.ControlSurface)
+        .background(VantaColors.SilverPrimary)
         .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-      Text("Resume", style = MaterialTheme.typography.labelMedium, color = VantaColors.AccentBlue)
+      Text("Resume", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = VantaColors.OledBlack)
     }
   }
 }
@@ -463,7 +488,7 @@ private fun QuickShortcutsRow(
     HomeShortcuts.forEach { item ->
       Column(
         modifier = Modifier
-          .clip(RoundedCornerShape(10.dp))
+          .clip(RoundedCornerShape(12.dp))
           .clickable { onLaunchTool(item.targetPane) }
           .padding(horizontal = 4.dp, vertical = 4.dp)
           .testTag("home_tool_${item.targetPane.name.lowercase()}"),
@@ -472,17 +497,17 @@ private fun QuickShortcutsRow(
       ) {
         Box(
           modifier = Modifier
-            .size(46.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(VantaColors.PanelSurface)
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(14.dp)),
+            .border(1.dp, item.accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
           contentAlignment = Alignment.Center,
         ) {
           Icon(
             imageVector = item.icon,
             contentDescription = item.title,
             tint = item.accent,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(20.dp),
           )
         }
         Text(
@@ -533,12 +558,12 @@ private fun ProjectsListSection(
     OutlinedTextField(
       value = searchQuery,
       onValueChange = onSearchChange,
-      placeholder = { Text("Search projects", style = MaterialTheme.typography.bodySmall) },
-      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+      placeholder = { Text("Search projects", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted) },
+      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = VantaColors.SilverMuted, modifier = Modifier.size(16.dp)) },
       singleLine = true,
       shape = RoundedCornerShape(12.dp),
       colors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = VantaColors.AccentBlue,
+        focusedBorderColor = VantaColors.ActiveBorder,
         unfocusedBorderColor = VantaColors.HairlineBorder,
         focusedContainerColor = VantaColors.PanelSurface,
         unfocusedContainerColor = VantaColors.PanelSurface,
@@ -547,7 +572,7 @@ private fun ProjectsListSection(
       ),
       modifier = Modifier
         .fillMaxWidth()
-        .height(48.dp)
+        .height(50.dp)
         .testTag("home_projects_search"),
     )
 

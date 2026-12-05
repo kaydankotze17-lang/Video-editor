@@ -79,30 +79,28 @@ fun MediaBrowserPanel(
 ) {
   Column(
     modifier = modifier
-      .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder),
+      .background(VantaColors.PanelSurface),
   ) {
     // Panel tab header
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .height(32.dp)
-        .background(VantaColors.PanelHeader)
-        .border(0.5.dp, VantaColors.HairlineBorder)
-        .padding(horizontal = 6.dp),
+        .height(38.dp)
+        .background(VantaColors.StudioCanvas)
+        .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       LeftPanelTab.entries.forEach { tab ->
         val selected = state.leftTab == tab
         Box(
           modifier = Modifier
-            .height(24.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) VantaColors.AccentBlue else VantaColors.ControlSurface)
-            .border(1.dp, if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
+            .height(26.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) VantaColors.SilverPrimary else VantaColors.ControlSurface)
+            .border(1.dp, if (selected) VantaColors.SilverPrimary else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
             .clickable { onSelectTab(tab) }
-            .padding(horizontal = 9.dp)
+            .padding(horizontal = 10.dp)
             .testTag("left_tab_${tab.name.lowercase()}"),
           contentAlignment = Alignment.Center,
         ) {
@@ -261,12 +259,12 @@ private fun MediaAssetRow(
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(3.dp))
+      .clip(RoundedCornerShape(10.dp))
       .background(if (isSelected) VantaColors.ControlSurfaceHover else VantaColors.StudioCanvas)
       .border(
         1.dp,
         if (isSelected) VantaColors.AccentBlue else VantaColors.HairlineBorder,
-        RoundedCornerShape(3.dp),
+        RoundedCornerShape(10.dp),
       )
       .clickable(onClick = onSelect)
       .padding(5.dp)
@@ -278,8 +276,8 @@ private fun MediaAssetRow(
     Box(
       modifier = Modifier
         .size(width = 48.dp, height = 32.dp)
-        .background(VantaColors.OledBlack, RoundedCornerShape(2.dp))
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp)),
+        .background(VantaColors.OledBlack, RoundedCornerShape(8.dp))
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp)),
       contentAlignment = Alignment.Center,
     ) {
       if (asset.thumbnailPath != null && File(asset.thumbnailPath).exists()) {
@@ -351,8 +349,8 @@ private fun MediaAssetRow(
       onClick = onAddToTimeline,
       modifier = Modifier
         .size(30.dp)
-        .background(VantaColors.ControlSurface, RoundedCornerShape(2.dp))
-        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(2.dp))
+        .background(VantaColors.ControlSurface, RoundedCornerShape(8.dp))
+        .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
         .testTag("add_to_timeline_${asset.id}"),
     ) {
       Icon(
@@ -397,9 +395,9 @@ private fun MarkersListContent(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(2.dp))
+              .clip(RoundedCornerShape(8.dp))
               .background(VantaColors.StudioCanvas)
-              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
+              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
               .clickable { onSeekToMarker(marker.tick) }
               .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -521,12 +519,12 @@ fun CompactStudioAction(
 ) {
   Row(
     modifier = modifier
-      .height(34.dp)
-      .clip(RoundedCornerShape(3.dp))
+      .height(38.dp)
+      .clip(RoundedCornerShape(10.dp))
       .background(VantaColors.ControlSurface)
-      .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(3.dp))
+      .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
       .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp),
+      .padding(horizontal = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
   ) {

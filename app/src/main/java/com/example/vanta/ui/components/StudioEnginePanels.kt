@@ -96,9 +96,8 @@ fun CameraRigPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
       .verticalScroll(rememberScrollState())
-      .padding(8.dp),
+      .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Text("CAMERA PRESETS (2D + 3D)", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
@@ -180,10 +179,9 @@ fun VelocityGraphPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
       .verticalScroll(rememberScrollState())
-      .padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -225,8 +223,9 @@ fun VelocityGraphPanel(
       modifier = Modifier
         .fillMaxWidth()
         .height(110.dp)
-        .background(VantaColors.OledBlack, RoundedCornerShape(3.dp))
-        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
+        .clip(RoundedCornerShape(10.dp))
+        .background(VantaColors.OledBlack)
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
         .pointerInput(clip.id) {
           detectTapGestures { offset ->
             val normT = (offset.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
@@ -337,10 +336,9 @@ fun RippleEnginePanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
       .verticalScroll(rememberScrollState())
-      .padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -378,8 +376,9 @@ fun RippleEnginePanel(
       Box(
         modifier = Modifier
           .size(86.dp)
-          .background(VantaColors.OledBlack, RoundedCornerShape(3.dp))
-          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(3.dp))
+          .clip(RoundedCornerShape(10.dp))
+          .background(VantaColors.OledBlack)
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
           .pointerInput(clip.id) {
             detectTapGestures { offset ->
               val cx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -448,10 +447,9 @@ fun CcStudioPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
       .verticalScroll(rememberScrollState())
-      .padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -561,15 +559,15 @@ fun StudioChoiceChip(
 ) {
   Box(
     modifier = modifier
-      .clip(RoundedCornerShape(2.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(if (selected) VantaColors.AccentBlueMuted else VantaColors.ControlSurface)
       .border(
         1.dp,
-        if (selected) VantaColors.AccentBlue else VantaColors.HairlineBorder,
-        RoundedCornerShape(2.dp),
+        if (selected) VantaColors.AccentBlue.copy(alpha = 0.75f) else VantaColors.HairlineBorder,
+        RoundedCornerShape(8.dp),
       )
       .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp, vertical = 4.dp),
+      .padding(horizontal = 9.dp, vertical = 5.dp),
   ) {
     Text(
       text = label,

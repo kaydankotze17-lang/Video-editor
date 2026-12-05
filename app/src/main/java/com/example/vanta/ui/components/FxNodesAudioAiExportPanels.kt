@@ -115,16 +115,19 @@ fun FxBrowserPanel(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search 60 FX...", style = MaterialTheme.typography.bodySmall) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp)) },
+        placeholder = { Text("Search 60 FX...", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = VantaColors.SilverMuted, modifier = Modifier.size(14.dp)) },
         singleLine = true,
+        shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = VantaColors.AccentBlue,
+          focusedBorderColor = VantaColors.ActiveBorder,
           unfocusedBorderColor = VantaColors.HairlineBorder,
+          focusedContainerColor = VantaColors.StudioCanvas,
+          unfocusedContainerColor = VantaColors.StudioCanvas,
           focusedTextColor = VantaColors.SilverPrimary,
           unfocusedTextColor = VantaColors.SilverPrimary,
         ),
-        modifier = Modifier.weight(1f).height(44.dp),
+        modifier = Modifier.weight(1f).height(48.dp),
       )
       StudioChoiceChip("Favs", showFavoritesOnly) { showFavoritesOnly = !showFavoritesOnly }
       StudioChoiceChip("Active (${compiled.size})", showActiveStackOnly) {
@@ -151,8 +154,8 @@ fun FxBrowserPanel(
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .background(VantaColors.StudioCanvas, RoundedCornerShape(4.dp))
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(4.dp))
+            .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
             .padding(16.dp),
           contentAlignment = Alignment.Center,
         ) {
@@ -171,8 +174,8 @@ fun FxBrowserPanel(
             Column(
               modifier = Modifier
                 .fillMaxWidth()
-                .background(VantaColors.StudioCanvas, RoundedCornerShape(4.dp))
-                .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(4.dp))
+                .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
+                .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
                 .padding(8.dp),
             ) {
               Row(
@@ -220,9 +223,9 @@ fun FxBrowserPanel(
         VantaFxCatalog.signaturePresets.forEach { sig ->
           Box(
             modifier = Modifier
-              .clip(RoundedCornerShape(4.dp))
+              .clip(RoundedCornerShape(10.dp))
               .background(VantaColors.AccentBlueMuted.copy(alpha = 0.75f))
-              .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(4.dp))
+              .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(10.dp))
               .clickable { onApplySignaturePreset(sig) }
               .padding(horizontal = 9.dp, vertical = 5.dp),
           ) {
@@ -255,12 +258,12 @@ fun FxBrowserPanel(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(4.dp))
+              .clip(RoundedCornerShape(10.dp))
               .background(if (isImported) VantaColors.AccentBlueMuted.copy(alpha = 0.55f) else VantaColors.StudioCanvas)
               .border(
                 1.dp,
                 if (isImported) VantaColors.AccentBlue else VantaColors.HairlineBorder,
-                RoundedCornerShape(4.dp),
+                RoundedCornerShape(10.dp),
               )
               .clickable { onAddFx(entry) }
               .padding(horizontal = 8.dp, vertical = 7.dp)
@@ -292,12 +295,12 @@ fun FxBrowserPanel(
             }
             Box(
               modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(if (isImported) VantaColors.SavedGreen.copy(alpha = 0.2f) else VantaColors.ControlSurface)
                 .border(
                   1.dp,
                   if (isImported) VantaColors.SavedGreen else VantaColors.ActiveBorder,
-                  RoundedCornerShape(4.dp),
+                  RoundedCornerShape(10.dp),
                 )
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
@@ -335,9 +338,8 @@ fun VantaAudioPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
-      .padding(8.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -360,17 +362,17 @@ fun VantaAudioPanel(
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       items(filtered, key = { it.id }) { track ->
         val isFav = track.id in state.favoriteAudioIds
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(VantaColors.StudioCanvas)
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(2.dp))
-            .padding(6.dp),
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+            .padding(8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -418,9 +420,8 @@ fun VantaAiToolsPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
       .verticalScroll(rememberScrollState())
-      .padding(8.dp),
+      .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(
@@ -496,9 +497,8 @@ fun ExportStudioPanel(
     modifier = modifier
       .fillMaxSize()
       .background(VantaColors.PanelSurface)
-      .border(1.dp, VantaColors.HairlineBorder)
       .verticalScroll(rememberScrollState())
-      .padding(8.dp),
+      .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(

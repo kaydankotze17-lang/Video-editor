@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewTimeline
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -562,98 +563,99 @@ private fun StudioBottomNavBar(
   val isFilesTab = state.bottomPane == BottomDockPane.MEDIA_POOL && state.leftTab != LeftPanelTab.AUDIO
   val isAudioTab = state.bottomPane == BottomDockPane.MEDIA_POOL && state.leftTab == LeftPanelTab.AUDIO
 
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .height(54.dp)
-      .background(VantaColors.PanelHeader)
-      .border(0.5.dp, VantaColors.HairlineBorder)
-      .padding(horizontal = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    BottomNavButton(
-      icon = Icons.Default.ViewTimeline,
-      label = "Timeline",
-      active = state.bottomPane == BottomDockPane.TIMELINE,
-      onClick = { onSelectPane(BottomDockPane.TIMELINE) },
-      tag = "dock_pane_timeline",
-      modifier = Modifier.weight(1f),
-    )
-
-    BottomNavButton(
-      icon = Icons.Default.AddCircle,
-      label = "Import",
-      active = false,
-      tintOverride = VantaColors.AccentBlue,
-      onClick = onImportVisualMedia,
-      tag = "dock_import_media_button",
-      modifier = Modifier.weight(1f),
-    )
-
-    BottomNavButton(
-      icon = Icons.Default.AutoAwesome,
-      label = "Effects",
-      active = state.bottomPane == BottomDockPane.EFFECTS,
-      onClick = {
-        onSelectPane(
-          if (state.bottomPane == BottomDockPane.EFFECTS) BottomDockPane.TIMELINE else BottomDockPane.EFFECTS,
-        )
-      },
-      tag = "dock_pane_effects",
-      modifier = Modifier.weight(1f),
-    )
-
-    BottomNavButton(
-      icon = Icons.Default.MusicNote,
-      label = "Audio",
-      active = isAudioTab,
-      onClick = {
-        onSelectPane(
-          if (isAudioTab) BottomDockPane.TIMELINE else BottomDockPane.AUDIO_LIB,
-        )
-      },
-      tag = "dock_pane_audio",
-      modifier = Modifier.weight(1f),
-    )
-
-    if (!isWideStudio) {
+  Column(modifier = Modifier.fillMaxWidth().background(VantaColors.PanelSurface)) {
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(56.dp)
+        .padding(horizontal = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       BottomNavButton(
-        icon = Icons.Default.Tune,
-        label = "Adjust",
-        active = state.bottomPane == BottomDockPane.INSPECTOR,
-        onClick = {
-          onSelectPane(
-            if (state.bottomPane == BottomDockPane.INSPECTOR) BottomDockPane.TIMELINE else BottomDockPane.INSPECTOR,
-          )
-        },
-        tag = "dock_pane_inspector",
+        icon = Icons.Default.ViewTimeline,
+        label = "Timeline",
+        active = state.bottomPane == BottomDockPane.TIMELINE,
+        onClick = { onSelectPane(BottomDockPane.TIMELINE) },
+        tag = "dock_pane_timeline",
         modifier = Modifier.weight(1f),
       )
-    } else {
+
       BottomNavButton(
-        icon = Icons.Default.Tune,
-        label = "Adjust",
-        active = state.showRightInspectorOnWide,
-        onClick = onToggleWideInspector,
-        tag = "dock_toggle_side_inspector",
+        icon = Icons.Default.AddCircle,
+        label = "Import",
+        active = false,
+        tintOverride = VantaColors.SilverPrimary,
+        onClick = onImportVisualMedia,
+        tag = "dock_import_media_button",
+        modifier = Modifier.weight(1f),
+      )
+
+      BottomNavButton(
+        icon = Icons.Default.AutoAwesome,
+        label = "Effects",
+        active = state.bottomPane == BottomDockPane.EFFECTS,
+        onClick = {
+          onSelectPane(
+            if (state.bottomPane == BottomDockPane.EFFECTS) BottomDockPane.TIMELINE else BottomDockPane.EFFECTS,
+          )
+        },
+        tag = "dock_pane_effects",
+        modifier = Modifier.weight(1f),
+      )
+
+      BottomNavButton(
+        icon = Icons.Default.MusicNote,
+        label = "Audio",
+        active = isAudioTab,
+        onClick = {
+          onSelectPane(
+            if (isAudioTab) BottomDockPane.TIMELINE else BottomDockPane.AUDIO_LIB,
+          )
+        },
+        tag = "dock_pane_audio",
+        modifier = Modifier.weight(1f),
+      )
+
+      if (!isWideStudio) {
+        BottomNavButton(
+          icon = Icons.Default.Tune,
+          label = "Adjust",
+          active = state.bottomPane == BottomDockPane.INSPECTOR,
+          onClick = {
+            onSelectPane(
+              if (state.bottomPane == BottomDockPane.INSPECTOR) BottomDockPane.TIMELINE else BottomDockPane.INSPECTOR,
+            )
+          },
+          tag = "dock_pane_inspector",
+          modifier = Modifier.weight(1f),
+        )
+      } else {
+        BottomNavButton(
+          icon = Icons.Default.Tune,
+          label = "Adjust",
+          active = state.showRightInspectorOnWide,
+          onClick = onToggleWideInspector,
+          tag = "dock_toggle_side_inspector",
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      BottomNavButton(
+        icon = Icons.Default.FolderOpen,
+        label = "Files",
+        active = isFilesTab,
+        onClick = {
+          if (isFilesTab) {
+            onSelectPane(BottomDockPane.TIMELINE)
+          } else {
+            onSelectPane(BottomDockPane.MEDIA_POOL)
+          }
+        },
+        tag = "dock_media_pool_button",
         modifier = Modifier.weight(1f),
       )
     }
-
-    BottomNavButton(
-      icon = Icons.Default.FolderOpen,
-      label = "Files",
-      active = isFilesTab,
-      onClick = {
-        if (isFilesTab) {
-          onSelectPane(BottomDockPane.TIMELINE)
-        } else {
-          onSelectPane(BottomDockPane.MEDIA_POOL)
-        }
-      },
-      tag = "dock_media_pool_button",
-      modifier = Modifier.weight(1f),
-    )
   }
 }
 
@@ -669,15 +671,17 @@ private fun BottomNavButton(
 ) {
   val tint = when {
     tintOverride != null -> tintOverride
-    active -> VantaColors.AccentBlue
+    active -> VantaColors.SilverPrimary
     else -> VantaColors.SilverSecondary
   }
   Column(
     modifier = modifier
       .fillMaxHeight()
-      .clip(RoundedCornerShape(8.dp))
+      .padding(horizontal = 2.dp, vertical = 4.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .background(if (active) VantaColors.ControlSurface else androidx.compose.ui.graphics.Color.Transparent)
       .clickable(onClick = onClick)
-      .padding(vertical = 5.dp)
+      .padding(vertical = 3.dp)
       .testTag(tag),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
@@ -686,7 +690,7 @@ private fun BottomNavButton(
       imageVector = icon,
       contentDescription = label,
       tint = tint,
-      modifier = Modifier.size(20.dp),
+      modifier = Modifier.size(19.dp),
     )
     Spacer(Modifier.height(2.dp))
     Text(
