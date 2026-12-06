@@ -1,0 +1,101 @@
+package com.example.vanta.data.firebase
+
+import android.content.Context
+import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import com.example.R
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+
+data class VantaAuthState(
+  val uid: String? = null,
+  val displayName: String? = null,
+  val email: String? = null,
+  val photoUrl: String? = null,
+  val isSigningIn: Boolean = false,
+  val errorMessage: String? = null,
+) {
+  val isSignedIn: Boolean get() = uid != null
+}
+
+/**
+ * Manages optional Google Sign-In via Jetpack CredentialManager (no anonymous auth).
+ * Local editing works 100% offline; Google Sign-In unlocks cloud Community Sync & Collaboration.
+ */
+class VantaAuthManager(private val context: Context) {
+
+  private val auth: FirebaseAuth = Firebase.auth
+  private val credentialManager: CredentialManager = CredentialManager.create(context)
+
+  private val _authState = MutableStateFlow(fromFirebaseUser(auth.currentUser))
+  val authState: StateFlow<VantaAuthState> = _authState.asStateFlow()
+
+  private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+    _authState.value = fromFirebaseUser(firebaseAuth.currentUser)
+  }
+
+  init {
+    auth.addAuthStateListener(authListener)
+  }
+
+  suspend fun signInWithGoogle(activityContext: Context): Result<VantaAuthState> {
+    _authState.value = _authState.value.copy(isSigningIn = true, errorMessage = null)
+    return try {
+      val webClientId = activityContext.getString(R.string.default_web_client_id)
+      val option = GetSignInWithGoogleOption.Builder(webClientId).build()
+      val request = GetCredentialRequest.Builder()
+        .addCredentialOption(option)
+        .build()
+
+      val response = credentialManager.getCredential(activityContext, request)
+      val cred = response.credential
+      if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+        val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+        val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
+        val result = auth.signInWithCredential(firebaseCred).await()
+        val signedState = fromFirebaseUser(result.user)
+        _authState.value = signedState
+        Result.success(signedState)
+      } else {
+        val err = IllegalStateException("Unexpected credential type received")
+        _authState.value = _authState.value.copy(isSigningIn = false, errorMessage = err.message)
+        Result.failure(err)
+      }
+    } catch (t: Throwable) {
+      Log.w("VantaAuth", "Google sign-in failed", t)
+      _authState.value = _authState.value.copy(
+        isSigningIn = false,
+        errorMessage = t.localizedMessage ?: "Sign-in cancelled or unavailable",
+      )
+      Result.failure(t)
+    }
+  }
+
+  suspend fun signOut() {
+    runCatching { auth.signOut() }
+    runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+    _authState.value = VantaAuthState()
+  }
+
+  private fun fromFirebaseUser(user: FirebaseUser?): VantaAuthState {
+    if (user == null) return VantaAuthState()
+    return VantaAuthState(
+      uid = user.uid,
+      displayName = user.displayName ?: "VANTA Creator",
+      email = user.email,
+      photoUrl = user.photoUrl?.toString(),
+    )
+  }
+}

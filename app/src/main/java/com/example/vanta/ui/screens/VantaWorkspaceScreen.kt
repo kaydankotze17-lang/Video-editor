@@ -87,9 +87,12 @@ import com.example.vanta.ui.components.TimelinePanel
 import com.example.vanta.ui.components.VantaLoadingScreen
 import com.example.vanta.ui.components.VantaTopBar
 import com.example.vanta.ui.components.WhatsNewDialog
+import com.example.vanta.ui.components.expansion.CollabConflictResolutionDialog
+import com.example.vanta.ui.components.expansion.VantaProHubSheet
 import com.example.vanta.ui.viewmodel.BottomDockPane
 import com.example.vanta.ui.viewmodel.EffectsSubTab
 import com.example.vanta.ui.viewmodel.LeftPanelTab
+import com.example.vanta.ui.viewmodel.ProHubTab
 import com.example.vanta.ui.viewmodel.VantaDestination
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import com.example.vanta.ui.viewmodel.VantaStudioViewModel
@@ -153,9 +156,23 @@ fun VantaWorkspaceScreen(
     }
   }
 
+  // Zero-permission Reference Video Photo Picker
+  val referenceVideoPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia(),
+  ) { uri: Uri? ->
+    if (uri != null) {
+      viewModel.proController.attachReferenceVideoUri(uri)
+    }
+  }
+
   val launchVisualPicker = {
     visualMediaPicker.launch(
       PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+    )
+  }
+  val launchReferenceVideoPicker = {
+    referenceVideoPicker.launch(
+      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
     )
   }
   val launchAudioPicker = {
@@ -232,6 +249,10 @@ fun VantaWorkspaceScreen(
               onOpenRoadmap = { showRoadmapDialog = true },
               onOpenUpdates = { showUpdateDialog = true },
               onOpenWhatsNew = viewModel::openWhatsNewPopup,
+              onExitCompound = { viewModel.proController.exitCompoundClip() },
+              onOpenSearch = { viewModel.proController.openProHub(ProHubTab.BEAT_EDIT) },
+              onOpenHistory = { viewModel.proController.openProHub(ProHubTab.WORKFLOW_PRO) },
+              onOpenProHub = { viewModel.proController.openProHub() },
             )
 
             BoxWithConstraints(
@@ -245,8 +266,7 @@ fun VantaWorkspaceScreen(
                 state.isNodeWorkspaceExpanded
               val monitorWeight = when {
                 state.isMonitorExpanded -> 0.78f
-                isWideStudio -> 0.56f
-                else -> 0.58f
+                else -> state.pro.activeLayout.monitorWeight.coerceIn(0.38f, 0.78f)
               }
 
               Column(
@@ -272,6 +292,12 @@ fun VantaWorkspaceScreen(
                       onRedo = viewModel::redo,
                       onToggleBeforeAfter = viewModel::toggleBeforeAfter,
                       onToggleMonitorExpanded = viewModel::toggleMonitorExpanded,
+                      onUpdateCompareSplit = { ratio ->
+                        viewModel.proController.setCompareMode(state.pro.compareMode, ratio)
+                      },
+                      onUpdatePerspectiveWarp = { transform ->
+                        viewModel.proController.updatePerspectiveWarp(transform)
+                      },
                       modifier = Modifier
                         .weight(if (isWideStudio && state.showRightInspectorOnWide && !state.isMonitorExpanded) 0.70f else 1f)
                         .fillMaxHeight(),
@@ -348,6 +374,17 @@ fun VantaWorkspaceScreen(
                       onToggleTrackLock = viewModel::toggleTrackLock,
                       onToggleTrackVisibility = viewModel::toggleTrackVisibility,
                       onAdjustTrackHeight = viewModel::adjustTrackHeight,
+                      onToggleMultiSelect = { viewModel.proController.toggleMultiSelectMode() },
+                      onCopyClipboard = { viewModel.proController.copySelectedClips() },
+                      onPasteClipboard = { viewModel.proController.pasteClipsAtPlayhead() },
+                      onToggleLockClip = { viewModel.proController.toggleLockSelectedClips() },
+                      onAlignLeft = {
+                        viewModel.proController.alignSelectedClips(com.example.vanta.engine.timeline.ClipAlignMode.LEFT_EDGE)
+                      },
+                      onDistributeEvenly = { viewModel.proController.distributeSelectedClipsEvenly() },
+                      onFreezeFrame = { viewModel.proController.createFreezeFrameAtPlayhead() },
+                      onOpenCompound = { viewModel.proController.openSelectedCompoundClip() },
+                      onOpenBeatCut = { viewModel.proController.openProHub(ProHubTab.BEAT_EDIT) },
                       modifier = Modifier.fillMaxSize(),
                     )
 
@@ -576,6 +613,30 @@ fun VantaWorkspaceScreen(
     CubeLutExportDialog(
       lutText = lut,
       onDismiss = { exportedCubeLutText = null },
+    )
+  }
+
+  state.pro.exportedEffectChainJson?.let { chainJson ->
+    ExportedJsonDialog(
+      jsonText = chainJson,
+      onDismiss = { viewModel.proController.dismissEffectChainJson() },
+    )
+  }
+
+  if (state.pro.showProToolsSheet) {
+    VantaProHubSheet(
+      state = state,
+      proCtrl = viewModel.proController,
+      onPickReferenceVideo = launchReferenceVideoPicker,
+      onDismiss = { viewModel.proController.closeProHub() },
+    )
+  }
+
+  state.pro.collabConflict?.let { conflict ->
+    CollabConflictResolutionDialog(
+      conflict = conflict,
+      onKeepServer = { viewModel.proController.resolveCollabConflictKeepServer() },
+      onForcePushMine = { viewModel.proController.resolveCollabConflictForcePushMine() },
     )
   }
 }

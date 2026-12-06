@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "CreatorProfile": {
+      "description": "Public VANTA Creator Identity & analytics summary (Items 29, 34, 55)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "handle": { "type": "string" },
+        "displayName": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "specialties": { "type": "array", "items": { "type": "string" } },
+        "totalExportsCount": { "type": "integer" },
+        "totalRemixesReceived": { "type": "integer" },
+        "totalPresetsPublished": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "handle", "displayName"]
+    },
+    "CommunityPreset": {
+      "description": "Remixable template/effect chain preset with attribution & version counter (Items 30, 33)",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "presetJson": { "type": "string" },
+        "remixedFromId": { "type": "string" },
+        "remixedFromAuthor": { "type": "string" },
+        "remixCount": { "type": "integer" },
+        "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "integer" },
+        "versionNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "title", "category", "presetJson", "versionNumber"]
+    },
+    "CreatorCollection": {
+      "description": "Curated collection of presets & templates (Item 31)",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerHandle": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "presetIds": { "type": "array", "items": { "type": "string" } },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "isPublic"]
+    },
+    "CollaborationProject": {
+      "description": "Shared collaborative editing project with role map and optimistic concurrency version (Item 32)",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "roleMap": { "type": "object" },
+        "title": { "type": "string" },
+        "projectJson": { "type": "string" },
+        "lastEditorUid": { "type": "string" },
+        "lastEditorHandle": { "type": "string" },
+        "version": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "title", "projectJson", "version"]
+    },
+    "CommunityChallenge": {
+      "description": "Community editing challenge (Item 35)",
+      "type": "object",
+      "properties": {
+        "creatorUid": { "type": "string" },
+        "title": { "type": "string" },
+        "theme": { "type": "string" },
+        "bpmTarget": { "type": "integer" },
+        "entriesCount": { "type": "integer" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorUid", "title", "theme", "status"]
+    },
+    "ModerationReport": {
+      "description": "User moderation report for challenges/presets/reviews (Items 35, 36)",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetType", "targetId", "reason"]
+    }
+  },
+  "firestore": {
+    "/creator_profiles/{uid}": {
+      "schema": "CreatorProfile",
+      "description": "Public creator identity profiles"
+    },
+    "/presets/{presetId}": {
+      "schema": "CommunityPreset",
+      "description": "Published remixable VANTA effect chains & blueprints"
+    },
+    "/presets/{presetId}/versions/{versionId}": {
+      "schema": "object",
+      "description": "Immutable version snapshots of a preset (Item 33)"
+    },
+    "/presets/{presetId}/reviews/{reviewId}": {
+      "schema": "object",
+      "description": "Verified reviews for a preset/plugin (Item 36)"
+    },
+    "/collections/{collectionId}": {
+      "schema": "CreatorCollection",
+      "description": "Curated preset & template collections"
+    },
+    "/collaborations/{collabId}": {
+      "schema": "CollaborationProject",
+      "description": "Collaborative multi-user VANTA projects with optimistic concurrency version"
+    },
+    "/collaborations/{collabId}/comments/{commentId}": {
+      "schema": "object",
+      "description": "Timestamped collaboration notes & comments"
+    },
+    "/challenges/{challengeId}": {
+      "schema": "CommunityChallenge",
+      "description": "Community editing challenges"
+    },
+    "/challenges/{challengeId}/entries/{entryId}": {
+      "schema": "object",
+      "description": "User challenge entries with blueprint attribution"
+    },
+    "/moderation_reports/{reportId}": {
+      "schema": "ModerationReport",
+      "description": "Submitted abuse/spam moderation reports"
+    }
+  }
+}

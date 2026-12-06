@@ -49,14 +49,34 @@ import org.json.JSONObject
  */
 object VantaProjectSerializer {
 
+  private val knownProjectKeys = setOf(
+    "schemaVersion", "id", "name", "createdAtEpochMs", "updatedAtEpochMs",
+    "activeSequenceId", "sequenceStack", "playheadTicks", "mediaPool", "sequences",
+    "referenceMedia", "effectChains", "historyCheckpoints", "motionDna",
+  )
+
+  private val knownSequenceKeys = setOf(
+    "id", "name", "width", "height", "frameRate", "tracks", "markers", "beatGrid",
+  )
+
+  private val knownClipKeys = setOf(
+    "id", "mediaAssetId", "label", "trackType", "timelineStartTicks", "sourceInTicks",
+    "sourceOutTicks", "speed", "groupId", "nestedSequenceId", "isEnabled", "isLocked",
+    "clipRole", "isFreezeFrame", "freezeHoldSourceTick", "transform", "color", "audio",
+    "audioPro", "camera", "velocity", "ripple", "quality", "effects", "keyframes",
+    "animeFx", "nodeGraph", "maskPolygon", "perspectiveWarp", "creativeFx",
+    "relighting", "objectRemoval",
+  )
+
   fun toJsonString(project: VantaProject, pretty: Boolean = true): String {
     val root = JSONObject().apply {
-      put("schemaVersion", project.schemaVersion)
+      put("schemaVersion", project.schemaVersion.coerceAtLeast(VANTA_PROJECT_SCHEMA_VERSION))
       put("id", project.id)
       put("name", project.name)
       put("createdAtEpochMs", project.createdAtEpochMs)
       put("updatedAtEpochMs", project.updatedAtEpochMs)
       put("activeSequenceId", project.activeSequenceId)
+      put("sequenceStack", JSONArray(project.sequenceStack))
       put("playheadTicks", project.playheadTicks)
       put("mediaPool", JSONArray().apply {
         project.mediaPool.forEach { put(assetToJson(it)) }
@@ -64,6 +84,13 @@ object VantaProjectSerializer {
       put("sequences", JSONArray().apply {
         project.sequences.forEach { put(sequenceToJson(it)) }
       })
+      put("referenceMedia", VantaExpansionJsonCodec.referenceMediaToJson(project.referenceMedia))
+      put("effectChains", JSONArray().apply {
+        project.effectChains.forEach { put(VantaExpansionJsonCodec.effectChainToJson(it)) }
+      })
+      put("historyCheckpoints", VantaExpansionJsonCodec.checkpointsToJson(project.historyCheckpoints))
+      project.motionDna?.let { put("motionDna", VantaExpansionJsonCodec.motionDnaToJson(it)) }
+      VantaExpansionJsonCodec.mergeUnknownFields(this, project.unknownFieldsJson)
     }
     return if (pretty) root.toString(2) else root.toString()
   }
@@ -90,6 +117,19 @@ object VantaProjectSerializer {
     }.ifEmpty { listOf(VantaSequence(id = "main_seq", name = "Main Sequence")) }
 
     val activeSeqId = root.optString("activeSequenceId", sequences.first().id)
+    val stackArr = root.optJSONArray("sequenceStack")
+    val sequenceStack = if (stackArr != null && stackArr.length() > 0) {
+      buildList { for (i in 0 until stackArr.length()) add(stackArr.getString(i)) }
+    } else {
+      listOf(activeSeqId)
+    }
+
+    val chainsArr = root.optJSONArray("effectChains") ?: JSONArray()
+    val effectChains = buildList {
+      for (i in 0 until chainsArr.length()) {
+        add(VantaExpansionJsonCodec.effectChainFromJson(chainsArr.getJSONObject(i)))
+      }
+    }
 
     return VantaProject(
       schemaVersion = schemaVersion,
@@ -98,9 +138,17 @@ object VantaProjectSerializer {
       createdAtEpochMs = root.optLong("createdAtEpochMs", System.currentTimeMillis()),
       updatedAtEpochMs = root.optLong("updatedAtEpochMs", System.currentTimeMillis()),
       activeSequenceId = activeSeqId,
+      sequenceStack = sequenceStack,
       sequences = sequences,
       mediaPool = mediaPool,
       playheadTicks = root.optLong("playheadTicks", 0L),
+      referenceMedia = root.optJSONObject("referenceMedia")
+        ?.let { VantaExpansionJsonCodec.referenceMediaFromJson(it) }
+        ?: com.example.vanta.core.model.ReferenceMediaConfig(),
+      effectChains = effectChains,
+      motionDna = root.optJSONObject("motionDna")?.let { VantaExpansionJsonCodec.motionDnaFromJson(it) },
+      historyCheckpoints = VantaExpansionJsonCodec.checkpointsFromJson(root.optJSONArray("historyCheckpoints")),
+      unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(root, knownProjectKeys),
     )
   }
 
@@ -174,6 +222,8 @@ object VantaProjectSerializer {
     put("frameRate", rateToJson(seq.frameRate))
     put("tracks", JSONArray().apply { seq.tracks.forEach { put(trackToJson(it)) } })
     put("markers", JSONArray().apply { seq.markers.forEach { put(markerToJson(it)) } })
+    put("beatGrid", VantaExpansionJsonCodec.beatGridToJson(seq.beatGrid))
+    VantaExpansionJsonCodec.mergeUnknownFields(this, seq.unknownFieldsJson)
   }
 
   private fun sequenceFromJson(obj: JSONObject): VantaSequence {
@@ -199,6 +249,9 @@ object VantaProjectSerializer {
       frameRate = obj.optJSONObject("frameRate")?.let { rateFromJson(it) } ?: RationalRate.FPS_60,
       tracks = tracks,
       markers = markers,
+      beatGrid = obj.optJSONObject("beatGrid")?.let { VantaExpansionJsonCodec.beatGridFromJson(it) }
+        ?: com.example.vanta.core.model.BeatTempoGrid(),
+      unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(obj, knownSequenceKeys),
     )
   }
 
@@ -248,6 +301,10 @@ object VantaProjectSerializer {
     if (clip.groupId != null) put("groupId", clip.groupId)
     if (clip.nestedSequenceId != null) put("nestedSequenceId", clip.nestedSequenceId)
     put("isEnabled", clip.isEnabled)
+    put("isLocked", clip.isLocked)
+    put("clipRole", clip.clipRole.name)
+    put("isFreezeFrame", clip.isFreezeFrame)
+    if (clip.freezeHoldSourceTick != null) put("freezeHoldSourceTick", clip.freezeHoldSourceTick)
     put("transform", JSONObject().apply {
       put("positionX", clip.transform.positionX.toDouble())
       put("positionY", clip.transform.positionY.toDouble())
@@ -366,6 +423,13 @@ object VantaProjectSerializer {
     })
     put("animeFx", animeStyleToJson(clip.animeFx))
     put("nodeGraph", nodeGraphToJson(clip.nodeGraph))
+    put("audioPro", VantaExpansionJsonCodec.audioProToJson(clip.audioPro))
+    put("maskPolygon", VantaExpansionJsonCodec.maskPolygonToJson(clip.maskPolygon))
+    put("perspectiveWarp", VantaExpansionJsonCodec.perspectiveWarpToJson(clip.perspectiveWarp))
+    put("creativeFx", VantaExpansionJsonCodec.creativeFxToJson(clip.creativeFx))
+    put("relighting", VantaExpansionJsonCodec.relightingToJson(clip.relighting))
+    put("objectRemoval", VantaExpansionJsonCodec.objectRemovalToJson(clip.objectRemoval))
+    VantaExpansionJsonCodec.mergeUnknownFields(this, clip.unknownFieldsJson)
   }
 
   private fun clipFromJson(obj: JSONObject): TimelineClip {
@@ -579,9 +643,22 @@ object VantaProjectSerializer {
         null
       },
       isEnabled = obj.optBoolean("isEnabled", true),
+      isLocked = obj.optBoolean("isLocked", false),
+      clipRole = runCatching {
+        com.example.vanta.core.model.ClipRole.valueOf(obj.optString("clipRole", "STANDARD"))
+      }.getOrDefault(com.example.vanta.core.model.ClipRole.STANDARD),
+      isFreezeFrame = obj.optBoolean("isFreezeFrame", false),
+      freezeHoldSourceTick = if (obj.has("freezeHoldSourceTick") && !obj.isNull("freezeHoldSourceTick")) {
+        obj.optLong("freezeHoldSourceTick")
+      } else {
+        null
+      },
       transform = transform,
       color = color,
       audio = audio,
+      audioPro = obj.optJSONObject("audioPro")
+        ?.let { VantaExpansionJsonCodec.audioProFromJson(it) }
+        ?: com.example.vanta.core.model.AudioProConfig(),
       camera = camera,
       velocity = velocity,
       ripple = ripple,
@@ -590,6 +667,22 @@ object VantaProjectSerializer {
       animeFx = animeFx,
       nodeGraph = nodeGraph,
       keyframes = keyframes,
+      maskPolygon = obj.optJSONObject("maskPolygon")
+        ?.let { VantaExpansionJsonCodec.maskPolygonFromJson(it) }
+        ?: com.example.vanta.core.model.MaskPolygonConfig(),
+      perspectiveWarp = obj.optJSONObject("perspectiveWarp")
+        ?.let { VantaExpansionJsonCodec.perspectiveWarpFromJson(it) }
+        ?: com.example.vanta.core.model.PerspectiveWarpConfig(),
+      creativeFx = obj.optJSONObject("creativeFx")
+        ?.let { VantaExpansionJsonCodec.creativeFxFromJson(it) }
+        ?: com.example.vanta.core.model.CreativeFxConfig(),
+      relighting = obj.optJSONObject("relighting")
+        ?.let { VantaExpansionJsonCodec.relightingFromJson(it) }
+        ?: com.example.vanta.core.model.RelightingSettings(),
+      objectRemoval = obj.optJSONObject("objectRemoval")
+        ?.let { VantaExpansionJsonCodec.objectRemovalFromJson(it) }
+        ?: com.example.vanta.core.model.ObjectRemovalConfig(),
+      unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(obj, knownClipKeys),
     )
   }
 

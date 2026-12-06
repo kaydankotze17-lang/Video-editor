@@ -142,6 +142,7 @@ object TimelineEngine {
     val sourceTrack = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project
     if (sourceTrack.isLocked) return project
     val clip = sourceTrack.clips.first { it.id == clipId }
+    if (clip.isLocked) return project
 
     val destTrack = if (targetTrackId != null) {
       seq.tracks.firstOrNull { it.id == targetTrackId && it.type == clip.trackType && !it.isLocked }
@@ -213,6 +214,7 @@ object TimelineEngine {
     val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project
     if (track.isLocked) return project
     val clip = track.clips.first { it.id == clipId }
+    if (clip.isLocked) return project
     val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
 
     val frameTicks = Timebase.ticksPerFrame(seq.frameRate)
@@ -282,6 +284,7 @@ object TimelineEngine {
     val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project
     if (track.isLocked) return project
     val clip = track.clips.first { it.id == clipId }
+    if (clip.isLocked) return project
     val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
 
     val frameTicks = Timebase.ticksPerFrame(seq.frameRate)
@@ -337,6 +340,7 @@ object TimelineEngine {
     val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project to null
     if (track.isLocked) return project to null
     val clip = track.clips.first { it.id == clipId }
+    if (clip.isLocked) return project to null
 
     val frameTicks = Timebase.ticksPerFrame(seq.frameRate)
     val snappedSplit = Timebase.snapTicksToFrame(splitTick, seq.frameRate)
@@ -393,6 +397,7 @@ object TimelineEngine {
     val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project
     if (track.isLocked) return project
     val target = track.clips.first { it.id == clipId }
+    if (target.isLocked) return project
     val removedDuration = target.timelineDurationTicks
     val removedEnd = target.timelineEndTicks
 
@@ -810,15 +815,62 @@ object TimelineEngine {
       ?.let { audioClip -> project.mediaPool.firstOrNull { it.id == audioClip.mediaAssetId }?.waveformPeaks }
       ?: emptyList()
 
+    // Collect adjustment layers active above base footage
+    val activeAdjustments = mutableListOf<TimelineClip>()
+    var baseClipAndTrack: Pair<TimelineTrack, TimelineClip>? = null
+
     for (track in videoTracks) {
       val clip = track.clips.firstOrNull {
         it.isEnabled && tick >= it.timelineStartTicks && tick < it.timelineEndTicks
       } ?: continue
-      val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
-      val peaks = if (activeAudioPeaks.isNotEmpty()) activeAudioPeaks else (asset?.waveformPeaks ?: emptyList())
-      return evaluateClip(clip, asset, track, tick, peaks, seq.markers)
+      if (clip.clipRole == com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER) {
+        activeAdjustments += clip
+        continue
+      }
+      baseClipAndTrack = track to clip
+      break
     }
-    return null
+
+    val (track, rawClip) = baseClipAndTrack ?: return null
+    val clip = if (activeAdjustments.isEmpty()) {
+      rawClip
+    } else {
+      val topAdj = activeAdjustments.first()
+      rawClip.copy(
+        color = topAdj.color,
+        effects = rawClip.effects + topAdj.effects,
+      )
+    }
+
+    // Resolve nested compound sequence if clip references one
+    val nestedId = clip.nestedSequenceId
+    if (nestedId != null) {
+      val nestedSeq = project.sequences.firstOrNull { it.id == nestedId }
+      if (nestedSeq != null) {
+        val localTick = (tick - clip.timelineStartTicks).coerceAtLeast(0L)
+        val innerTracks = nestedSeq.tracks.filter { it.type == TrackType.VIDEO && it.isVisible }.sortedByDescending { it.index }
+        for (innerTrack in innerTracks) {
+          val innerClip = innerTrack.clips.firstOrNull {
+            it.isEnabled && localTick >= it.timelineStartTicks && localTick < it.timelineEndTicks
+          } ?: continue
+          val innerAsset = project.mediaPool.firstOrNull { it.id == innerClip.mediaAssetId }
+          val evaluatedInner = evaluateClip(innerClip, innerAsset, innerTrack, localTick, activeAudioPeaks, seq.markers)
+          return evaluatedInner.copy(
+            transform = evaluatedInner.transform.copy(
+              positionX = evaluatedInner.transform.positionX + clip.transform.positionX,
+              positionY = evaluatedInner.transform.positionY + clip.transform.positionY,
+              scale = (evaluatedInner.transform.scale * clip.transform.scale).coerceIn(0.1f, 5f),
+              rotationDeg = evaluatedInner.transform.rotationDeg + clip.transform.rotationDeg,
+              opacity = (evaluatedInner.transform.opacity * clip.transform.opacity).coerceIn(0f, 1f),
+            ),
+          )
+        }
+      }
+    }
+
+    val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+    val peaks = if (activeAudioPeaks.isNotEmpty()) activeAudioPeaks else (asset?.waveformPeaks ?: emptyList())
+    return evaluateClip(clip, asset, track, tick, peaks, seq.markers)
   }
 
   fun evaluateActiveAudioClips(project: VantaProject, tick: Long): List<EvaluatedClipState> {
@@ -847,18 +899,21 @@ object TimelineEngine {
   ): EvaluatedClipState {
     val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
     val normT = (relTick.toFloat() / clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-    val sourcePos = if (clip.velocity.points.size > 2 || clip.velocity.isReversed || clip.velocity.isTimeFreeze ||
-      clip.velocity.preset != com.example.vanta.core.model.VelocityPreset.NORMAL
-    ) {
-      VelocityEngine.mapTimelineProgressToSourceTick(
-        clip.velocity,
-        normT,
-        clip.sourceInTicks,
-        clip.sourceOutTicks,
-      )
-    } else {
-      val sourceOffset = (relTick.toDouble() * clip.speed.toDouble()).roundToLong()
-      (clip.sourceInTicks + sourceOffset).coerceIn(clip.sourceInTicks, clip.sourceOutTicks)
+    val sourcePos = when {
+      clip.isFreezeFrame && clip.freezeHoldSourceTick != null -> clip.freezeHoldSourceTick
+      clip.velocity.points.size > 2 || clip.velocity.isReversed || clip.velocity.isTimeFreeze ||
+        clip.velocity.preset != com.example.vanta.core.model.VelocityPreset.NORMAL -> {
+        VelocityEngine.mapTimelineProgressToSourceTick(
+          clip.velocity,
+          normT,
+          clip.sourceInTicks,
+          clip.sourceOutTicks,
+        )
+      }
+      else -> {
+        val sourceOffset = (relTick.toDouble() * clip.speed.toDouble()).roundToLong()
+        (clip.sourceInTicks + sourceOffset).coerceIn(clip.sourceInTicks, clip.sourceOutTicks)
+      }
     }
 
     val camFrame = CameraEngine.evaluate(clip.camera, normT, clip.speed)

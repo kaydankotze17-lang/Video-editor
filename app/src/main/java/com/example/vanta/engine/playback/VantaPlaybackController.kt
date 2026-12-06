@@ -92,9 +92,12 @@ class VantaPlaybackController(context: Context) {
 
     val visualState = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
     val audioStates = TimelineEngine.evaluateActiveAudioClips(project, playheadTicks)
+    val speechSegments = project.activeSequence.tracks
+      .flatMap { it.clips }
+      .flatMap { it.audioPro.speechSegments }
 
     syncVideoPlayer(visualState, audioStates, isPlaying, forceSeek)
-    syncAudioPlayer(audioStates, isPlaying, forceSeek)
+    syncAudioPlayer(audioStates, speechSegments, playheadTicks, isPlaying, forceSeek)
   }
 
   /**
@@ -143,6 +146,18 @@ class VantaPlaybackController(context: Context) {
       val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
       if (asset != null) {
         if (activeAudioClipId != clip.id) return currentPlayheadTicks
+        if (clip.audioPro.isAudioReversed) {
+          // Reversed WAV plays from 0..duration matching timeline ticks directly
+          return when (audioPlayer.playbackState) {
+            Player.STATE_READY -> {
+              if (!audioPlayer.isPlaying) currentPlayheadTicks
+              else (clip.timelineStartTicks + Timebase.millisToTicks(audioPlayer.currentPosition.coerceAtLeast(0L)))
+                .coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+            }
+            Player.STATE_ENDED -> clip.timelineEndTicks + 1L
+            else -> currentPlayheadTicks
+          }
+        }
         return when (audioPlayer.playbackState) {
           Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
           Player.STATE_ENDED -> clip.timelineEndTicks + 1L
@@ -237,6 +252,8 @@ class VantaPlaybackController(context: Context) {
 
   private fun syncAudioPlayer(
     audioStates: List<EvaluatedClipState>,
+    speechSegments: List<com.example.vanta.core.model.AudioTimeRange>,
+    playheadTicks: Long,
     isPlaying: Boolean,
     forceSeek: Boolean,
   ) {
@@ -251,27 +268,47 @@ class VantaPlaybackController(context: Context) {
     val clipChanged = activeAudioClipId != activeAudio.clip.id
     activeAudioClipId = activeAudio.clip.id
 
-    if (loadedAudioUri != asset.uriString) {
-      loadedAudioUri = asset.uriString
-      audioPlayer.setMediaItem(MediaItem.fromUri(asset.uriString.toUri()))
+    val useReversed = activeAudio.clip.audioPro.isAudioReversed &&
+      !activeAudio.clip.audioPro.reversedAudioUri.isNullOrBlank()
+    val effectiveUri = if (useReversed) activeAudio.clip.audioPro.reversedAudioUri!! else asset.uriString
+
+    if (loadedAudioUri != effectiveUri) {
+      loadedAudioUri = effectiveUri
+      audioPlayer.setMediaItem(MediaItem.fromUri(effectiveUri.toUri()))
       audioPlayer.prepare()
     }
 
+    val relTick = (playheadTicks - activeAudio.clip.timelineStartTicks)
+      .coerceIn(0L, activeAudio.clip.timelineDurationTicks)
     val speed = activeAudio.clip.speed.coerceIn(0.25f, 4.0f)
-    val pitch = activeAudio.audio.pitch.coerceIn(0.5f, 2.0f)
-    if (abs(lastAudioSpeed - speed) > 0.04f || abs(lastAudioPitch - pitch) > 0.04f) {
+    val pitch = com.example.vanta.engine.audio.VantaAudioDspEngine.evaluateScalarKeyframes(
+      activeAudio.clip.audioPro.pitchKeyframes,
+      relTick,
+      activeAudio.audio.pitch,
+    ).coerceIn(0.5f, 2.0f)
+
+    if (abs(lastAudioSpeed - speed) > 0.04f || abs(lastAudioPitch - pitch) > 0.03f) {
       lastAudioSpeed = speed
       lastAudioPitch = pitch
       audioPlayer.playbackParameters = PlaybackParameters(speed, pitch)
     }
 
-    val fadeGain = computeFadeGain(activeAudio)
-    val targetGain = if (activeAudio.audio.isMuted) 0f else (dbToLinear(activeAudio.audio.volumeDb) * fadeGain).coerceIn(0f, 1.5f)
+    val timelineMs = Timebase.ticksToMillis(playheadTicks)
+    val targetGain = com.example.vanta.engine.audio.VantaAudioDspEngine.evaluateEffectiveGainLinear(
+      clip = activeAudio.clip,
+      relTick = relTick,
+      timelineMs = timelineMs,
+      speechSegments = speechSegments,
+    ).coerceIn(0f, 1.5f)
     if (abs(audioPlayer.volume - targetGain) > 0.015f) {
       audioPlayer.volume = targetGain
     }
 
-    val targetMs = Timebase.ticksToMillis(activeAudio.sourcePositionTicks)
+    val targetMs = if (useReversed) {
+      Timebase.ticksToMillis(relTick)
+    } else {
+      Timebase.ticksToMillis(activeAudio.sourcePositionTicks)
+    }
     val shouldSeek = forceSeek || clipChanged || (!isPlaying && abs(audioPlayer.currentPosition - targetMs) > 35L)
     if (shouldSeek) {
       audioPlayer.seekTo(targetMs)

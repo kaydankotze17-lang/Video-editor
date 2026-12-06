@@ -25,6 +25,8 @@ enum class VantaAudioCategory(val label: String) {
   SFX_IMPACTS("Impacts"),
   SFX_WHOOSHES("Whooshes"),
   SFX_RISERS("Risers"),
+  SFX_GLITCH("Glitch"),
+  AMBIENT("Ambient"),
 }
 
 data class VantaLibraryTrack(
@@ -109,12 +111,56 @@ class VantaAudioLibrary(private val context: Context) {
       id = "sfx_cinematic_pulse",
       title = "Dark Pulse Drone (110 BPM)",
       artist = "VANTA Scoring",
-      category = VantaAudioCategory.CINEMATIC,
+      category = VantaAudioCategory.AMBIENT,
       bpm = 110,
       durationMs = 4000L,
       licenseNotice = "CC0 Royalty-Free · VANTA Studio Pack (No attribution required)",
       isSfx = false,
       fileName = "dark_pulse_110.wav",
+    ),
+    VantaLibraryTrack(
+      id = "sfx_glitch_zap",
+      title = "Digital Tear Glitch Zap",
+      artist = "VANTA Foley",
+      category = VantaAudioCategory.SFX_GLITCH,
+      bpm = 140,
+      durationMs = 650L,
+      licenseNotice = "CC0 Royalty-Free · VANTA SFX (Commercial & Edit Safe)",
+      isSfx = true,
+      fileName = "glitch_tear_zap.wav",
+    ),
+    VantaLibraryTrack(
+      id = "sfx_anime_boom",
+      title = "Sakuga Bass Drop Boom",
+      artist = "VANTA Scoring",
+      category = VantaAudioCategory.SFX_IMPACTS,
+      bpm = 140,
+      durationMs = 1750L,
+      licenseNotice = "CC0 Royalty-Free · VANTA SFX (Commercial & Edit Safe)",
+      isSfx = true,
+      fileName = "sakuga_bass_boom.wav",
+    ),
+    VantaLibraryTrack(
+      id = "sfx_tape_stop",
+      title = "Vinyl Tape Stop Downshift",
+      artist = "VANTA Foley",
+      category = VantaAudioCategory.SFX_WHOOSHES,
+      bpm = 128,
+      durationMs = 1100L,
+      licenseNotice = "CC0 Royalty-Free · VANTA SFX (Commercial & Edit Safe)",
+      isSfx = true,
+      fileName = "tape_stop_downshift.wav",
+    ),
+    VantaLibraryTrack(
+      id = "sfx_ambient_drift",
+      title = "Neon Horizon Pad (100 BPM)",
+      artist = "VANTA Scoring",
+      category = VantaAudioCategory.AMBIENT,
+      bpm = 100,
+      durationMs = 4200L,
+      licenseNotice = "CC0 Royalty-Free · VANTA Studio Pack (No attribution required)",
+      isSfx = false,
+      fileName = "neon_horizon_pad.wav",
     ),
   )
 
@@ -202,6 +248,29 @@ class VantaAudioLibrary(private val context: Context) {
           val saw = ((t * freq) % 1.0) * 2.0 - 1.0
           val shimmer = sin(2 * PI * freq * 1.5 * t)
           (0.6 * saw + 0.4 * shimmer) * (0.15 + 0.85 * progress) * 0.7
+        }
+        "sfx_glitch_zap" -> {
+          val stutter = if (((t * 32.0).toInt() % 2) == 0) 1.0 else -0.4
+          val modFreq = 260.0 + 1800.0 * abs(sin(2 * PI * 19.0 * t))
+          val buzz = sin(2 * PI * modFreq * t) * 0.55 + nextNoise() * 0.45
+          buzz * stutter * exp(-t * 3.8)
+        }
+        "sfx_anime_boom" -> {
+          val sweep = 42.0 + 210.0 * exp(-t * 11.0)
+          val sub = sin(2 * PI * sweep * t) * exp(-t * 2.1)
+          val punch = nextNoise() * exp(-t * 24.0) * 0.65
+          (sub * 0.85 + punch).coerceIn(-0.98, 0.98)
+        }
+        "sfx_tape_stop" -> {
+          val p = (t / 1.1).coerceIn(0.0, 1.0)
+          val instFreq = 320.0 * (1.0 - p * 0.92)
+          sin(2 * PI * instFreq * t * (1.0 - 0.35 * p)) * (1.0 - p * 0.85)
+        }
+        "sfx_ambient_drift" -> {
+          val chord = sin(2 * PI * 130.81 * t) * 0.45 +
+            sin(2 * PI * 196.0 * t) * 0.32 +
+            sin(2 * PI * 246.94 * t) * 0.23
+          chord * (0.55 + 0.35 * sin(2 * PI * 0.35 * t))
         }
         else -> {
           val lfo = 0.5 + 0.5 * sin(2 * PI * (bpm / 60.0) * 0.5 * t)

@@ -34,17 +34,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlignHorizontalLeft
 import androidx.compose.material.icons.filled.Anchor
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LastPage
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Visibility
@@ -135,6 +143,15 @@ fun TimelinePanel(
   onToggleTrackLock: (String) -> Unit,
   onToggleTrackVisibility: (String) -> Unit,
   onAdjustTrackHeight: (String, Float) -> Unit,
+  onToggleMultiSelect: () -> Unit = {},
+  onCopyClipboard: () -> Unit = {},
+  onPasteClipboard: () -> Unit = {},
+  onToggleLockClip: () -> Unit = {},
+  onAlignLeft: () -> Unit = {},
+  onDistributeEvenly: () -> Unit = {},
+  onFreezeFrame: () -> Unit = {},
+  onOpenCompound: () -> Unit = {},
+  onOpenBeatCut: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val seq = state.project.activeSequence
@@ -173,10 +190,47 @@ fun TimelinePanel(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         TimelineToolPill(
+          icon = Icons.Default.CheckBox,
+          label = if (state.pro.multiSelectMode) "Multi (${state.selectedClipIds.size})" else "Multi",
+          tag = "timeline_multi_select_button",
+          active = state.pro.multiSelectMode,
+          onClick = onToggleMultiSelect,
+        )
+        TimelineToolPill(
           icon = Icons.Default.ContentCut,
           label = "Split",
           tag = "timeline_split_button",
           onClick = onSplitAtPlayhead,
+        )
+        TimelineToolPill(
+          icon = Icons.Default.AcUnit,
+          label = "Freeze",
+          tag = "timeline_freeze_button",
+          enabled = hasSelection,
+          onClick = onFreezeFrame,
+        )
+        TimelineToolPill(
+          icon = Icons.Default.GraphicEq,
+          label = "Beat Cut",
+          tag = "timeline_beat_cut_button",
+          onClick = onOpenBeatCut,
+        )
+        if (selectedClip?.nestedSequenceId != null) {
+          TimelineToolPill(
+            icon = Icons.Default.Layers,
+            label = "Open Comp",
+            tag = "timeline_open_compound_button",
+            active = true,
+            onClick = onOpenCompound,
+          )
+        }
+        TimelineToolPill(
+          icon = if (selectedClip?.isLocked == true) Icons.Default.Lock else Icons.Default.LockOpen,
+          label = if (selectedClip?.isLocked == true) "Unlock" else "Lock",
+          tag = "timeline_lock_clip_button",
+          enabled = hasSelection,
+          active = selectedClip?.isLocked == true,
+          onClick = onToggleLockClip,
         )
         TimelineToolPill(
           icon = Icons.Default.FirstPage,
@@ -220,6 +274,31 @@ fun TimelinePanel(
           enabled = hasSelection,
           onClick = onDuplicateSelected,
         )
+        if (state.pro.clipboard != null) {
+          TimelineToolPill(
+            icon = Icons.Default.ContentPaste,
+            label = "Paste",
+            tag = "timeline_paste_button",
+            active = true,
+            onClick = onPasteClipboard,
+          )
+        }
+        if (state.selectedClipIds.size >= 2) {
+          TimelineToolPill(
+            icon = Icons.Default.AlignHorizontalLeft,
+            label = "Align",
+            tag = "timeline_align_button",
+            onClick = onAlignLeft,
+          )
+        }
+        if (state.selectedClipIds.size >= 3) {
+          TimelineToolPill(
+            icon = Icons.Default.AlignHorizontalLeft,
+            label = "Distrib",
+            tag = "timeline_distribute_button",
+            onClick = onDistributeEvenly,
+          )
+        }
         TimelineToolPill(
           icon = Icons.Default.Delete,
           label = "Delete",
@@ -299,6 +378,17 @@ fun TimelinePanel(
               },
               enabled = state.selectedClipIds.size >= 2,
               onClick = { moreMenuOpen = false; onToggleGroup() },
+            )
+            DropdownMenuItem(
+              text = {
+                Text(
+                  "Copy Selection to Clipboard",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = if (state.selectedClipIds.isNotEmpty()) VantaColors.SilverPrimary else VantaColors.SilverMuted,
+                )
+              },
+              enabled = state.selectedClipIds.isNotEmpty(),
+              onClick = { moreMenuOpen = false; onCopyClipboard() },
             )
             DropdownMenuItem(
               text = {
@@ -424,6 +514,15 @@ fun TimelinePanel(
                 }
               }
 
+              seq.beatGrid.events.forEach { beat ->
+                val bx = (Timebase.ticksToMillis(beat.tick) / 1000f) * pxPerSec
+                drawLine(
+                  color = if (beat.isDownbeat) VantaColors.AccentBlue.copy(alpha = 0.7f) else VantaColors.AudioClipBorder.copy(alpha = 0.4f),
+                  start = Offset(bx, size.height - (if (beat.isDownbeat) 9.dp.toPx() else 5.dp.toPx())),
+                  end = Offset(bx, size.height),
+                  strokeWidth = if (beat.isDownbeat) 1.6f else 1.1f,
+                )
+              }
               seq.markers.forEach { marker ->
                 val mx = (Timebase.ticksToMillis(marker.tick) / 1000f) * pxPerSec
                 drawCircle(
@@ -857,7 +956,25 @@ private fun TimelineClipView(
           .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(4.dp))
           .padding(horizontal = 5.dp, vertical = 1.dp),
       )
-      if (clip.velocity.isReversed) {
+      if (clip.isLocked) {
+        Icon(
+          imageVector = Icons.Default.Lock,
+          contentDescription = "Clip Locked",
+          tint = VantaColors.MarkerAmber,
+          modifier = Modifier.size(12.dp),
+        )
+      }
+      if (clip.clipRole != com.example.vanta.core.model.ClipRole.STANDARD) {
+        Text(
+          text = clip.clipRole.label.uppercase().take(4),
+          style = VantaMonoSmallStyle,
+          color = VantaColors.AccentBlue,
+          modifier = Modifier
+            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+      }
+      if (clip.velocity.isReversed || clip.audioPro.isAudioReversed) {
         Text(
           text = "REV",
           style = VantaMonoSmallStyle,

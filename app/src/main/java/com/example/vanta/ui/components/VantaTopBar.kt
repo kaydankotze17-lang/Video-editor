@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -66,6 +69,10 @@ fun VantaTopBar(
   onOpenRoadmap: () -> Unit,
   onOpenUpdates: () -> Unit,
   onOpenWhatsNew: () -> Unit = {},
+  onExitCompound: () -> Unit = {},
+  onOpenSearch: () -> Unit = {},
+  onOpenHistory: () -> Unit = {},
+  onOpenProHub: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var studioMenuOpen by remember { mutableStateOf(false) }
@@ -146,6 +153,49 @@ fun VantaTopBar(
       }
     }
 
+    if (state.project.sequenceStack.size > 1) {
+      Row(
+        modifier = Modifier
+          .height(26.dp)
+          .clip(RoundedCornerShape(13.dp))
+          .background(VantaColors.MarkerAmber.copy(alpha = 0.22f))
+          .border(1.dp, VantaColors.MarkerAmber, RoundedCornerShape(13.dp))
+          .clickable(onClick = onExitCompound)
+          .padding(horizontal = 8.dp)
+          .testTag("top_exit_compound_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+      ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Exit Compound", tint = VantaColors.MarkerAmber, modifier = Modifier.size(13.dp))
+        Text("Comp", style = VantaMonoSmallStyle, color = VantaColors.MarkerAmber)
+      }
+    }
+
+    IconButton(
+      onClick = onOpenSearch,
+      modifier = Modifier
+        .size(30.dp)
+        .testTag("top_search_button"),
+    ) {
+      Icon(Icons.Default.Search, contentDescription = "Timeline Search", tint = VantaColors.SilverSecondary, modifier = Modifier.size(17.dp))
+    }
+
+    Row(
+      modifier = Modifier
+        .height(28.dp)
+        .clip(RoundedCornerShape(14.dp))
+        .background(VantaColors.AccentBlueMuted)
+        .border(1.dp, VantaColors.AccentBlue.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+        .clickable(onClick = onOpenProHub)
+        .padding(horizontal = 9.dp)
+        .testTag("top_pro_hub_button"),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Icon(Icons.Default.AutoAwesome, contentDescription = "Pro Studio Hub", tint = VantaColors.AccentBlue, modifier = Modifier.size(13.dp))
+      Text("Pro", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+    }
+
     // Clean Resolution/Aspect Pill
     val seq = state.project.activeSequence
     val ratioText = when {
@@ -205,6 +255,8 @@ fun VantaTopBar(
         StudioMenuItem("Add Video Track", { studioMenuOpen = false; onAddVideoTrack() })
         StudioMenuItem("Add Audio Track", { studioMenuOpen = false; onAddAudioTrack() })
         StudioMenuItem("Add Marker at Playhead", { studioMenuOpen = false; onAddMarker() })
+        StudioMenuItem("Pro Studio & AI Hub...", { studioMenuOpen = false; onOpenProHub() })
+        StudioMenuItem("Edit History & Backups...", { studioMenuOpen = false; onOpenHistory() })
         StudioMenuItem(if (state.beforeAfterEnabled) "Compare Raw: ON" else "Compare Raw: OFF", { studioMenuOpen = false; onToggleBeforeAfter() })
         StudioMenuItem(if (state.showSafeGuides) "Safe Guides: ON" else "Safe Guides: OFF", { studioMenuOpen = false; onToggleSafeGuides() })
         HorizontalDivider(color = VantaColors.HairlineBorder)

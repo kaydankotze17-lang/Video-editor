@@ -58,25 +58,42 @@ class VantaExportEngine(private val context: Context) {
     onProgress: (ExportUiProgress) -> Unit,
   ) {
     val seq = project.activeSequence
-    val primaryVideoClips = seq.tracks
-      .filter { it.type == TrackType.VIDEO && it.isVisible }
-      .sortedBy { it.index }
+    val activeSpeechSegments = seq.tracks
       .flatMap { it.clips }
-      .filter { it.isEnabled }
-      .sortedBy { it.timelineStartTicks }
+      .flatMap { it.audioPro.speechSegments }
+
+    val rawVisualClips = com.example.vanta.engine.timeline.VantaCompoundFreezeReverseEngine
+      .flattenSequenceClips(project, seq, TrackType.VIDEO)
+    val adjustmentClips = rawVisualClips.filter {
+      it.clipRole == com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER
+    }
+    val primaryVideoClips = rawVisualClips.filter {
+      it.clipRole != com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER
+    }
 
     if (primaryVideoClips.isEmpty()) {
       onProgress(ExportUiProgress(errorMessage = "Add at least one video or image clip before exporting."))
       return
     }
 
-    val videoItems = primaryVideoClips.mapNotNull { clip ->
+    val videoItems = primaryVideoClips.mapNotNull { rawClip ->
+      val overlappingAdj = adjustmentClips.firstOrNull {
+        rawClip.timelineStartTicks < it.timelineEndTicks && rawClip.timelineEndTicks > it.timelineStartTicks
+      }
+      val clip = if (overlappingAdj != null) {
+        rawClip.copy(
+          color = overlappingAdj.color,
+          effects = rawClip.effects + overlappingAdj.effects,
+        )
+      } else {
+        rawClip
+      }
       val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return@mapNotNull null
       val startMs = Timebase.ticksToMillis(clip.sourceInTicks)
       val endMs = Timebase.ticksToMillis(clip.sourceOutTicks).coerceAtLeast(startMs + 100L)
 
       val mediaItemBuilder = MediaItem.Builder().setUri(asset.uriString.toUri())
-      if (asset.type == MediaType.IMAGE) {
+      if (asset.type == MediaType.IMAGE || clip.isFreezeFrame) {
         mediaItemBuilder.setImageDurationMs(Timebase.ticksToMillis(clip.timelineDurationTicks).coerceAtLeast(500L))
       } else {
         mediaItemBuilder.setClippingConfiguration(
@@ -98,7 +115,13 @@ class VantaExportEngine(private val context: Context) {
         clipEffects += SpeedChangeEffect(avgSpeed.coerceIn(0.25f, 4.0f))
       }
 
-      val audioProcessors = emptyList<AudioProcessor>()
+      val audioProcessors = if (!clip.audio.isMuted && !clip.isFreezeFrame && asset.type == MediaType.VIDEO) {
+        listOf<AudioProcessor>(
+          com.example.vanta.engine.audio.VantaExportAudioProcessor(clip, activeSpeechSegments),
+        )
+      } else {
+        emptyList()
+      }
       EditedMediaItem.Builder(mediaItemBuilder.build())
         .setEffects(Effects(audioProcessors, clipEffects))
         .setFrameRate(config.fps)
@@ -113,18 +136,22 @@ class VantaExportEngine(private val context: Context) {
     val sequences = mutableListOf<EditedMediaItemSequence>()
     sequences += EditedMediaItemSequence.withAudioAndVideoFrom(videoItems)
 
-    val audioClips = seq.tracks
-      .filter { it.type == TrackType.AUDIO && !it.isMuted }
-      .flatMap { it.clips }
-      .filter { it.isEnabled && it.groupId == null }
-      .sortedBy { it.timelineStartTicks }
+    val audioClips = com.example.vanta.engine.timeline.VantaCompoundFreezeReverseEngine
+      .flattenSequenceClips(project, seq, TrackType.AUDIO)
+      .filter { it.groupId == null || it.audioPro.isAudioReversed }
 
     val audioItems = audioClips.mapNotNull { clip ->
       val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return@mapNotNull null
-      val startMs = Timebase.ticksToMillis(clip.sourceInTicks)
-      val endMs = Timebase.ticksToMillis(clip.sourceOutTicks).coerceAtLeast(startMs + 100L)
+      val useReversedWav = clip.audioPro.isAudioReversed && !clip.audioPro.reversedAudioUri.isNullOrBlank()
+      val effectiveUri = if (useReversedWav) clip.audioPro.reversedAudioUri!! else asset.uriString
+      val startMs = if (useReversedWav) 0L else Timebase.ticksToMillis(clip.sourceInTicks)
+      val endMs = if (useReversedWav) {
+        Timebase.ticksToMillis(clip.timelineDurationTicks).coerceAtLeast(100L)
+      } else {
+        Timebase.ticksToMillis(clip.sourceOutTicks).coerceAtLeast(startMs + 100L)
+      }
       val item = MediaItem.Builder()
-        .setUri(asset.uriString.toUri())
+        .setUri(effectiveUri.toUri())
         .setClippingConfiguration(
           MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(startMs)
@@ -132,7 +159,13 @@ class VantaExportEngine(private val context: Context) {
             .build(),
         )
         .build()
-      EditedMediaItem.Builder(item).setRemoveVideo(true).build()
+      val processors = listOf<AudioProcessor>(
+        com.example.vanta.engine.audio.VantaExportAudioProcessor(clip, activeSpeechSegments),
+      )
+      EditedMediaItem.Builder(item)
+        .setRemoveVideo(true)
+        .setEffects(Effects(processors, emptyList()))
+        .build()
     }
     if (audioItems.isNotEmpty()) {
       sequences += EditedMediaItemSequence.withAudioFrom(audioItems)

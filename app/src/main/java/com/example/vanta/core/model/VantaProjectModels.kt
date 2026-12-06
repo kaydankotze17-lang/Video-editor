@@ -5,7 +5,7 @@ import com.example.vanta.core.time.Timebase
 import java.util.UUID
 import kotlin.math.roundToLong
 
-const val VANTA_PROJECT_SCHEMA_VERSION = 1
+const val VANTA_PROJECT_SCHEMA_VERSION = 2
 
 enum class MediaType {
   VIDEO,
@@ -139,9 +139,14 @@ data class TimelineClip(
   val groupId: String? = null,
   val nestedSequenceId: String? = null,
   val isEnabled: Boolean = true,
+  val isLocked: Boolean = false,
+  val clipRole: ClipRole = ClipRole.STANDARD,
+  val isFreezeFrame: Boolean = false,
+  val freezeHoldSourceTick: Long? = null,
   val transform: ClipTransform = ClipTransform(),
   val color: ColorAdjustments = ColorAdjustments(),
   val audio: AudioAdjustments = AudioAdjustments(),
+  val audioPro: AudioProConfig = AudioProConfig(),
   val camera: CameraRigSettings = CameraRigSettings(),
   val velocity: VelocityProfile = VelocityProfile(),
   val ripple: RippleSettings = RippleSettings(),
@@ -150,6 +155,12 @@ data class TimelineClip(
   val animeFx: AnimeStyleConfig = AnimeStyleConfig(),
   val nodeGraph: NodeCompositorGraph = NodeCompositorGraph(),
   val keyframes: List<PropertyKeyframe> = emptyList(),
+  val maskPolygon: MaskPolygonConfig = MaskPolygonConfig(),
+  val perspectiveWarp: PerspectiveWarpConfig = PerspectiveWarpConfig(),
+  val creativeFx: CreativeFxConfig = CreativeFxConfig(),
+  val relighting: RelightingSettings = RelightingSettings(),
+  val objectRemoval: ObjectRemovalConfig = ObjectRemovalConfig(),
+  val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val sourceDurationTicks: Long
     get() = (sourceOutTicks - sourceInTicks).coerceAtLeast(1L)
@@ -191,6 +202,8 @@ data class VantaSequence(
   val frameRate: RationalRate = RationalRate.FPS_60,
   val tracks: List<TimelineTrack> = defaultTracks(),
   val markers: List<TimelineMarker> = emptyList(),
+  val beatGrid: BeatTempoGrid = BeatTempoGrid(),
+  val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val durationTicks: Long
     get() = tracks.flatMap { it.clips }.maxOfOrNull { it.timelineEndTicks } ?: 0L
@@ -212,9 +225,18 @@ data class VantaProject(
   val createdAtEpochMs: Long = System.currentTimeMillis(),
   val updatedAtEpochMs: Long = System.currentTimeMillis(),
   val activeSequenceId: String = "main_seq",
+  val sequenceStack: List<String> = listOf("main_seq"),
   val sequences: List<VantaSequence> = listOf(VantaSequence(id = "main_seq", name = "Main Sequence")),
   val mediaPool: List<MediaAsset> = emptyList(),
   val playheadTicks: Long = 0L,
+  val referenceMedia: ReferenceMediaConfig = ReferenceMediaConfig(),
+  val adjustmentPresets: List<AdjustmentLayerPreset> = emptyList(),
+  val effectChains: List<EffectChainPreset> = emptyList(),
+  val lookProfiles: List<LookProfile> = emptyList(),
+  val impactSequences: List<ImpactSequencePreset> = emptyList(),
+  val motionDna: MotionDnaSignature? = null,
+  val historyCheckpoints: List<EditHistoryCheckpoint> = emptyList(),
+  val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val activeSequence: VantaSequence
     get() = sequences.firstOrNull { it.id == activeSequenceId } ?: sequences.first()

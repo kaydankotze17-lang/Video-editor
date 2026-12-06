@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-vantapro-d38521ab-74dd-4f73-bd9b-13fc2bdb23d9</string>
+    <string name="recaptcha_site_key" translatable="false">6Lcii0AuAAAAAAva9ExGvP56bOQAIlJWT6MFdX07</string>
+</resources>

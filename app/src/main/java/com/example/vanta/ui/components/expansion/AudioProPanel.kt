@@ -1,0 +1,231 @@
+package com.example.vanta.ui.components.expansion
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.VantaColors
+import com.example.ui.theme.VantaMonoSmallStyle
+import com.example.vanta.core.model.AudioFadeCurve
+import com.example.vanta.core.model.BeatVisualizerStyle
+import com.example.vanta.data.audio.VantaAudioCategory
+import com.example.vanta.ui.viewmodel.VantaProExtensionController
+import com.example.vanta.ui.viewmodel.VantaStudioUiState
+
+/**
+ * Part 4 Advanced Audio System (Items 21..28):
+ * Beat Visualiser, Auto Audio Ducking, Cross-Correlation Sync, Pitch Automation,
+ * Audio Reverse WAV Cache, Sound Effect Layering, Beat Intensity Graph, Fade Curves.
+ */
+@Composable
+fun AudioProPanel(
+  state: VantaStudioUiState,
+  proCtrl: VantaProExtensionController,
+  modifier: Modifier = Modifier,
+) {
+  val clip = state.primarySelectedClip
+  val pro = state.pro
+  val spectrum = pro.beatSpectrumFrame
+  val seq = state.project.activeSequence
+
+  Column(
+    modifier = modifier
+      .verticalScroll(rememberScrollState())
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    // 21 & 27. Live Beat Visualiser + Beat Intensity Graph
+    ProSectionCard(
+      title = "21 & 27. Live Beat Visualiser & Intensity Graph",
+      subtitle = "Bass ${(spectrum.bassLevel * 100).toInt()}% · Mid ${(spectrum.midLevel * 100).toInt()}% · High ${(spectrum.highLevel * 100).toInt()}%",
+    ) {
+      ProChoiceStrip(BeatVisualizerStyle.entries, pro.beatVisualizerStyle, { it.label }) { st ->
+        proCtrl.setBeatVisualizerStyle(st)
+      }
+      Canvas(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(78.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(VantaColors.MonitorBackdrop)
+          .border(1.dp, if (spectrum.isBeatHit) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+          .padding(6.dp),
+      ) {
+        val w = size.width
+        val h = size.height
+        val bands = spectrum.spectrumBands
+        val energyCurve = seq.beatGrid.energyCurve
+        when (pro.beatVisualizerStyle) {
+          BeatVisualizerStyle.ENERGY_GRAPH -> {
+            val pts = if (energyCurve.size >= 2) energyCurve else bands
+            val path = Path()
+            pts.forEachIndexed { idx, v ->
+              val x = (idx.toFloat() / (pts.size - 1).coerceAtLeast(1)) * w
+              val y = h - (v.coerceIn(0.05f, 1f) * h * 0.9f)
+              if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color = VantaColors.AudioClipBorder, style = Stroke(width = 2.5.dp.toPx()))
+          }
+          BeatVisualizerStyle.DUAL_RING -> {
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            drawCircle(VantaColors.AccentBlue.copy(alpha = 0.65f), radius = (h * 0.42f) * spectrum.bassLevel, center = Offset(cx, cy), style = Stroke(3.dp.toPx()))
+            drawCircle(VantaColors.AudioClipBorder.copy(alpha = 0.65f), radius = (h * 0.36f) * spectrum.midLevel, center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
+          }
+          else -> {
+            val step = w / bands.size.coerceAtLeast(1)
+            bands.forEachIndexed { idx, amp ->
+              val bh = (amp * h * 0.92f).coerceAtLeast(4f)
+              val col = when {
+                idx < 5 -> VantaColors.PlayheadNeedle
+                idx < 11 -> VantaColors.AccentBlue
+                else -> VantaColors.AudioClipBorder
+              }
+              drawRect(
+                color = col,
+                topLeft = Offset(idx * step + step * 0.15f, h - bh),
+                size = Size((step * 0.7f).coerceAtLeast(3f), bh),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // 22. Automatic Audio Ducking
+    ProSectionCard(
+      title = "22. Automatic Speech Audio Ducking",
+      subtitle = if (clip?.audioPro?.speechSegments?.isNotEmpty() == true) {
+        "${clip.audioPro.speechSegments.size} speech window(s) tracked"
+      } else {
+        "Lowers music under detected speech passages"
+      },
+      trailing = {
+        ProActionChip(
+          label = "Detect & Duck",
+          active = clip?.audioPro?.duckingEnabled == true,
+          enabled = clip != null,
+          onClick = { proCtrl.detectSpeechAndEnableDucking() },
+          tag = "pro_auto_duck_btn",
+        )
+      },
+    ) {
+      if (clip != null) {
+        ProSliderRow("Ducking Depth", clip.audioPro.duckingIntensity, 0.1f..0.9f, "${(clip.audioPro.duckingIntensity * 100).toInt()}%") { v ->
+          proCtrl.updateAudioPro { it.copy(duckingEnabled = true, duckingIntensity = v) }
+        }
+        ProSliderRow("Release Time", clip.audioPro.duckingReleaseMs.toFloat(), 60f..800f, "${clip.audioPro.duckingReleaseMs} ms") { ms ->
+          proCtrl.updateAudioPro { it.copy(duckingReleaseMs = ms.toLong()) }
+        }
+      }
+    }
+
+    // 23, 24, 25: Audio Sync, Pitch Automation, Audio Reverse
+    ProSectionCard(
+      title = "23-25. Audio Sync, Pitch Automation & Reverse",
+      subtitle = "Cross-correlation alignment, pitch keyframes & WAV audio reverse",
+    ) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProActionChip(
+          label = "Auto Sync Tracks",
+          enabled = clip != null,
+          onClick = { proCtrl.syncSelectedAudioToOtherTrack() },
+          tag = "pro_audio_sync_btn",
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = if (clip?.audioPro?.isAudioReversed == true) "Audio: Reversed" else "Reverse Audio WAV",
+          enabled = clip != null && !pro.isBuildingReversedAudio,
+          active = clip?.audioPro?.isAudioReversed == true,
+          onClick = { proCtrl.toggleAudioReverseIndependent() },
+          modifier = Modifier.weight(1f),
+        )
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0.8f to "Pitch 0.8x", 1.0f to "1.0x", 1.25f to "1.25x", 1.5f to "1.5x").forEach { (p, label) ->
+          ProActionChip(
+            label = "+ $label",
+            enabled = clip != null,
+            onClick = { proCtrl.addPitchKeyframeAtPlayhead(p) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+      if (clip != null) {
+        Text(
+          text = "Pitch Keyframes: ${clip.audioPro.pitchKeyframes.size} · Gain Keyframes: ${clip.audioPro.volumeKeyframes.size}",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverMuted,
+        )
+      }
+    }
+
+    // 26. Sound Effect Layering
+    val sfxTracks = state.audioCatalog.filter { it.isSfx }
+    ProSectionCard(
+      title = "26. Sound Effect Layering & Gain Curve",
+      subtitle = "Tap any synthesized SFX to layer directly at playhead",
+    ) {
+      Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        sfxTracks.forEach { track ->
+          ProActionChip(
+            label = "+ ${track.title}",
+            onClick = { proCtrl.addSfxToTimeline(track) },
+          )
+        }
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProActionChip(
+          label = "+ Duck Vol 40%",
+          enabled = clip != null,
+          onClick = { proCtrl.addVolumeKeyframeAtPlayhead(0.4f) },
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = "+ Boost Vol 130%",
+          enabled = clip != null,
+          onClick = { proCtrl.addVolumeKeyframeAtPlayhead(1.3f) },
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+
+    // 28. Automatic Audio Fades
+    ProSectionCard(
+      title = "28. Automatic Audio Fade Curves",
+      subtitle = "Linear, Logarithmic & S-Curve transitions",
+    ) {
+      if (clip != null) {
+        ProChoiceStrip(AudioFadeCurve.entries, clip.audioPro.fadeCurve, { it.label }) { curve ->
+          proCtrl.updateAudioPro { it.copy(fadeCurve = curve) }
+        }
+        ProSliderRow("Crossfade Overlap", clip.audioPro.crossfadeWithAdjacentMs.toFloat(), 0f..2000f, "${clip.audioPro.crossfadeWithAdjacentMs} ms") { ms ->
+          proCtrl.updateAudioPro { it.copy(crossfadeWithAdjacentMs = ms.toLong()) }
+        }
+      }
+    }
+  }
+}

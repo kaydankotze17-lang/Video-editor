@@ -1,0 +1,12 @@
+{
+  "firestore": {
+    "database": "ai-studio-android-vantapro-d38521ab-74dd-4f73-bd9b-13fc2bdb23d9",
+    "rules": "firestore.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    }
+  }
+}

@@ -178,6 +178,7 @@ data class VantaStudioUiState(
   val isNodeWorkspaceExpanded: Boolean = false,
   val exportConfig: ExportConfig = ExportConfig(),
   val exportProgress: ExportUiProgress = ExportUiProgress(),
+  val pro: VantaProState = VantaProState(),
 ) {
   val primarySelectedClip: TimelineClip?
     get() {
@@ -212,6 +213,19 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   private var playbackJob: Job? = null
   private var autosaveJob: Job? = null
+
+  val proController: VantaProExtensionController = VantaProExtensionController(
+    app = application,
+    scope = viewModelScope,
+    audioLibrary = audioLibrary,
+    exportEngine = exportEngine,
+    stateFlow = _uiState,
+    livePlayheadFlow = _livePlayheadTicks,
+    mutateProject = { label, transform -> mutateProject(label, transform) },
+    syncPlayer = { force -> syncPlayerToCurrentPlayhead(forceSeek = force) },
+    seekToTicks = { tick -> seekToTicks(tick) },
+    replaceProjectDirect = { project, msg -> replaceActiveProject(project, msg) },
+  )
 
   init {
     viewModelScope.launch {
@@ -576,12 +590,15 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
             lastParamSyncMs = nowMs
           } else {
             val isSteppedVisual = nextVisualClip != null &&
-              (nextVisualClip.velocity.isReversed || nextVisualClip.velocity.isTimeFreeze)
+              (nextVisualClip.velocity.isReversed || nextVisualClip.velocity.isTimeFreeze || nextVisualClip.isFreezeFrame)
             val syncIntervalMs = if (isSteppedVisual) 55L else 110L
-            if (nowMs - lastParamSyncMs >= syncIntervalMs &&
-              TimelineEngine.playbackRequiresContinuousSync(nextVisualClip, nextAudioClip)
-            ) {
-              playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false, useExactSeek = false)
+            if (nowMs - lastParamSyncMs >= syncIntervalMs) {
+              if (cur.pro.showProToolsSheet && cur.pro.activeProTab == ProHubTab.AUDIO_PRO) {
+                proController.refreshSpectrumForTick(nextTick)
+              }
+              if (TimelineEngine.playbackRequiresContinuousSync(nextVisualClip, nextAudioClip)) {
+                playbackController.syncState(cur.project, nextTick, isPlaying = true, forceSeek = false, useExactSeek = false)
+              }
               lastParamSyncMs = nowMs
             }
           }
@@ -655,7 +672,8 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   fun selectClip(clipId: String, additive: Boolean = false) {
     _uiState.update { state ->
-      val next = if (additive) {
+      val useAdditive = additive || state.pro.multiSelectMode
+      val next = if (useAdditive) {
         if (clipId in state.selectedClipIds) state.selectedClipIds - clipId else state.selectedClipIds + clipId
       } else {
         setOf(clipId)
@@ -737,7 +755,21 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   }
 
   fun duplicateSelectedClip() {
-    val id = _uiState.value.selectedClipIds.firstOrNull() ?: return
+    val ids = _uiState.value.selectedClipIds
+    if (ids.isEmpty()) return
+    if (ids.size > 1) {
+      var newIds = emptySet<String>()
+      mutateProject("Duplicate Selection") { proj ->
+        val (updated, clones) = com.example.vanta.engine.timeline.TimelineMultiClipEngine.duplicateSelectedClips(proj, ids)
+        newIds = clones
+        updated
+      }
+      if (newIds.isNotEmpty()) {
+        _uiState.update { it.copy(selectedClipIds = newIds, statusMessage = "Duplicated ${newIds.size} clips") }
+      }
+      return
+    }
+    val id = ids.firstOrNull() ?: return
     var newId: String? = null
     mutateProject("Duplicate Clip") { proj ->
       val (updated, copyClip) = TimelineEngine.duplicateClip(proj, id)
@@ -2197,13 +2229,16 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         updatedAtEpochMs = System.currentTimeMillis(),
       )
       repository.saveProject(current)
+      com.example.vanta.engine.workflow.VantaWorkflowEngine.createBackupSnapshot(getApplication(), current)
       val list = repository.listSavedProjects()
+      val updatedBackups = com.example.vanta.engine.workflow.VantaWorkflowEngine.listBackupSnapshots(getApplication())
       _uiState.update {
         it.copy(
           project = current,
           playheadTicks = tick,
           saveStatus = SaveStatus.SAVED,
           savedProjects = list,
+          pro = it.pro.copy(backups = updatedBackups),
           statusMessage = "Project saved",
         )
       }
@@ -2256,6 +2291,29 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     val pps = _uiState.value.pixelsPerSecond.coerceAtLeast(18f)
     val seconds = (14f / pps).toDouble()
     return Timebase.secondsToTicks(seconds).coerceAtLeast(Timebase.ticksPerFrame(_uiState.value.project.activeSequence.frameRate))
+  }
+
+  private fun replaceActiveProject(nextProject: VantaProject, message: String) {
+    pausePlayback()
+    undoRedo.record(_uiState.value.project, message)
+    val clamped = nextProject.playheadTicks.coerceIn(0L, nextProject.activeSequence.durationTicks)
+    _livePlayheadTicks.value = clamped
+    _uiState.update {
+      it.copy(
+        destination = VantaDestination.EDITOR,
+        project = nextProject,
+        playheadTicks = clamped,
+        selectedClipIds = emptySet(),
+        canUndo = undoRedo.canUndo,
+        canRedo = undoRedo.canRedo,
+        undoLabel = undoRedo.undoLabel,
+        redoLabel = undoRedo.redoLabel,
+        saveStatus = SaveStatus.UNSAVED,
+        statusMessage = message,
+      )
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true, useExactSeek = true)
+    scheduleAutosave()
   }
 
   override fun onCleared() {

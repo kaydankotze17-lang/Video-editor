@@ -133,6 +133,8 @@ fun ProgramMonitorPanel(
   onRedo: () -> Unit,
   onToggleBeforeAfter: () -> Unit,
   onToggleMonitorExpanded: () -> Unit,
+  onUpdateCompareSplit: (Float) -> Unit = {},
+  onUpdatePerspectiveWarp: ((com.example.vanta.core.model.PerspectiveWarpConfig) -> com.example.vanta.core.model.PerspectiveWarpConfig) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val seq = state.project.activeSequence
@@ -165,17 +167,21 @@ fun ProgramMonitorPanel(
         if (visualState != null && visualState.asset != null) {
           val clip = visualState.clip
           val asset = visualState.asset
-          val applyFx = !state.beforeAfterEnabled
+          val applyFx = !state.beforeAfterEnabled && state.pro.compareMode != com.example.vanta.core.model.BeforeAfterMode.TOGGLE
           val compiledFx = remember(clip.id, clip.effects, clip.nodeGraph) {
             if (applyFx) NodeCompositorEngine.compileGraphToEffects(clip) else emptyList()
           }
-          val hasDynamicAnim = remember(clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph) {
+          val hasDynamicAnim = remember(clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph, clip.creativeFx) {
             clip.keyframes.isNotEmpty() ||
               clip.camera.preset != CameraMovementPreset.NONE ||
               clip.camera.shakeIntensity > 0f ||
               clip.animeFx.introTransition != AnimeTransitionStyle.NONE ||
               clip.animeFx.beatPulseStrength > 0f ||
               clip.animeFx.impactInvert > 0f ||
+              clip.creativeFx.zoom3d.enabled ||
+              clip.creativeFx.autoShake.enabled ||
+              clip.creativeFx.autoParallax.enabled ||
+              clip.creativeFx.impactStudio.enabled ||
               clip.nodeGraph.nodes.size > 2
           }
           val resScale = state.previewResolution.scaleFactor
@@ -231,16 +237,17 @@ fun ProgramMonitorPanel(
                 val normT = ((tick - clip.timelineStartTicks).toFloat() /
                   clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                 val cam = CameraEngine.evaluate(clip.camera, normT, clip.speed)
+                val cfx = com.example.vanta.engine.fx.CreativeFxEngine.evaluate(clip, normT, seq.markers)
                 val nf = eval.nodeFrame
                 val tr = eval.transform
                 transformOrigin = TransformOrigin(nf.anchorX, nf.anchorY)
-                translationX = tr.positionX
-                translationY = tr.positionY
-                scaleX = tr.scale
-                scaleY = tr.scale
-                rotationZ = tr.rotationDeg
-                rotationX = (cam.pitchXDeg + nf.pitchXDeg).coerceIn(-65f, 65f)
-                rotationY = (cam.yawYDeg + nf.yawYDeg).coerceIn(-65f, 65f)
+                translationX = tr.positionX + cfx.translateX
+                translationY = tr.positionY + cfx.translateY
+                scaleX = (tr.scale * cfx.scaleX).coerceIn(0.1f, 6f)
+                scaleY = (tr.scale * cfx.scaleY).coerceIn(0.1f, 6f)
+                rotationZ = tr.rotationDeg + cfx.rotationDeg
+                rotationX = (cam.pitchXDeg + nf.pitchXDeg + (if (clip.creativeFx.zoom3d.enabled) clip.creativeFx.zoom3d.pitchDeg else 0f)).coerceIn(-65f, 65f)
+                rotationY = (cam.yawYDeg + nf.yawYDeg + (if (clip.creativeFx.zoom3d.enabled) clip.creativeFx.zoom3d.yawDeg else 0f)).coerceIn(-65f, 65f)
                 cameraDistance = (14f / nf.perspectiveScale.coerceIn(0.4f, 2.2f)) * density
                 alpha = tr.opacity
               }
@@ -292,6 +299,20 @@ fun ProgramMonitorPanel(
                 liveTickState = liveTickState,
               )
             }
+            com.example.vanta.ui.components.expansion.CreativeFxAndCompareOverlay(
+              clip = clip,
+              markers = seq.markers,
+              liveTickState = liveTickState,
+              applyFx = applyFx,
+              showPerspectiveHandles = state.pro.showPerspectiveHandles,
+              compareMode = state.pro.compareMode,
+              compareSplitRatio = state.pro.compareSplitRatio,
+              referenceMedia = state.project.referenceMedia,
+              showReferenceOverlay = state.pro.showReferenceOverlay,
+              onUpdateCompareSplit = onUpdateCompareSplit,
+              onUpdatePerspectiveWarp = onUpdatePerspectiveWarp,
+            )
+
             if (animeFx.vhsRetro > 0.25f) {
               Text(
                 text = "PLAY ▸ 1998  SP",
