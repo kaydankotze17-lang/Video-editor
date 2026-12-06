@@ -61,6 +61,9 @@ fun CreativeStudiosPanel(
         ProSliderRow("Parallax Depth", fx.zoom3d.parallaxDepth, 0f..1f, "${(fx.zoom3d.parallaxDepth * 100).toInt()}%") { v ->
           proCtrl.updateCreativeFx { it.copy(zoom3d = it.zoom3d.copy(parallaxDepth = v)) }
         }
+        ProSliderRow("DoF Blur", fx.zoom3d.dofBlur, 0f..1f, "${(fx.zoom3d.dofBlur * 100).toInt()}%") { v ->
+          proCtrl.updateCreativeFx { it.copy(zoom3d = it.zoom3d.copy(dofBlur = v)) }
+        }
       }
     }
 
@@ -173,6 +176,9 @@ fun CreativeStudiosPanel(
         ProSliderRow("Duration", fx.liquidTransition.durationMs.toFloat(), 150f..1500f, "${fx.liquidTransition.durationMs} ms") { v ->
           proCtrl.updateCreativeFx { it.copy(liquidTransition = it.liquidTransition.copy(durationMs = v.toLong())) }
         }
+        ProSliderRow("Distortion", fx.liquidTransition.distortionIntensity, 0f..1f, "${(fx.liquidTransition.distortionIntensity * 100).toInt()}%") { v ->
+          proCtrl.updateCreativeFx { it.copy(liquidTransition = it.liquidTransition.copy(distortionIntensity = v)) }
+        }
       }
     }
 
@@ -185,8 +191,29 @@ fun CreativeStudiosPanel(
         ProChoiceStrip(DynamicBorderStyle.entries, fx.dynamicBorder.style, { it.label }) { st ->
           proCtrl.updateCreativeFx { it.copy(dynamicBorder = it.dynamicBorder.copy(style = st)) }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf(
+            "Cobalt" to (0xFF4C8EFFL to 0xFF8B5CF6L),
+            "Crimson" to (0xFFF43F5EL to 0xFFFF8A3DL),
+            "Cyan" to (0xFF22D3EEL to 0xFF4C8EFFL),
+          ).forEach { (label, pair) ->
+            ProActionChip(
+              label = label,
+              active = fx.dynamicBorder.primaryColorArgb == pair.first,
+              onClick = {
+                proCtrl.updateCreativeFx {
+                  it.copy(dynamicBorder = it.dynamicBorder.copy(primaryColorArgb = pair.first, secondaryColorArgb = pair.second))
+                }
+              },
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
         ProSliderRow("Thickness", fx.dynamicBorder.thicknessPx, 2f..24f, "${fx.dynamicBorder.thicknessPx.toInt()} px") { v ->
           proCtrl.updateCreativeFx { it.copy(dynamicBorder = it.dynamicBorder.copy(thicknessPx = v)) }
+        }
+        ProToggleRow("Follow Subject Mask Contour", fx.dynamicBorder.useMaskContour) { on ->
+          proCtrl.updateCreativeFx { it.copy(dynamicBorder = it.dynamicBorder.copy(useMaskContour = on)) }
         }
       }
     }
@@ -230,6 +257,12 @@ fun CreativeStudiosPanel(
         }
         ProSliderRow("Camera Travel X", fx.autoParallax.cameraTravelX, -0.35f..0.35f, "%.2f".format(fx.autoParallax.cameraTravelX)) { v ->
           proCtrl.updateCreativeFx { it.copy(autoParallax = it.autoParallax.copy(cameraTravelX = v)) }
+        }
+        ProSliderRow("Depth Bias", fx.autoParallax.depthBias, 0f..1f, "${(fx.autoParallax.depthBias * 100).toInt()}%") { v ->
+          proCtrl.updateCreativeFx { it.copy(autoParallax = it.autoParallax.copy(depthBias = v)) }
+        }
+        ProToggleRow("Animate Camera Sweep", fx.autoParallax.animateCamera) { on ->
+          proCtrl.updateCreativeFx { it.copy(autoParallax = it.autoParallax.copy(animateCamera = on)) }
         }
       }
     }

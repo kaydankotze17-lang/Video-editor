@@ -124,6 +124,15 @@ fun AiVisionStudioPanel(
         ProToggleRow("Invert Subject Mask", clip.maskPolygon.inverted) { inv ->
           proCtrl.updateSelectedMaskPolygon { it.copy(inverted = inv) }
         }
+        ProSliderRow("Mask Feather", clip.maskPolygon.feather, 0f..0.25f, "${(clip.maskPolygon.feather * 100).toInt()}%") { f ->
+          proCtrl.updateSelectedMaskPolygon { it.copy(feather = f) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          ProActionChip(label = "← Nudge", onClick = { proCtrl.nudgeSelectedMask(-0.04f, 0f) }, modifier = Modifier.weight(1f))
+          ProActionChip(label = "→ Nudge", onClick = { proCtrl.nudgeSelectedMask(0.04f, 0f) }, modifier = Modifier.weight(1f))
+          ProActionChip(label = "+ Expand", onClick = { proCtrl.nudgeSelectedMask(0f, 0f, 1.08f) }, modifier = Modifier.weight(1f))
+          ProActionChip(label = "- Shrink", onClick = { proCtrl.nudgeSelectedMask(0f, 0f, 0.92f) }, modifier = Modifier.weight(1f))
+        }
       }
     }
 
@@ -248,13 +257,46 @@ fun AiVisionStudioPanel(
         ProSliderRow("Shadow Recovery", clip.relighting.shadowRecovery, 0f..1f, "${(clip.relighting.shadowRecovery * 100).toInt()}%") { v ->
           proCtrl.updateSelectedRelighting { it.copy(shadowRecovery = v) }
         }
+        ProSliderRow("Foreground Subject Boost", clip.relighting.foregroundLightBoost, -0.4f..0.9f, "${(clip.relighting.foregroundLightBoost * 100).toInt()}%") { v ->
+          proCtrl.updateSelectedRelighting { it.copy(foregroundLightBoost = v) }
+        }
+        ProSliderRow("Background Dim", clip.relighting.backgroundDim, -0.6f..0.4f, "${(clip.relighting.backgroundDim * 100).toInt()}%") { v ->
+          proCtrl.updateSelectedRelighting { it.copy(backgroundDim = v) }
+        }
+        ProActionChip(
+          label = "Refresh Before / After Preview",
+          onClick = { proCtrl.refreshRelightingPreview() },
+          modifier = Modifier.fillMaxWidth(),
+        )
+        if (pro.relightPreviewOrigPath != null && pro.relightPreviewAfterPath != null) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Before", style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+              AsyncImage(
+                model = File(pro.relightPreviewOrigPath),
+                contentDescription = "Original lighting preview",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(6.dp)),
+              )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Subject Relit", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+              AsyncImage(
+                model = File(pro.relightPreviewAfterPath),
+                contentDescription = "Relit lighting preview",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(6.dp)),
+              )
+            }
+          }
+        }
       }
     }
 
     // 10. Intelligent Object Removal
     ProSectionCard(
       title = "10. Intelligent Object Removal",
-      subtitle = clip?.objectRemoval?.limitationNotice ?: "Reconstructs masked region using surrounding texture patches",
+      subtitle = pro.objectRemovalNotice ?: clip?.objectRemoval?.limitationNotice ?: "Reconstructs masked region using surrounding texture patches",
       trailing = {
         ProActionChip(
           label = "Preview Fix",
@@ -270,6 +312,15 @@ fun AiVisionStudioPanel(
         }
         ProSliderRow("Mask Y", clip.objectRemoval.roiCenterY, 0.1f..0.9f, "${(clip.objectRemoval.roiCenterY * 100).toInt()}%") { y ->
           proCtrl.updateSelectedObjectRemoval { it.copy(roiCenterY = y) }
+        }
+        ProSliderRow("Region Width", clip.objectRemoval.roiWidth, 0.05f..0.55f, "${(clip.objectRemoval.roiWidth * 100).toInt()}%") { w ->
+          proCtrl.updateSelectedObjectRemoval { it.copy(roiWidth = w) }
+        }
+        ProSliderRow("Region Height", clip.objectRemoval.roiHeight, 0.05f..0.55f, "${(clip.objectRemoval.roiHeight * 100).toInt()}%") { h ->
+          proCtrl.updateSelectedObjectRemoval { it.copy(roiHeight = h) }
+        }
+        ProSliderRow("Temporal Smoothing", clip.objectRemoval.temporalSmoothing, 0f..1f, "${(clip.objectRemoval.temporalSmoothing * 100).toInt()}%") { sm ->
+          proCtrl.updateSelectedObjectRemoval { it.copy(temporalSmoothing = sm) }
         }
         pro.objectRemovalPreviewPath?.let { p ->
           AsyncImage(

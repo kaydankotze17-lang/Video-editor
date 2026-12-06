@@ -68,7 +68,10 @@ data class VantaProState(
   val sceneCandidates: List<SceneCutCandidate> = emptyList(),
   val frameInterpTargetFps: Int = 60,
   val frameInterpResult: FrameInterpolationResult? = null,
+  val relightPreviewOrigPath: String? = null,
+  val relightPreviewAfterPath: String? = null,
   val objectRemovalPreviewPath: String? = null,
+  val objectRemovalNotice: String? = null,
   // Part 3: Creative FX / Perspective grid handle toggle
   val showPerspectiveHandles: Boolean = false,
   // Part 4: Audio Pro

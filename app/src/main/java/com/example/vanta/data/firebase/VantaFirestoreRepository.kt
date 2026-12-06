@@ -230,6 +230,16 @@ class VantaFirestoreRepository(context: Context) {
     ref.id
   }
 
+  suspend fun addPresetToCollection(collectionId: String, presetId: String): Result<Unit> = runCatching {
+    val ref = db.collection("collections").document(collectionId)
+    ref.update(
+      mapOf(
+        "presetIds" to FieldValue.arrayUnion(presetId),
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ),
+    ).await()
+  }
+
   fun observePublicCollections(): Flow<List<CreatorCollectionDoc>> = callbackFlow {
     val sub = db.collection("collections")
       .whereEqualTo("isPublic", true)
@@ -354,6 +364,20 @@ class VantaFirestoreRepository(context: Context) {
     }
   }
 
+  fun observeCollaborationComments(collabId: String): Flow<List<CollaborationCommentDoc>> = callbackFlow {
+    val sub = db.collection("collaborations").document(collabId).collection("comments")
+      .orderBy("timelineTick", Query.Direction.ASCENDING)
+      .limit(50)
+      .addSnapshotListener { snap, err ->
+        if (err != null) {
+          trySend(emptyList())
+          return@addSnapshotListener
+        }
+        trySend(snap?.documents?.mapNotNull { it.toObject(CollaborationCommentDoc::class.java) } ?: emptyList())
+      }
+    awaitClose { sub.remove() }
+  }
+
   suspend fun addCollaborationComment(
     collabId: String,
     authorUid: String,
@@ -374,6 +398,27 @@ class VantaFirestoreRepository(context: Context) {
   }
 
   // --- 35: COMMUNITY CHALLENGES & MODERATION REPORTS ---
+
+  suspend fun createChallenge(
+    creatorUid: String,
+    title: String,
+    theme: String,
+    bpmTarget: Int,
+  ): Result<String> = runCatching {
+    val ref = db.collection("challenges").document()
+    ref.set(
+      mapOf(
+        "creatorUid" to creatorUid,
+        "title" to title.trim(),
+        "theme" to theme.trim(),
+        "bpmTarget" to bpmTarget.coerceIn(60, 210),
+        "entriesCount" to 0,
+        "status" to "OPEN",
+        "createdAt" to FieldValue.serverTimestamp(),
+      ),
+    ).await()
+    ref.id
+  }
 
   fun observeChallenges(): Flow<List<CommunityChallengeDoc>> = callbackFlow {
     val sub = db.collection("challenges")

@@ -41,23 +41,67 @@ object VantaAiVisionEngine {
     context: Context,
     asset: MediaAsset,
     clip: TimelineClip,
+  ): List<SubjectTrackResult> = trackSubjectAcrossClip(context, asset, clip)
+
+  suspend fun trackSubjectAcrossClip(
+    context: Context,
+    asset: MediaAsset,
+    clip: TimelineClip,
   ): List<SubjectTrackResult> = withContext(Dispatchers.Default) {
     val retriever = MediaMetadataRetriever()
     try {
       retriever.setDataSource(context, asset.uriString.toUri())
-      val midMs = Timebase.ticksToMillis((clip.sourceInTicks + clip.sourceOutTicks) / 2L)
-      val raw = retriever.getFrameAtTime(midMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-        ?: return@withContext defaultFallbackSubject()
-      val scaled = Bitmap.createScaledBitmap(raw, 48, 48, true)
-      if (scaled !== raw) raw.recycle()
-      val detected = extractSubjectsFromBitmap(scaled)
-      scaled.recycle()
-      detected
+      val tIn = Timebase.ticksToMillis(clip.sourceInTicks)
+      val tOut = Timebase.ticksToMillis(clip.sourceOutTicks).coerceAtLeast(tIn + 100L)
+      val sampleTimes = listOf(
+        tIn + ((tOut - tIn) * 0.15).toLong(),
+        (tIn + tOut) / 2L,
+        tIn + ((tOut - tIn) * 0.85).toLong(),
+      )
+      val frameTracks = sampleTimes.mapNotNull { ms ->
+        val raw = retriever.getFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@mapNotNull null
+        val scaled = Bitmap.createScaledBitmap(raw, 48, 48, true)
+        if (scaled !== raw) raw.recycle()
+        extractSubjectsFromBitmap(scaled).also { scaled.recycle() }
+      }
+      if (frameTracks.isEmpty()) return@withContext defaultFallbackSubject()
+      val mid = frameTracks[frameTracks.size / 2]
+      val driftX = if (frameTracks.size >= 2) {
+        frameTracks.last().first().centerX - frameTracks.first().first().centerX
+      } else 0f
+      val driftY = if (frameTracks.size >= 2) {
+        frameTracks.last().first().centerY - frameTracks.first().first().centerY
+      } else 0f
+      mid.mapIndexed { idx, s ->
+        val labelTag = if (idx == 0 && (abs(driftX) > 0.04f || abs(driftY) > 0.04f)) {
+          "${s.label} (Tracked)"
+        } else {
+          s.label
+        }
+        s.copy(label = labelTag)
+      }
     } catch (_: Throwable) {
       defaultFallbackSubject()
     } finally {
       runCatching { retriever.release() }
     }
+  }
+
+  fun nudgeMaskPolygon(
+    mask: MaskPolygonConfig,
+    dx: Float,
+    dy: Float,
+    scaleFactor: Float = 1f,
+  ): MaskPolygonConfig {
+    if (mask.points.isEmpty()) return mask
+    val cx = mask.points.map { it.x }.average().toFloat()
+    val cy = mask.points.map { it.y }.average().toFloat()
+    val adjusted = mask.points.map { pt ->
+      val nx = (cx + (pt.x - cx) * scaleFactor + dx).coerceIn(0.02f, 0.98f)
+      val ny = (cy + (pt.y - cy) * scaleFactor + dy).coerceIn(0.02f, 0.98f)
+      MaskPoint2D(nx, ny)
+    }
+    return mask.copy(points = adjusted)
   }
 
   fun extractSubjectsFromBitmap(bmp: Bitmap): List<SubjectTrackResult> {
@@ -352,7 +396,124 @@ object VantaAiVisionEngine {
     }
   }
 
+  suspend fun previewRelightingComparison(
+    context: Context,
+    asset: MediaAsset,
+    clip: TimelineClip,
+    settings: RelightingSettings,
+  ): Pair<String, String>? = withContext(Dispatchers.IO) {
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(context, asset.uriString.toUri())
+      val midMs = Timebase.ticksToMillis((clip.sourceInTicks + clip.sourceOutTicks) / 2L)
+      val raw = retriever.getFrameAtTime(midMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        ?: return@withContext null
+      val small = Bitmap.createScaledBitmap(raw, 240, 136, true)
+      if (small !== raw) raw.recycle()
+      val relit = applyRelightToBitmap(small, settings)
+      val outDir = File(context.cacheDir, "vanta_ai_cache").apply { mkdirs() }
+      val origFile = File(outDir, "relight_orig_${clip.id.take(8)}.jpg")
+      val afterFile = File(outDir, "relight_after_${clip.id.take(8)}.jpg")
+      saveJpeg(small, origFile)
+      saveJpeg(relit, afterFile)
+      small.recycle()
+      relit.recycle()
+      origFile.absolutePath to afterFile.absolutePath
+    } catch (_: Throwable) {
+      null
+    } finally {
+      runCatching { retriever.release() }
+    }
+  }
+
+  fun applyRelightToBitmap(bmp: Bitmap, cfg: RelightingSettings): Bitmap {
+    val w = bmp.width
+    val h = bmp.height
+    val out = bmp.copy(Bitmap.Config.ARGB_8888, true)
+    val rad = cfg.lightDirectionDeg * (Math.PI / 180.0)
+    val keyX = (0.5f + cos(rad).toFloat() * 0.38f)
+    val keyY = (0.5f - sin(rad).toFloat() * 0.38f)
+    val keyR = Color.red(cfg.keyLightColorArgb.toInt())
+    val keyG = Color.green(cfg.keyLightColorArgb.toInt())
+    val keyB = Color.blue(cfg.keyLightColorArgb.toInt())
+
+    for (y in 0 until h) {
+      val ny = y.toFloat() / h.coerceAtLeast(1)
+      for (x in 0 until w) {
+        val nx = x.toFloat() / w.coerceAtLeast(1)
+        val c = bmp.getPixel(x, y)
+        val r0 = Color.red(c)
+        val g0 = Color.green(c)
+        val b0 = Color.blue(c)
+        val lum = luma(c) / 255f
+
+        // Center subject foreground bias vs outer background vignette
+        val distCenter = sqrt((nx - 0.5f) * (nx - 0.5f) + (ny - 0.48f) * (ny - 0.48f))
+        val fgWeight = (1f - (distCenter / 0.65f)).coerceIn(0f, 1f)
+        val distKey = sqrt((nx - keyX) * (nx - keyX) + (ny - keyY) * (ny - keyY))
+        val keyWash = ((1f - distKey / 0.85f).coerceIn(0f, 1f)) * cfg.keyLightIntensity * 0.45f
+        val shadowLift = if (lum < 0.35f) cfg.shadowRecovery * (0.35f - lum) * 1.4f else 0f
+        val zoneExposure = cfg.exposureBoost * 0.5f + fgWeight * cfg.foregroundLightBoost * 0.4f +
+          (1f - fgWeight) * cfg.backgroundDim * 0.35f + shadowLift
+        val mult = (1f + zoneExposure).coerceIn(0.45f, 1.95f)
+
+        val r = (r0 * mult * (1f - keyWash) + keyR * keyWash).roundToInt().coerceIn(0, 255)
+        val g = (g0 * mult * (1f - keyWash) + keyG * keyWash).roundToInt().coerceIn(0, 255)
+        val b = (b0 * mult * (1f - keyWash) + keyB * keyWash).roundToInt().coerceIn(0, 255)
+        out.setPixel(x, y, Color.rgb(r, g, b))
+      }
+    }
+    return out
+  }
+
   // --- 10. INTELLIGENT OBJECT REMOVAL ---
+
+  suspend fun evaluateTemporalRemovalStability(
+    context: Context,
+    asset: MediaAsset,
+    clip: TimelineClip,
+    config: ObjectRemovalConfig,
+  ): String = withContext(Dispatchers.Default) {
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(context, asset.uriString.toUri())
+      val tIn = Timebase.ticksToMillis(clip.sourceInTicks)
+      val mid = Timebase.ticksToMillis((clip.sourceInTicks + clip.sourceOutTicks) / 2L)
+      val f1 = retriever.getFrameAtTime(tIn * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      val f2 = retriever.getFrameAtTime(mid * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      if (f1 == null || f2 == null) {
+        return@withContext "Spatial boundary inpainting active (single-frame fallback)."
+      }
+      val s1 = Bitmap.createScaledBitmap(f1, 64, 64, true)
+      val s2 = Bitmap.createScaledBitmap(f2, 64, 64, true)
+      if (s1 !== f1) f1.recycle()
+      if (s2 !== f2) f2.recycle()
+      val rx0 = ((config.roiCenterX - config.roiWidth * 0.5f) * 64).roundToInt().coerceIn(1, 60)
+      val rx1 = ((config.roiCenterX + config.roiWidth * 0.5f) * 64).roundToInt().coerceIn(rx0 + 1, 62)
+      val ry0 = ((config.roiCenterY - config.roiHeight * 0.5f) * 64).roundToInt().coerceIn(1, 60)
+      val ry1 = ((config.roiCenterY + config.roiHeight * 0.5f) * 64).roundToInt().coerceIn(ry0 + 1, 62)
+      var diffSum = 0L
+      var pxCount = 0
+      for (y in ry0..ry1) {
+        for (x in rx0..rx1) {
+          diffSum += abs(luma(s1.getPixel(x, y)) - luma(s2.getPixel(x, y))).toLong()
+          pxCount++
+        }
+      }
+      s1.recycle()
+      s2.recycle()
+      val avgDelta = if (pxCount > 0) diffSum.toFloat() / pxCount.toFloat() else 0f
+      when {
+        avgDelta > 38f -> "High ROI motion detected: texture-patch removal may shimmer on fast camera pans; keep mask tight."
+        avgDelta > 18f -> "Moderate motion: temporal feather enabled to minimize boundary flicker."
+        else -> "Clean background lock: spatial-temporal patch reconstruction has low flicker risk."
+      }
+    } catch (_: Throwable) {
+      "Spatial boundary inpainting active; heavy foreground occlusions may soften textures."
+    } finally {
+      runCatching { retriever.release() }
+    }
+  }
 
   suspend fun previewObjectRemoval(
     context: Context,

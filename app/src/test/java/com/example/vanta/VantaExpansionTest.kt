@@ -1,8 +1,13 @@
 package com.example.vanta
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import com.example.vanta.core.model.AudioFadeCurve
+import com.example.vanta.core.model.ObjectRemovalConfig
+import com.example.vanta.core.model.RelightingSettings
+import com.example.vanta.engine.ai.VantaAiVisionEngine
 import com.example.vanta.core.model.AudioProConfig
 import com.example.vanta.core.model.AudioScalarKeyframe
 import com.example.vanta.core.model.AudioTimeRange
@@ -323,5 +328,36 @@ class VantaExpansionTest {
     val restored = VantaEditHistoryManager.restoreCheckpoint(edited.copy(historyCheckpoints = withCp.historyCheckpoints), cpId)
     assertNotNull(restored)
     assertEquals(1.0f, restored!!.activeSequence.tracks.first { it.id == "v1" }.clips.first().color.contrast, 0.01f)
+  }
+
+  @Test
+  fun `ai vision algorithms detect subjects nudge masks interpolate frames relight and reconstruct patches`() {
+    val bmpA = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+    val bmpB = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+    for (y in 0 until 48) {
+      for (x in 0 until 48) {
+        val isSubjectA = x in 14..32 && y in 10..38
+        val isSubjectB = x in 16..34 && y in 10..38
+        bmpA.setPixel(x, y, if (isSubjectA) Color.rgb(220, 210, 240) else Color.rgb(20, 22, 30))
+        bmpB.setPixel(x, y, if (isSubjectB) Color.rgb(220, 210, 240) else Color.rgb(20, 22, 30))
+      }
+    }
+
+    val subjects = VantaAiVisionEngine.extractSubjectsFromBitmap(bmpA)
+    assertTrue(subjects.isNotEmpty())
+    val nudged = VantaAiVisionEngine.nudgeMaskPolygon(subjects.first().maskPolygon, dx = 0.05f, dy = -0.02f, scaleFactor = 1.05f)
+    assertTrue(nudged.points.isNotEmpty())
+
+    val interp = VantaAiVisionEngine.interpolateFramePair(bmpA, bmpB, 0.5f)
+    assertEquals(48, interp.width)
+
+    val relit = VantaAiVisionEngine.applyRelightToBitmap(bmpA, RelightingSettings(enabled = true, exposureBoost = 0.4f, keyLightIntensity = 0.6f))
+    assertTrue(Color.red(relit.getPixel(24, 24)) >= Color.red(bmpA.getPixel(24, 24)) - 10)
+
+    val removed = VantaAiVisionEngine.reconstructMaskedRegion(
+      bmpA,
+      ObjectRemovalConfig(enabled = true, roiCenterX = 0.5f, roiCenterY = 0.5f, roiWidth = 0.2f, roiHeight = 0.2f),
+    )
+    assertEquals(48, removed.width)
   }
 }

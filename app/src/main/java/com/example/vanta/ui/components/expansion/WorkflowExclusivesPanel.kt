@@ -17,6 +17,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +51,8 @@ fun WorkflowExclusivesPanel(
   var chainName by remember { mutableStateOf("Sakuga Chain") }
   var checkpointLabel by remember { mutableStateOf("Pre-Impact Cut") }
   var blueprintTitle by remember { mutableStateOf("${state.project.name} Blueprint") }
+  var showImportChainDialog by remember { mutableStateOf(false) }
+  var importChainRaw by remember { mutableStateOf("") }
 
   Column(
     modifier = modifier
@@ -117,6 +121,19 @@ fun WorkflowExclusivesPanel(
             ProActionChip(label = "Apply: ${ch.name}", enabled = clip != null, onClick = { proCtrl.applyEffectChainPreset(ch) })
           }
         }
+      }
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ProActionChip(
+          label = "Export Chain JSON",
+          enabled = clip != null,
+          onClick = { proCtrl.exportSelectedChainJson(chainName) },
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = "Import Chain JSON",
+          onClick = { showImportChainDialog = true },
+          modifier = Modifier.weight(1f),
+        )
       }
     }
 
@@ -324,9 +341,90 @@ fun WorkflowExclusivesPanel(
         )
       }
 
+      if (pro.backups.isNotEmpty()) {
+        Text("Recent Project Backups", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+        pro.backups.take(3).forEach { bk ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(6.dp))
+              .background(VantaColors.StudioCanvas)
+              .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("${bk.projectName} · ${bk.clipCount} clips", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverPrimary)
+              Text(bk.id, style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+            }
+            ProActionChip(label = "Restore", onClick = { proCtrl.restoreBackupSnapshot(bk) })
+          }
+        }
+      }
+
+      if (pro.blueprints.isNotEmpty()) {
+        Text("Saved Blueprints (${pro.blueprints.size})", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+        pro.blueprints.take(3).forEach { bp ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(6.dp))
+              .background(VantaColors.StudioCanvas)
+              .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(bp.title, style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverPrimary)
+              Text(bp.description, style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+            }
+            ProActionChip(label = "Load", active = true, onClick = { proCtrl.instantiateBlueprint(bp) })
+          }
+        }
+      }
+
       ProChoiceStrip(pro.workspaceLayouts, pro.activeLayout, { it.name }) { lay ->
         proCtrl.applyWorkspaceLayout(lay)
       }
     }
+  }
+
+  if (showImportChainDialog) {
+    AlertDialog(
+      onDismissRequest = { showImportChainDialog = false },
+      containerColor = VantaColors.PanelHeader,
+      title = { Text("Import Effect Chain JSON", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary) },
+      text = {
+        OutlinedTextField(
+          value = importChainRaw,
+          onValueChange = { importChainRaw = it },
+          minLines = 3,
+          maxLines = 6,
+          label = { Text("Paste Effect Chain JSON", style = MaterialTheme.typography.labelSmall) },
+          colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = VantaColors.AccentBlue,
+            unfocusedBorderColor = VantaColors.HairlineBorder,
+            focusedTextColor = VantaColors.SilverPrimary,
+            unfocusedTextColor = VantaColors.SilverPrimary,
+          ),
+          modifier = Modifier.fillMaxWidth(),
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          if (proCtrl.importEffectChainFromJson(importChainRaw)) {
+            importChainRaw = ""
+            showImportChainDialog = false
+          }
+        }) {
+          Text("Import & Apply", color = VantaColors.AccentBlue)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showImportChainDialog = false }) {
+          Text("Cancel", color = VantaColors.SilverSecondary)
+        }
+      },
+    )
   }
 }

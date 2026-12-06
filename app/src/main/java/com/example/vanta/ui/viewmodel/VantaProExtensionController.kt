@@ -89,6 +89,7 @@ class VantaProExtensionController(
   val firestoreRepo = VantaFirestoreRepository(app)
 
   private var cloudListenersStarted = false
+  private var collabCommentsJob: kotlinx.coroutines.Job? = null
 
   init {
     val savedLayouts = VantaWorkflowEngine.loadSavedLayouts(app)
@@ -133,7 +134,19 @@ class VantaProExtensionController(
     }
     scope.launch {
       firestoreRepo.observeUserCollaborations(uid).collect { list ->
-        updatePro { it.copy(collaborations = list) }
+        val firstCollab = list.firstOrNull()
+        val chosenId = stateFlow.value.pro.activeCollabId ?: firstCollab?.documentId
+        val matched = list.firstOrNull { it.documentId == chosenId }
+        updatePro {
+          it.copy(
+            collaborations = list,
+            activeCollabId = chosenId,
+            activeCollabExpectedVersion = matched?.version ?: it.activeCollabExpectedVersion,
+          )
+        }
+        if (chosenId != null && collabCommentsJob == null) {
+          observeCommentsForCollab(chosenId)
+        }
       }
     }
     scope.launch {
@@ -141,6 +154,34 @@ class VantaProExtensionController(
         updatePro { it.copy(challenges = list) }
       }
     }
+  }
+
+  private fun observeCommentsForCollab(collabId: String) {
+    collabCommentsJob?.cancel()
+    collabCommentsJob = scope.launch {
+      firestoreRepo.observeCollaborationComments(collabId).collect { comments ->
+        updatePro { it.copy(collabComments = comments) }
+      }
+    }
+  }
+
+  fun selectCollaborationSession(doc: com.example.vanta.data.firebase.CollaborationProjectDoc) {
+    updatePro {
+      it.copy(
+        activeCollabId = doc.documentId,
+        activeCollabExpectedVersion = doc.version,
+        collabConflict = null,
+      )
+    }
+    observeCommentsForCollab(doc.documentId)
+    val loaded = runCatching { VantaProjectSerializer.fromJsonString(doc.projectJson) }.getOrNull()
+    if (loaded != null) {
+      replaceProjectDirect(loaded, "Opened collab '${doc.title}' v${doc.version}")
+    }
+  }
+
+  fun jumpPlayheadToTick(tick: Long) {
+    seekToTicks(tick.coerceAtLeast(0L))
   }
 
   private fun updatePro(block: (VantaProState) -> VantaProState) {
@@ -505,6 +546,15 @@ class VantaProExtensionController(
     }
   }
 
+  fun nudgeSelectedMask(dx: Float, dy: Float, scaleFactor: Float = 1f) {
+    val clip = stateFlow.value.primarySelectedClip ?: return
+    mutateProject("Refine Subject Mask") { proj ->
+      TimelineEngine.updateClip(proj, clip.id) { c ->
+        c.copy(maskPolygon = VantaAiVisionEngine.nudgeMaskPolygon(c.maskPolygon, dx, dy, scaleFactor))
+      }
+    }
+  }
+
   fun detectSceneCandidatesOnSelected() {
     val s = stateFlow.value
     val clip = s.primarySelectedClip ?: return
@@ -564,10 +614,27 @@ class VantaProExtensionController(
     scope.launch {
       stateFlow.update { it.copy(isRunningAiTask = true, statusMessage = "Analyzing subject foreground/background lighting...") }
       val relight = VantaAiVisionEngine.analyzeRelighting(app, asset, clip)
+      val pair = VantaAiVisionEngine.previewRelightingComparison(app, asset, clip, relight)
       mutateProject("AI Relighting") { proj ->
         TimelineEngine.updateClip(proj, clip.id) { c -> c.copy(relighting = relight) }
       }
+      updatePro {
+        it.copy(
+          relightPreviewOrigPath = pair?.first,
+          relightPreviewAfterPath = pair?.second,
+        )
+      }
       stateFlow.update { it.copy(isRunningAiTask = false, statusMessage = "AI Relighting calibrated") }
+    }
+  }
+
+  fun refreshRelightingPreview() {
+    val s = stateFlow.value
+    val clip = s.primarySelectedClip ?: return
+    val asset = s.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    scope.launch {
+      val pair = VantaAiVisionEngine.previewRelightingComparison(app, asset, clip, clip.relighting)
+      updatePro { it.copy(relightPreviewOrigPath = pair?.first, relightPreviewAfterPath = pair?.second) }
     }
   }
 
@@ -593,10 +660,11 @@ class VantaProExtensionController(
       stateFlow.update { it.copy(isRunningAiTask = true, statusMessage = "Reconstructing masked region...") }
       val cfg = clip.objectRemoval.copy(enabled = true, previewReady = true)
       val path = VantaAiVisionEngine.previewObjectRemoval(app, asset, clip, cfg)
+      val stabilityMsg = VantaAiVisionEngine.evaluateTemporalRemovalStability(app, asset, clip, cfg)
       mutateProject("Enable Object Removal") { proj ->
         TimelineEngine.updateClip(proj, clip.id) { c -> c.copy(objectRemoval = cfg) }
       }
-      updatePro { it.copy(objectRemovalPreviewPath = path) }
+      updatePro { it.copy(objectRemovalPreviewPath = path, objectRemovalNotice = stabilityMsg) }
       stateFlow.update {
         it.copy(
           isRunningAiTask = false,
@@ -922,22 +990,32 @@ class VantaProExtensionController(
     syncPlayer(true)
   }
 
+  fun exportSelectedChainJson(name: String) {
+    val clip = stateFlow.value.primarySelectedClip ?: return
+    val chain = VantaWorkflowEngine.captureEffectChainFromClip(clip, name)
+    exportEffectChainToJson(chain)
+  }
+
   fun exportEffectChainToJson(chain: EffectChainPreset) {
     updatePro { it.copy(exportedEffectChainJson = VantaWorkflowEngine.exportEffectChainJson(chain)) }
   }
 
   fun dismissEffectChainJson() = updatePro { it.copy(exportedEffectChainJson = null) }
 
-  fun importEffectChainFromJson(rawJson: String) {
+  fun importEffectChainFromJson(rawJson: String): Boolean {
     val parsed = VantaWorkflowEngine.importEffectChainJson(rawJson) ?: run {
       stateFlow.update { it.copy(statusMessage = "Invalid effect chain JSON") }
-      return
+      return false
     }
     mutateProject("Import Effect Chain") { proj ->
-      proj.copy(effectChains = proj.effectChains + parsed)
+      val updated = proj.copy(effectChains = proj.effectChains + parsed)
+      val clip = stateFlow.value.primarySelectedClip
+      if (clip != null) VantaWorkflowEngine.applyEffectChainToClip(updated, clip.id, parsed) else updated
     }
     updatePro { it.copy(customEffectChains = it.customEffectChains + parsed) }
+    syncPlayer(true)
     stateFlow.update { it.copy(statusMessage = "Imported chain '${parsed.name}'") }
+    return true
   }
 
   // --- PART 6 ITEMS 46..54: VANTA EXCLUSIVES ---
@@ -1199,6 +1277,26 @@ class VantaProExtensionController(
     }
   }
 
+  fun addPresetToCollection(collectionId: String, presetId: String) {
+    scope.launch {
+      val res = firestoreRepo.addPresetToCollection(collectionId, presetId)
+      stateFlow.update { it.copy(statusMessage = if (res.isSuccess) "Added preset to collection" else "Add to collection failed") }
+    }
+  }
+
+  fun applyPresetVersion(verDoc: com.example.vanta.data.firebase.PresetVersionDoc) {
+    val chain = VantaWorkflowEngine.importEffectChainJson(verDoc.presetJson) ?: return
+    applyEffectChainPreset(chain)
+  }
+
+  fun createChallenge(title: String, theme: String, bpmTarget: Int) {
+    val uid = stateFlow.value.pro.authState.uid ?: return
+    scope.launch {
+      val res = firestoreRepo.createChallenge(uid, title, theme, bpmTarget)
+      stateFlow.update { it.copy(statusMessage = if (res.isSuccess) "Created challenge '$title'" else "Challenge create failed") }
+    }
+  }
+
   fun createCollaborationFromProject(title: String) {
     val auth = stateFlow.value.pro.authState
     val uid = auth.uid ?: return
@@ -1208,6 +1306,7 @@ class VantaProExtensionController(
       val res = firestoreRepo.createCollaborationSession(uid, handle, title, bp.serializedProjectJson)
       res.onSuccess { doc ->
         updatePro { it.copy(activeCollabId = doc.documentId, activeCollabExpectedVersion = doc.version) }
+        observeCommentsForCollab(doc.documentId)
         stateFlow.update { it.copy(statusMessage = "Collaboration session started (v${doc.version})") }
       }
     }
