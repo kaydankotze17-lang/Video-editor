@@ -78,7 +78,9 @@ import com.example.vanta.ui.components.ExportedJsonDialog
 import com.example.vanta.ui.components.InspectorPanel
 import com.example.vanta.ui.components.MediaBrowserPanel
 import com.example.vanta.ui.components.NewProjectDialog
+import com.example.vanta.ui.components.NewUpdateAvailableDialog
 import com.example.vanta.ui.components.OpenProjectDialog
+import com.example.vanta.ui.components.OutdatedVersionLockoutScreen
 import com.example.vanta.ui.components.ProgramMonitorPanel
 import com.example.vanta.ui.components.RenameProjectDialog
 import com.example.vanta.ui.components.RoadmapStatusDialog
@@ -191,6 +193,14 @@ fun VantaWorkspaceScreen(
     VantaLoadingScreen(
       progress = state.loadingProgress,
       stageLabel = state.loadingStage,
+      modifier = modifier,
+    )
+  } else if (state.isVersionTooOutdated && state.outdatedLockoutInfo != null) {
+    OutdatedVersionLockoutScreen(
+      info = state.outdatedLockoutInfo!!,
+      isRechecking = state.isCheckingMandatoryRecheck,
+      onDownloadUpdate = { url -> uriHandler.openUri(url) },
+      onRecheckVersion = viewModel::recheckMandatoryUpdate,
       modifier = modifier,
     )
   } else {
@@ -569,7 +579,7 @@ fun VantaWorkspaceScreen(
     RoadmapStatusDialog(onDismiss = { showRoadmapDialog = false })
   }
 
-  if (showUpdateDialog) {
+  if (showUpdateDialog && !state.isVersionTooOutdated) {
     AppUpdateDialog(
       repoSlug = state.updateRepoSlug,
       updateState = state.updateCheckState,
@@ -583,15 +593,38 @@ fun VantaWorkspaceScreen(
     )
   }
 
-  if (state.showWhatsNewPopup && !state.isLoading) {
+  if (state.showWhatsNewPopup && !state.isLoading && !state.isVersionTooOutdated) {
     WhatsNewDialog(
       title = state.whatsNewTitle,
       bullets = state.whatsNewBullets,
+      highlights = state.whatsNewHighlights,
       onDismiss = viewModel::dismissWhatsNewPopup,
       onCheckRepoUpdates = {
         viewModel.dismissWhatsNewPopup()
         showUpdateDialog = true
       },
+    )
+  }
+
+  val pendingPopupInfo = state.pendingUpdateInfo
+  if (state.showUpdateAvailablePopup &&
+    pendingPopupInfo != null &&
+    !state.isLoading &&
+    !state.isVersionTooOutdated &&
+    !state.showWhatsNewPopup &&
+    !showUpdateDialog
+  ) {
+    NewUpdateAvailableDialog(
+      info = pendingPopupInfo,
+      onUpdateNow = { url ->
+        viewModel.dismissUpdateAvailablePopup()
+        uriHandler.openUri(url)
+      },
+      onOpenDetails = {
+        viewModel.dismissUpdateAvailablePopup()
+        showUpdateDialog = true
+      },
+      onLater = viewModel::dismissUpdateAvailablePopup,
     )
   }
 

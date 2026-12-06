@@ -6,7 +6,6 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
@@ -53,7 +52,14 @@ class VantaAuthManager(private val context: Context) {
   suspend fun signInWithGoogle(activityContext: Context): Result<VantaAuthState> {
     _authState.value = _authState.value.copy(isSigningIn = true, errorMessage = null)
     return try {
-      val webClientId = activityContext.getString(R.string.default_web_client_id)
+      val webClientId = resolveDefaultWebClientId(activityContext)
+      if (webClientId == null) {
+        val err = IllegalStateException(
+          "Google Sign-In is unavailable in this build (missing OAuth web client ID). Local editing remains available offline.",
+        )
+        _authState.value = _authState.value.copy(isSigningIn = false, errorMessage = err.message)
+        return Result.failure(err)
+      }
       val option = GetSignInWithGoogleOption.Builder(webClientId).build()
       val request = GetCredentialRequest.Builder()
         .addCredentialOption(option)
@@ -80,6 +86,20 @@ class VantaAuthManager(private val context: Context) {
         errorMessage = t.localizedMessage ?: "Sign-in cancelled or unavailable",
       )
       Result.failure(t)
+    }
+  }
+
+  companion object {
+    internal fun resolveDefaultWebClientId(targetContext: Context): String? {
+      val resId = targetContext.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        targetContext.packageName,
+      )
+      if (resId == 0) return null
+      return runCatching { targetContext.getString(resId).trim() }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
     }
   }
 

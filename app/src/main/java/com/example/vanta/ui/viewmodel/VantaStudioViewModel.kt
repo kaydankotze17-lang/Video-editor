@@ -49,8 +49,10 @@ import com.example.vanta.data.media.MediaInspector
 import com.example.vanta.data.nodes.NodePresetRepository
 import com.example.vanta.data.project.ProjectRepository
 import com.example.vanta.data.project.SavedProjectSummary
+import com.example.vanta.data.update.AppUpdateInfo
 import com.example.vanta.data.update.GitHubUpdateChecker
 import com.example.vanta.data.update.UpdateCheckState
+import com.example.vanta.data.update.WhatsNewHighlight
 import com.example.vanta.engine.ai.VantaAiEngine
 import com.example.vanta.engine.anime.AnimeStylePreset
 import com.example.vanta.engine.anime.TikTokAnimeEngine
@@ -162,6 +164,12 @@ data class VantaStudioUiState(
   val showWhatsNewPopup: Boolean = false,
   val whatsNewTitle: String = "What Changed in VANTA",
   val whatsNewBullets: List<String> = emptyList(),
+  val whatsNewHighlights: List<WhatsNewHighlight> = emptyList(),
+  val showUpdateAvailablePopup: Boolean = false,
+  val pendingUpdateInfo: AppUpdateInfo? = null,
+  val isVersionTooOutdated: Boolean = false,
+  val outdatedLockoutInfo: AppUpdateInfo? = null,
+  val isCheckingMandatoryRecheck: Boolean = false,
   val exportedJsonPreview: String? = null,
   val audioCatalog: List<VantaLibraryTrack> = emptyList(),
   val audioCategoryFilter: VantaAudioCategory = VantaAudioCategory.ALL,
@@ -241,6 +249,8 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       delay(480L)
       val showWhatsNew = updateChecker.shouldShowWhatsNewOnLaunch()
       val releaseBullets = updateChecker.getWhatsNewNotes()
+      val releaseHighlights = updateChecker.getWhatsNewHighlights(releaseBullets)
+      val cachedLockout = updateChecker.getCachedLockoutInfoIfOutdated()
       _livePlayheadTicks.value = initial.project.playheadTicks
       _uiState.update {
         it.copy(
@@ -257,17 +267,22 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           updateRepoSlug = configuredRepo,
           selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
           bottomPane = BottomDockPane.TIMELINE,
-          showWhatsNewPopup = showWhatsNew,
-          whatsNewTitle = "What Changed in VANTA #${updateChecker.currentVersionCode()}",
+          showWhatsNewPopup = showWhatsNew && cachedLockout == null,
+          whatsNewTitle = "Welcome to VANTA Build #${updateChecker.currentVersionCode()}",
           whatsNewBullets = releaseBullets,
-          statusMessage = if (initial.recoveredFromAutosave) {
+          whatsNewHighlights = releaseHighlights,
+          isVersionTooOutdated = cachedLockout != null,
+          outdatedLockoutInfo = cachedLockout,
+          statusMessage = if (initial.recoveredFromAutosave && cachedLockout == null) {
             "Recovered unsaved session from autosave"
           } else {
             null
           },
         )
       }
-      playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
+      if (cachedLockout == null) {
+        playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
+      }
       if (configuredRepo.isNotBlank()) {
         checkForAppUpdate(silent = true)
       }
@@ -277,7 +292,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   val videoPlayer: Player
     get() = playbackController.videoPlayer
 
-  // --- Repository Auto-Update & What's New ---
+  // --- Repository Auto-Update, Celebratory What's New & Version Lockout ---
 
   fun dismissWhatsNewPopup() {
     updateChecker.markWhatsNewSeen()
@@ -285,20 +300,38 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   }
 
   fun openWhatsNewPopup() {
+    if (_uiState.value.isVersionTooOutdated) return
     val readyInfo = (_uiState.value.updateCheckState as? UpdateCheckState.Ready)?.info
     val bullets = readyInfo?.changelogBullets ?: updateChecker.getWhatsNewNotes()
+    val highlights = readyInfo?.highlights?.takeIf { it.isNotEmpty() }
+      ?: updateChecker.getWhatsNewHighlights(bullets)
     val title = if (readyInfo != null) {
-      "What Changed · ${readyInfo.releaseTitle}"
+      "What's New · ${readyInfo.releaseTitle}"
     } else {
-      "What Changed in VANTA #${updateChecker.currentVersionCode()}"
+      "Welcome to VANTA Build #${updateChecker.currentVersionCode()}"
     }
     _uiState.update {
       it.copy(
         showWhatsNewPopup = true,
         whatsNewTitle = title,
         whatsNewBullets = bullets,
+        whatsNewHighlights = highlights,
       )
     }
+  }
+
+  fun dismissUpdateAvailablePopup() {
+    val build = _uiState.value.pendingUpdateInfo?.latestBuildNumber
+      ?: (_uiState.value.updateCheckState as? UpdateCheckState.Ready)?.info?.latestBuildNumber
+    if (build != null) {
+      updateChecker.dismissUpdatePromptForBuild(build)
+    }
+    _uiState.update { it.copy(showUpdateAvailablePopup = false) }
+  }
+
+  fun recheckMandatoryUpdate() {
+    _uiState.update { it.copy(isCheckingMandatoryRecheck = true) }
+    checkForAppUpdate(silent = false)
   }
 
   fun checkForAppUpdate(silent: Boolean = false, overrideRepo: String? = null) {
@@ -318,13 +351,28 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         }
       }
       val result = outcome.checkState
+      val readyInfo = (result as? UpdateCheckState.Ready)?.info
+      if (readyInfo?.isVersionTooOutdated == true) {
+        pausePlayback()
+      }
       _uiState.update { state ->
-        val readyInfo = (result as? UpdateCheckState.Ready)?.info
+        val tooOutdated = readyInfo?.isVersionTooOutdated ?: state.isVersionTooOutdated
+        val lockoutInfo = if (readyInfo != null) {
+          if (readyInfo.isVersionTooOutdated) readyInfo else null
+        } else {
+          state.outdatedLockoutInfo
+        }
+        val shouldShowPopup = !tooOutdated &&
+          readyInfo != null &&
+          readyInfo.isUpdateAvailable &&
+          updateChecker.shouldPromptForUpdateBuild(readyInfo.latestBuildNumber)
+
         val nextMsg = when {
+          tooOutdated -> null
           !silent && readyInfo != null && readyInfo.syncedPresetsCount > 0 ->
             "Synced ${readyInfo.syncedPresetsCount} studio pack(s) & changelog in-app"
           !silent && readyInfo != null && readyInfo.isUpdateAvailable ->
-            "Synced notes for ${readyInfo.releaseTitle}"
+            "New update ready: ${readyInfo.releaseTitle}"
           !silent && readyInfo != null ->
             "VANTA #${readyInfo.currentBuildNumber} is up to date"
           !silent && result is UpdateCheckState.Error -> result.message
@@ -332,8 +380,15 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         }
         state.copy(
           updateCheckState = result,
-          whatsNewTitle = readyInfo?.let { "What Changed · ${it.releaseTitle}" } ?: state.whatsNewTitle,
+          whatsNewTitle = readyInfo?.let { "What's New · ${it.releaseTitle}" } ?: state.whatsNewTitle,
           whatsNewBullets = readyInfo?.changelogBullets ?: state.whatsNewBullets,
+          whatsNewHighlights = readyInfo?.highlights?.takeIf { it.isNotEmpty() } ?: state.whatsNewHighlights,
+          showWhatsNewPopup = if (tooOutdated) false else state.showWhatsNewPopup,
+          showUpdateAvailablePopup = if (tooOutdated) false else (state.showUpdateAvailablePopup || shouldShowPopup),
+          pendingUpdateInfo = if (shouldShowPopup || (readyInfo?.isUpdateAvailable == true)) readyInfo else state.pendingUpdateInfo,
+          isVersionTooOutdated = tooOutdated,
+          outdatedLockoutInfo = lockoutInfo,
+          isCheckingMandatoryRecheck = false,
           statusMessage = nextMsg,
         )
       }

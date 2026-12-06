@@ -10,17 +10,39 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+
+enum class WhatsNewCategory(val badge: String) {
+  NEW("NEW"),
+  ENGINE("ENGINE"),
+  FX("FX & LOOKS"),
+  PERFORMANCE("60FPS SPEED"),
+  POLISH("POLISH"),
+}
+
+data class WhatsNewHighlight(
+  val title: String,
+  val description: String,
+  val category: WhatsNewCategory,
+)
 
 data class AppUpdateInfo(
   val repoSlug: String,
   val currentBuildNumber: Int,
   val latestBuildNumber: Int,
+  val minSupportedBuildNumber: Int = 1,
   val releaseTitle: String,
   val releaseNotes: String,
   val changelogBullets: List<String>,
+  val highlights: List<WhatsNewHighlight> = emptyList(),
   val downloadUrl: String,
+  val releasePageUrl: String = downloadUrl,
+  val apkSizeLabel: String = "",
+  val publishedAtLabel: String = "",
   val syncedPresetsCount: Int = 0,
   val isUpdateAvailable: Boolean,
+  val isVersionTooOutdated: Boolean = false,
+  val lockoutReason: String = "",
 )
 
 sealed class UpdateCheckState {
@@ -33,6 +55,20 @@ sealed class UpdateCheckState {
 data class InAppUpdateSyncOutcome(
   val checkState: UpdateCheckState,
   val syncedPresets: List<NodeGraphPreset> = emptyList(),
+)
+
+data class RemoteManifestMeta(
+  val presets: List<NodeGraphPreset> = emptyList(),
+  val minSupportedBuildNumber: Int? = null,
+  val forceUpdate: Boolean = false,
+  val lockoutReason: String? = null,
+  val highlights: List<WhatsNewHighlight> = emptyList(),
+)
+
+data class VersionRequirementResult(
+  val effectiveMinBuildNumber: Int,
+  val isVersionTooOutdated: Boolean,
+  val reason: String,
 )
 
 class GitHubUpdateChecker(context: Context) {
@@ -62,6 +98,16 @@ class GitHubUpdateChecker(context: Context) {
     prefs.edit().putInt(KEY_LAST_SEEN_BUILD, buildNumber).apply()
   }
 
+  fun shouldPromptForUpdateBuild(latestBuildNumber: Int): Boolean {
+    if (latestBuildNumber <= currentVersionCode()) return false
+    val dismissedBuild = prefs.getInt(KEY_DISMISSED_UPDATE_BUILD, 0)
+    return latestBuildNumber > dismissedBuild
+  }
+
+  fun dismissUpdatePromptForBuild(latestBuildNumber: Int) {
+    prefs.edit().putInt(KEY_DISMISSED_UPDATE_BUILD, latestBuildNumber).apply()
+  }
+
   fun saveLatestFetchedNotes(notes: List<String>) {
     if (notes.isEmpty()) return
     val arr = JSONArray()
@@ -86,12 +132,78 @@ class GitHubUpdateChecker(context: Context) {
     return defaultChangelogBullets()
   }
 
+  fun getWhatsNewHighlights(overrideBullets: List<String>? = null): List<WhatsNewHighlight> {
+    val bullets = overrideBullets?.takeIf { it.isNotEmpty() } ?: getWhatsNewNotes()
+    return parseWhatsNewHighlights(bullets)
+  }
+
+  fun getCachedLockoutInfoIfOutdated(currentBuild: Int = currentVersionCode()): AppUpdateInfo? {
+    val cachedMin = prefs.getInt(KEY_CACHED_MIN_BUILD, 1)
+    if (currentBuild >= cachedMin) {
+      if (cachedMin > 1) {
+        clearCachedLockout()
+      }
+      return null
+    }
+    val slug = getConfiguredRepo().ifBlank { "github" }
+    val cachedLatest = prefs.getInt(KEY_CACHED_LATEST_BUILD, cachedMin).coerceAtLeast(cachedMin)
+    val cachedUrl = prefs.getString(KEY_CACHED_DOWNLOAD_URL, null)
+      ?.takeIf { it.isNotBlank() }
+      ?: if (slug.contains("/")) "https://github.com/$slug/releases/latest" else "https://github.com"
+    val cachedTitle = prefs.getString(KEY_CACHED_RELEASE_TITLE, null)
+      ?.takeIf { it.isNotBlank() }
+      ?: "VANTA Build #$cachedLatest"
+    val cachedReason = prefs.getString(KEY_CACHED_LOCKOUT_REASON, null)
+      ?.takeIf { it.isNotBlank() }
+      ?: "Installed Build #$currentBuild is below the minimum supported Build #$cachedMin."
+    val bullets = getWhatsNewNotes()
+    return AppUpdateInfo(
+      repoSlug = slug,
+      currentBuildNumber = currentBuild,
+      latestBuildNumber = cachedLatest,
+      minSupportedBuildNumber = cachedMin,
+      releaseTitle = cachedTitle,
+      releaseNotes = cachedReason,
+      changelogBullets = bullets,
+      highlights = parseWhatsNewHighlights(bullets),
+      downloadUrl = cachedUrl,
+      releasePageUrl = if (slug.contains("/")) "https://github.com/$slug/releases/latest" else cachedUrl,
+      isUpdateAvailable = true,
+      isVersionTooOutdated = true,
+      lockoutReason = cachedReason,
+    )
+  }
+
+  fun cacheLockoutIfNeeded(info: AppUpdateInfo) {
+    if (info.isVersionTooOutdated) {
+      prefs.edit()
+        .putInt(KEY_CACHED_MIN_BUILD, info.minSupportedBuildNumber)
+        .putInt(KEY_CACHED_LATEST_BUILD, info.latestBuildNumber)
+        .putString(KEY_CACHED_DOWNLOAD_URL, info.downloadUrl)
+        .putString(KEY_CACHED_RELEASE_TITLE, info.releaseTitle)
+        .putString(KEY_CACHED_LOCKOUT_REASON, info.lockoutReason)
+        .apply()
+    } else {
+      clearCachedLockout()
+    }
+  }
+
+  fun clearCachedLockout() {
+    prefs.edit()
+      .remove(KEY_CACHED_MIN_BUILD)
+      .remove(KEY_CACHED_LATEST_BUILD)
+      .remove(KEY_CACHED_DOWNLOAD_URL)
+      .remove(KEY_CACHED_RELEASE_TITLE)
+      .remove(KEY_CACHED_LOCKOUT_REASON)
+      .apply()
+  }
+
   suspend fun checkLatestRelease(overrideRepo: String? = null): UpdateCheckState =
     syncInAppUpdates(overrideRepo).checkState
 
   /**
-   * Syncs latest GitHub release notes and optional pure-JSON preset packs (`vanta-packs.json`)
-   * directly inside the app without forcing a full APK download.
+   * Syncs latest GitHub release notes, minimum supported build enforcement, and optional
+   * pure-JSON preset packs (`vanta-packs.json` / `vanta-update.json`) directly inside VANTA.
    */
   suspend fun syncInAppUpdates(overrideRepo: String? = null): InAppUpdateSyncOutcome = withContext(Dispatchers.IO) {
     val slug = normalizeRepoSlug(overrideRepo ?: getConfiguredRepo())
@@ -104,7 +216,8 @@ class GitHubUpdateChecker(context: Context) {
       )
     }
 
-    val syncedPresets = fetchOptionalJsonPackPresets(slug)
+    val remoteMeta = fetchOptionalRemoteMeta(slug)
+    val syncedPresets = remoteMeta.presets
 
     runCatching {
       val apiUrl = URL("https://api.github.com/repos/$slug/releases/latest")
@@ -117,6 +230,7 @@ class GitHubUpdateChecker(context: Context) {
       }
       val code = conn.responseCode
       if (code == 404) {
+        conn.disconnect()
         return@withContext InAppUpdateSyncOutcome(
           checkState = UpdateCheckState.Error(
             message = "No GitHub Release published yet for $slug. Push a commit so GitHub Actions publishes the latest release.",
@@ -126,6 +240,7 @@ class GitHubUpdateChecker(context: Context) {
         )
       }
       if (code !in 200..299) {
+        conn.disconnect()
         return@withContext InAppUpdateSyncOutcome(
           checkState = UpdateCheckState.Error(
             message = "GitHub returned HTTP $code for $slug.",
@@ -142,8 +257,10 @@ class GitHubUpdateChecker(context: Context) {
       val title = json.optString("name", json.optString("tag_name", "Latest Build"))
       val body = json.optString("body", "")
       val htmlUrl = json.optString("html_url", "https://github.com/$slug/releases")
+      val publishedAtRaw = json.optString("published_at", "")
 
       var apkUrl: String? = null
+      var apkSizeBytes: Long = -1L
       val assets = json.optJSONArray("assets")
       if (assets != null) {
         for (i in 0 until assets.length()) {
@@ -152,35 +269,59 @@ class GitHubUpdateChecker(context: Context) {
           val dl = asset.optString("browser_download_url", "")
           if (name.endsWith(".apk", ignoreCase = true) && dl.isNotBlank()) {
             apkUrl = dl
+            apkSizeBytes = asset.optLong("size", -1L)
             break
           }
         }
       }
 
-      val parsedBuild = parseBuildNumber(title, body)
       val currentBuild = BuildConfig.VERSION_CODE
+      val parsedBuild = parseBuildNumber(title, body)
+      val latestBuild = parsedBuild ?: currentBuild
       val isNewer = if (parsedBuild != null) {
         parsedBuild > currentBuild
       } else {
         apkUrl != null && currentBuild <= 1
       }
+
+      val parsedMinBuild = parseMinSupportedBuildNumber(title, body)
+      val combinedMinBuild = listOfNotNull(remoteMeta.minSupportedBuildNumber, parsedMinBuild).maxOrNull()
+      val forceUpdate = remoteMeta.forceUpdate || hasForceUpdateTag(title, body)
+
+      val reqResult = evaluateVersionRequirement(
+        currentBuildNumber = currentBuild,
+        latestBuildNumber = latestBuild,
+        explicitMinBuild = combinedMinBuild,
+        forceUpdateFlag = forceUpdate,
+        customReason = remoteMeta.lockoutReason,
+      )
+
       val bullets = parseReleaseNotesBullets(body).ifEmpty { defaultChangelogBullets() }
       saveLatestFetchedNotes(bullets)
+      val highlights = remoteMeta.highlights.ifEmpty { parseWhatsNewHighlights(bullets) }
+
+      val info = AppUpdateInfo(
+        repoSlug = slug,
+        currentBuildNumber = currentBuild,
+        latestBuildNumber = latestBuild,
+        minSupportedBuildNumber = reqResult.effectiveMinBuildNumber,
+        releaseTitle = title,
+        releaseNotes = body.ifBlank { "Latest VANTA studio build & preset pack." },
+        changelogBullets = bullets,
+        highlights = highlights,
+        downloadUrl = apkUrl ?: htmlUrl,
+        releasePageUrl = htmlUrl,
+        apkSizeLabel = formatApkSize(apkSizeBytes),
+        publishedAtLabel = publishedAtRaw.take(10),
+        syncedPresetsCount = syncedPresets.size,
+        isUpdateAvailable = isNewer,
+        isVersionTooOutdated = reqResult.isVersionTooOutdated,
+        lockoutReason = reqResult.reason,
+      )
+      cacheLockoutIfNeeded(info)
 
       InAppUpdateSyncOutcome(
-        checkState = UpdateCheckState.Ready(
-          AppUpdateInfo(
-            repoSlug = slug,
-            currentBuildNumber = currentBuild,
-            latestBuildNumber = parsedBuild ?: currentBuild,
-            releaseTitle = title,
-            releaseNotes = body.ifBlank { "Latest VANTA studio build & preset pack." },
-            changelogBullets = bullets,
-            downloadUrl = apkUrl ?: htmlUrl,
-            syncedPresetsCount = syncedPresets.size,
-            isUpdateAvailable = isNewer,
-          ),
-        ),
+        checkState = UpdateCheckState.Ready(info),
         syncedPresets = syncedPresets,
       )
     }.getOrElse { err ->
@@ -194,9 +335,26 @@ class GitHubUpdateChecker(context: Context) {
     }
   }
 
-  private fun fetchOptionalJsonPackPresets(slug: String): List<NodeGraphPreset> {
+  private fun fetchOptionalRemoteMeta(slug: String): RemoteManifestMeta {
+    val packsMeta = fetchManifestFromPath(slug, "vanta-packs.json")
+    val updateMeta = fetchManifestFromPath(slug, "vanta-update.json")
+    val mergedPresets = (packsMeta.presets + updateMeta.presets).distinctBy { it.id }
+    val mergedMin = listOfNotNull(packsMeta.minSupportedBuildNumber, updateMeta.minSupportedBuildNumber).maxOrNull()
+    val mergedForce = packsMeta.forceUpdate || updateMeta.forceUpdate
+    val mergedReason = updateMeta.lockoutReason ?: packsMeta.lockoutReason
+    val mergedHighlights = updateMeta.highlights.ifEmpty { packsMeta.highlights }
+    return RemoteManifestMeta(
+      presets = mergedPresets,
+      minSupportedBuildNumber = mergedMin,
+      forceUpdate = mergedForce,
+      lockoutReason = mergedReason,
+      highlights = mergedHighlights,
+    )
+  }
+
+  private fun fetchManifestFromPath(slug: String, filePath: String): RemoteManifestMeta {
     return runCatching {
-      val packUrl = URL("https://raw.githubusercontent.com/$slug/main/vanta-packs.json")
+      val packUrl = URL("https://raw.githubusercontent.com/$slug/main/$filePath")
       val conn = (packUrl.openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 5000
@@ -205,26 +363,32 @@ class GitHubUpdateChecker(context: Context) {
       }
       if (conn.responseCode !in 200..299) {
         conn.disconnect()
-        return emptyList()
+        return RemoteManifestMeta()
       }
       val jsonText = conn.inputStream.bufferedReader().use { it.readText() }
       conn.disconnect()
-      val root = JSONObject(jsonText)
-      val presetsArr = root.optJSONArray("nodePresets") ?: return emptyList()
-      val parsed = mutableListOf<NodeGraphPreset>()
-      for (i in 0 until presetsArr.length()) {
-        val obj = presetsArr.optJSONObject(i) ?: continue
-        NodePresetRepository.presetFromJson(obj.toString())?.let { parsed += it }
-      }
-      parsed
-    }.getOrDefault(emptyList())
+      parseRemoteManifestJson(jsonText)
+    }.getOrDefault(RemoteManifestMeta())
   }
 
   companion object {
     private const val KEY_REPO_SLUG = "github_repo_slug"
     private const val KEY_LAST_SEEN_BUILD = "last_seen_build_number"
     private const val KEY_LAST_RELEASE_NOTES = "last_release_notes_json"
+    private const val KEY_DISMISSED_UPDATE_BUILD = "dismissed_update_build_number"
+    private const val KEY_CACHED_MIN_BUILD = "cached_min_supported_build"
+    private const val KEY_CACHED_LATEST_BUILD = "cached_latest_build"
+    private const val KEY_CACHED_DOWNLOAD_URL = "cached_update_download_url"
+    private const val KEY_CACHED_RELEASE_TITLE = "cached_update_release_title"
+    private const val KEY_CACHED_LOCKOUT_REASON = "cached_lockout_reason"
+
+    const val DEFAULT_MAX_SUPPORTED_BUILD_LAG = 20
+
     private val BUILD_NUM_REGEX = Regex("""#(\d+)""")
+    private val MIN_BUILD_REGEX = Regex(
+      """(?i)(?:\[?\s*MIN[_\s-]*(?:BUILD|VERSION)\s*[:=]\s*#?(\d+)\s*\]?|minimum\s+(?:required\s+)?build\s*[:#]?\s*#?(\d+))""",
+    )
+    private val FORCE_UPDATE_REGEX = Regex("""(?i)\[\s*FORCE[_\s-]*UPDATE\s*\]|force_update\s*[:=]\s*true""")
 
     fun normalizeRepoSlug(raw: String): String {
       val trimmed = raw.trim()
@@ -243,10 +407,104 @@ class GitHubUpdateChecker(context: Context) {
       return null
     }
 
+    fun parseMinSupportedBuildNumber(title: String, body: String): Int? {
+      val combined = "$title\n$body"
+      val match = MIN_BUILD_REGEX.find(combined) ?: return null
+      val candidate = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }
+      return candidate?.toIntOrNull()
+    }
+
+    fun hasForceUpdateTag(title: String, body: String): Boolean {
+      return FORCE_UPDATE_REGEX.containsMatchIn("$title\n$body")
+    }
+
+    fun evaluateVersionRequirement(
+      currentBuildNumber: Int,
+      latestBuildNumber: Int,
+      explicitMinBuild: Int? = null,
+      forceUpdateFlag: Boolean = false,
+      customReason: String? = null,
+      maxSupportedBuildLag: Int = DEFAULT_MAX_SUPPORTED_BUILD_LAG,
+    ): VersionRequirementResult {
+      val effectiveMin = when {
+        explicitMinBuild != null && explicitMinBuild > 1 -> explicitMinBuild
+        forceUpdateFlag && latestBuildNumber > currentBuildNumber -> latestBuildNumber
+        currentBuildNumber > 1 && latestBuildNumber - currentBuildNumber >= maxSupportedBuildLag ->
+          (latestBuildNumber - maxSupportedBuildLag + 1).coerceAtLeast(1)
+        else -> 1
+      }
+      val tooOutdated = currentBuildNumber < effectiveMin
+      val reason = when {
+        !tooOutdated -> ""
+        !customReason.isNullOrBlank() -> customReason
+        forceUpdateFlag && latestBuildNumber > currentBuildNumber ->
+          "A critical update (Build #$latestBuildNumber) is required before continuing in VANTA."
+        else ->
+          "Your installed version (Build #$currentBuildNumber) is no longer supported. Update to Build #$effectiveMin or newer to unlock VANTA."
+      }
+      return VersionRequirementResult(
+        effectiveMinBuildNumber = effectiveMin,
+        isVersionTooOutdated = tooOutdated,
+        reason = reason,
+      )
+    }
+
+    fun parseRemoteManifestJson(jsonText: String): RemoteManifestMeta {
+      val root = JSONObject(jsonText)
+      val presets = mutableListOf<NodeGraphPreset>()
+      val presetsArr = root.optJSONArray("nodePresets")
+      if (presetsArr != null) {
+        for (i in 0 until presetsArr.length()) {
+          val obj = presetsArr.optJSONObject(i) ?: continue
+          NodePresetRepository.presetFromJson(obj.toString())?.let { presets += it }
+        }
+      }
+
+      val minBuild = listOf(
+        root.optInt("minSupportedVersionCode", -1),
+        root.optInt("minSupportedBuild", -1),
+        root.optInt("minBuild", -1),
+        root.optInt("min_supported_version_code", -1),
+      ).firstOrNull { it > 0 }
+
+      val force = root.optBoolean("forceUpdate", false) || root.optBoolean("force_update", false)
+      val lockoutReason = root.optString("lockoutMessage", root.optString("lockoutReason", "")).trim()
+        .takeIf { it.isNotEmpty() }
+
+      val highlights = mutableListOf<WhatsNewHighlight>()
+      val highlightsArr = root.optJSONArray("whatsNewHighlights") ?: root.optJSONArray("highlights")
+      if (highlightsArr != null) {
+        for (i in 0 until highlightsArr.length()) {
+          val obj = highlightsArr.optJSONObject(i) ?: continue
+          val hTitle = obj.optString("title", "").trim()
+          val hDesc = obj.optString("description", "").trim()
+          val catRaw = obj.optString("category", "NEW").uppercase(Locale.US)
+          val cat = WhatsNewCategory.entries.firstOrNull { it.name == catRaw } ?: WhatsNewCategory.NEW
+          if (hTitle.isNotEmpty()) {
+            highlights += WhatsNewHighlight(title = hTitle, description = hDesc, category = cat)
+          }
+        }
+      }
+
+      return RemoteManifestMeta(
+        presets = presets,
+        minSupportedBuildNumber = minBuild,
+        forceUpdate = force,
+        lockoutReason = lockoutReason,
+        highlights = highlights,
+      )
+    }
+
     fun parseReleaseNotesBullets(body: String): List<String> {
       return body.lineSequence()
         .map { it.trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("Built from commit", ignoreCase = true) }
+        .filter {
+          it.isNotEmpty() &&
+            !it.startsWith("#") &&
+            !it.startsWith("Built from commit", ignoreCase = true) &&
+            !MIN_BUILD_REGEX.matches(it) &&
+            !FORCE_UPDATE_REGEX.matches(it)
+        }
         .map { line -> line.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim() }
         .filter { it.isNotEmpty() }
         .distinct()
@@ -254,11 +512,63 @@ class GitHubUpdateChecker(context: Context) {
         .toList()
     }
 
+    fun parseWhatsNewHighlights(bullets: List<String>): List<WhatsNewHighlight> {
+      if (bullets.isEmpty()) return defaultWhatsNewHighlights()
+      return bullets.map { raw ->
+        val trimmed = raw.trim()
+        val splitIdx = trimmed.indexOf(':')
+        val title = if (splitIdx in 3..42) trimmed.substring(0, splitIdx).trim() else trimmed.take(48)
+        val desc = if (splitIdx in 3..42) {
+          trimmed.substring(splitIdx + 1).trim().ifEmpty { trimmed }
+        } else {
+          trimmed
+        }
+        val lower = trimmed.lowercase(Locale.US)
+        val cat = when {
+          lower.contains("fx") || lower.contains("anime") || lower.contains("look") || lower.contains("color") -> WhatsNewCategory.FX
+          lower.contains("60fps") || lower.contains("smooth") || lower.contains("speed") || lower.contains("render") || lower.contains("stutter") -> WhatsNewCategory.PERFORMANCE
+          lower.contains("engine") || lower.contains("node") || lower.contains("beat") || lower.contains("ai") || lower.contains("compound") -> WhatsNewCategory.ENGINE
+          lower.contains("fix") || lower.contains("layout") || lower.contains("ui") || lower.contains("polish") -> WhatsNewCategory.POLISH
+          else -> WhatsNewCategory.NEW
+        }
+        WhatsNewHighlight(title = title, description = desc, category = cat)
+      }
+    }
+
     fun defaultChangelogBullets(): List<String> = listOf(
       "Unified 1-Engine Studio: All anime looks, 60 FX, speed curves, camera, ripple, color, and node graphs work together inside one offline studio.",
       "60fps Smooth Playback & UI: Decoupled VSync playhead engine eliminates video stutter and full-screen recompositions.",
-      "CapCut-Simple Layout: Unobstructed monitor, single Play/Undo transport bar, inline timeline + button, and bottom navigation.",
-      "Startup Loading Screen & In-App Update Sync: Smooth studio splash initialization and instant preset/changelog sync.",
+      "Smart Beat, Multi-Clip & AI Studio: Auto beat cutting, subject cutout, frame interpolation, freeze studio, and compound clips ready on mobile.",
+      "Auto-Update & Version Shield: Instant in-app pack sync, live release alerts, and version protection keep every edit safe.",
     )
+
+    fun defaultWhatsNewHighlights(): List<WhatsNewHighlight> = listOf(
+      WhatsNewHighlight(
+        title = "Unified Pro Editing Engine",
+        description = "Anime looks, 60+ visual FX, velocity curves, node graphs, and compound clips work seamlessly together.",
+        category = WhatsNewCategory.ENGINE,
+      ),
+      WhatsNewHighlight(
+        title = "Silky 60fps Playback & Scrubbing",
+        description = "VSync-decoupled timeline playhead and smart frame caching keep audio & video playback smooth.",
+        category = WhatsNewCategory.PERFORMANCE,
+      ),
+      WhatsNewHighlight(
+        title = "Auto Beat Cut, Freeze & Reverse Studio",
+        description = "Snap edits to musical downbeats, animate freeze frames, and flip video/audio independently.",
+        category = WhatsNewCategory.FX,
+      ),
+      WhatsNewHighlight(
+        title = "Instant Update Alerts & Celebrations",
+        description = "Live GitHub release detection, preset pack syncing, and safer version enforcement out of the box.",
+        category = WhatsNewCategory.NEW,
+      ),
+    )
+
+    fun formatApkSize(bytes: Long): String {
+      if (bytes <= 0L) return ""
+      val mb = bytes / (1024.0 * 1024.0)
+      return String.format(Locale.US, "%.1f MB", mb)
+    }
   }
 }
