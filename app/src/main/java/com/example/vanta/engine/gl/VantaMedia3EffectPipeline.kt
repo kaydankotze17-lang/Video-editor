@@ -11,51 +11,109 @@ import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.RgbFilter
 import com.example.vanta.core.model.AnimeTransitionStyle
 import com.example.vanta.core.model.CompositorNodeType
+import com.example.vanta.core.model.KeyframedProperty
 import com.example.vanta.core.model.TimelineClip
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.engine.anime.TikTokAnimeEngine
 import com.example.vanta.engine.camera.CameraEngine
 import com.example.vanta.engine.fx.CreativeFxEngine
+import com.example.vanta.engine.fx.VantaFxStackEvaluator
 import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.engine.nodes.NodeMotionEvaluator
+import com.example.vanta.engine.timeline.TimelineEngine
 import kotlin.math.abs
 
+data class ExportTransformSample(
+  val translateX: Float,
+  val translateY: Float,
+  val scaleX: Float,
+  val scaleY: Float,
+  val rotationDeg: Float,
+)
+
 /**
- * Builds unified Media3 GPU Video Effects from a TimelineClip's Camera, Color,
+ * Builds unified Media3 GPU Video Effects from a TimelineClip's Keyframes, Camera, Color,
  * Quality, Ripple, FX Stack, TikTok Anime FX, Node Motion Studio Graph,
  * Perspective Warp, Relighting, and Creative FX Studios so preview and export match.
  */
 @OptIn(UnstableApi::class)
 object VantaMedia3EffectPipeline {
 
-  fun buildEffectsForClip(clip: TimelineClip): List<Effect> {
-    val effects = mutableListOf<Effect>()
-    val durationUs = Timebase.ticksToMillis(clip.timelineDurationTicks).coerceAtLeast(100L) * 1000L
-
-    // 1. Unified Camera + Transform + Anime + Node Motion + CreativeFx + 4-Corner Perspective Warp
+  fun hasDynamicTransform(clip: TimelineClip): Boolean {
     val tr = clip.transform
     val rig = clip.camera
     val anime = clip.animeFx
     val cfx = clip.creativeFx
+    val hasMotionKeyframes = clip.keyframes.any {
+      it.property == KeyframedProperty.POSITION_X ||
+        it.property == KeyframedProperty.POSITION_Y ||
+        it.property == KeyframedProperty.SCALE ||
+        it.property == KeyframedProperty.ROTATION
+    }
     val hasMotionNodes = clip.nodeGraph.nodes.any {
       !it.isBypassed && it.type != CompositorNodeType.FOOTAGE_INPUT && it.type != CompositorNodeType.OUTPUT
+    }
+    val hasMotionFx = clip.effects.any {
+      it.isEnabled && (it.fxId.startsWith("cam_") || it.fxId.startsWith("trn_") ||
+        it.fxId.startsWith("vel_") || it.fxId == "dst_twitch")
     }
     val hasAnimeMotion = anime.introTransition != AnimeTransitionStyle.NONE ||
       anime.beatPulseStrength > 0.01f
     val hasCreativeMotion = cfx.zoom3d.enabled || cfx.autoShake.enabled ||
       cfx.autoParallax.enabled || cfx.impactStudio.enabled || clip.perspectiveWarp.enabled
-    val hasDynamicTransform = tr.positionX != 0f || tr.positionY != 0f ||
+    return hasMotionKeyframes ||
+      tr.positionX != 0f || tr.positionY != 0f ||
       tr.scale != 1f || tr.rotationDeg != 0f ||
       rig.preset.name != "NONE" || rig.shakeIntensity > 0.001f ||
       rig.zoom != 1f || rig.panX != 0f || rig.panY != 0f || rig.rollDeg != 0f ||
-      hasMotionNodes || hasAnimeMotion || hasCreativeMotion
+      hasMotionNodes || hasMotionFx || hasAnimeMotion || hasCreativeMotion
+  }
 
-    if (hasDynamicTransform) {
+  fun evaluateExportTransformAtNormT(clip: TimelineClip, normT: Float): ExportTransformSample {
+    val t = normT.coerceIn(0f, 1f)
+    val relTick = (t * clip.timelineDurationTicks.toFloat()).toLong()
+    val timelineTick = clip.timelineStartTicks + relTick
+
+    val kfPosX = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.POSITION_X, timelineTick)
+    val kfPosY = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.POSITION_Y, timelineTick)
+    val kfScale = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.SCALE, timelineTick)
+    val kfRot = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.ROTATION, timelineTick)
+
+    val cam = CameraEngine.evaluate(clip.camera, t, clip.speed)
+    val nodeFrame = NodeMotionEvaluator.evaluate(clip.nodeGraph, t)
+    val animeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, t)
+    val creativeFrame = CreativeFxEngine.evaluate(clip, t)
+    val fxStack = VantaFxStackEvaluator.evaluate(clip, t)
+
+    val totalScaleX = (kfScale * cam.scale * nodeFrame.scaleX * nodeFrame.perspectiveScale *
+      animeFrame.scaleMult * creativeFrame.scaleX * fxStack.scaleMult).coerceIn(0.2f, 4.5f)
+    val totalScaleY = (kfScale * cam.scale * nodeFrame.scaleY * nodeFrame.perspectiveScale *
+      animeFrame.scaleMult * creativeFrame.scaleY * fxStack.scaleMult).coerceIn(0.2f, 4.5f)
+    val totalRot = kfRot + cam.rollDeg + nodeFrame.rollZDeg +
+      animeFrame.rotationDeltaDeg + creativeFrame.rotationDeg + fxStack.rotationDeg
+    val totalTx = kfPosX + cam.translateX + nodeFrame.translateX +
+      animeFrame.translateX + creativeFrame.translateX + fxStack.translateX
+    val totalTy = kfPosY + cam.translateY + nodeFrame.translateY +
+      animeFrame.translateY + creativeFrame.translateY + fxStack.translateY
+
+    return ExportTransformSample(
+      translateX = totalTx,
+      translateY = totalTy,
+      scaleX = totalScaleX,
+      scaleY = totalScaleY,
+      rotationDeg = totalRot,
+    )
+  }
+
+  fun buildEffectsForClip(clip: TimelineClip): List<Effect> {
+    val effects = mutableListOf<Effect>()
+    val durationUs = Timebase.ticksToMillis(clip.timelineDurationTicks).coerceAtLeast(100L) * 1000L
+
+    // 1. Unified Keyframes + Camera + Transform + Anime + Node Motion + FX Stack + CreativeFx + 4-Corner Perspective Warp
+    if (hasDynamicTransform(clip)) {
       effects += MatrixTransformation { presentationTimeUs ->
         val normT = (presentationTimeUs.toFloat() / durationUs.toFloat()).coerceIn(0f, 1f)
-        val cam = CameraEngine.evaluate(rig, normT, clip.speed)
-        val nodeFrame = NodeMotionEvaluator.evaluate(clip.nodeGraph, normT)
-        val animeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, normT)
+        val sample = evaluateExportTransformAtNormT(clip, normT)
         val creativeFrame = CreativeFxEngine.evaluate(clip, normT)
 
         Matrix().apply {
@@ -70,70 +128,78 @@ object VantaMedia3EffectPipeline {
             )
             setPolyToPoly(src, 0, dst, 0, 4)
           }
-          val totalScaleX = (tr.scale * cam.scale * nodeFrame.scaleX * nodeFrame.perspectiveScale *
-            animeFrame.scaleMult * creativeFrame.scaleX).coerceIn(0.2f, 4.5f)
-          val totalScaleY = (tr.scale * cam.scale * nodeFrame.scaleY * nodeFrame.perspectiveScale *
-            animeFrame.scaleMult * creativeFrame.scaleY).coerceIn(0.2f, 4.5f)
-          postScale(totalScaleX, totalScaleY)
-          postRotate(
-            tr.rotationDeg + cam.rollDeg + nodeFrame.rollZDeg +
-              animeFrame.rotationDeltaDeg + creativeFrame.rotationDeg,
-          )
-          val nx = (tr.positionX + cam.translateX + nodeFrame.translateX +
-            animeFrame.translateX + creativeFrame.translateX) / 540f
-          val ny = -(tr.positionY + cam.translateY + nodeFrame.translateY +
-            animeFrame.translateY + creativeFrame.translateY) / 540f
+          postScale(sample.scaleX, sample.scaleY)
+          postRotate(sample.rotationDeg)
+          val nx = sample.translateX / 540f
+          val ny = -sample.translateY / 540f
           postTranslate(nx, ny)
         }
       }
     }
 
-    // 2. Color Studio + Relighting + Anime Manga/Flash + Node Motion Color Grading
+    // 2. Color Studio + Keyframed Color + FX Stack Color + Node Motion Color Grading
     val col = clip.color
-    val midNodeFrame = NodeMotionEvaluator.evaluate(clip.nodeGraph, 0.25f)
-    val midAnimeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, 0.08f)
-    val compiledStack = NodeCompositorEngine.compileGraphToEffects(clip).filter { it.isEnabled }
-    val flashBoost = maxOf(
-      compiledStack
-        .filter { it.fxId == "lit_white_flash" || it.fxId == "lit_energy_burst" }
-        .maxOfOrNull { it.intensity * it.opacity } ?: 0f,
-      midNodeFrame.whiteFlash,
-      midNodeFrame.rgbFlash * 0.7f,
-      midAnimeFrame.flashBoost * 0.65f,
-    )
-    val relightBoost = if (clip.relighting.enabled) {
-      clip.relighting.exposureBoost * 0.3f + clip.relighting.shadowRecovery * 0.15f
-    } else 0f
-
-    val brightnessOffset = ((col.exposure + midNodeFrame.exposureDelta) * 0.25f +
-      flashBoost * 0.35f + relightBoost - anime.vhsRetro * 0.04f).coerceIn(-0.9f, 0.9f)
-    if (abs(brightnessOffset) > 0.01f) {
-      effects += Brightness(brightnessOffset)
+    val anime = clip.animeFx
+    val cfx = clip.creativeFx
+    val hasDynamicColor = clip.keyframes.any {
+      it.property == KeyframedProperty.EXPOSURE ||
+        it.property == KeyframedProperty.CONTRAST ||
+        it.property == KeyframedProperty.SATURATION
+    } || clip.nodeGraph.nodes.any {
+      !it.isBypassed && it.type in setOf(
+        CompositorNodeType.COLOR_CORRECTION,
+        CompositorNodeType.GRADIENT_MAP,
+        CompositorNodeType.SHARPEN,
+      )
+    } || clip.effects.any {
+      it.isEnabled && (it.fxId.startsWith("cc_") || it.fxId == "lit_flicker" || it.fxId == "lit_neon_glow")
     }
 
-    val impactContrast = if (cfx.impactStudio.enabled) 0.3f else 0f
-    val contrastOffset = ((col.contrast * midNodeFrame.contrastMult * (1f + anime.mangaInk * 0.28f + impactContrast)) - 1.0f)
-      .coerceIn(-0.8f, 0.95f)
-    if (abs(contrastOffset) > 0.01f) {
-      effects += Contrast(contrastOffset)
+    if (!hasDynamicColor) {
+      val midAnimeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, 0.08f)
+      val relightBoost = if (clip.relighting.enabled) {
+        clip.relighting.exposureBoost * 0.3f + clip.relighting.shadowRecovery * 0.15f
+      } else 0f
+      val brightnessOffset = (col.exposure * 0.25f +
+        midAnimeFrame.flashBoost * 0.2f + relightBoost - anime.vhsRetro * 0.04f).coerceIn(-0.9f, 0.9f)
+      if (abs(brightnessOffset) > 0.01f) {
+        effects += Brightness(brightnessOffset)
+      }
+
+      val impactContrast = if (cfx.impactStudio.enabled) 0.3f else 0f
+      val contrastOffset = ((col.contrast * (1f + anime.mangaInk * 0.28f + impactContrast)) - 1.0f)
+        .coerceIn(-0.8f, 0.95f)
+      if (abs(contrastOffset) > 0.01f) {
+        effects += Contrast(contrastOffset)
+      }
+
+      val effectiveSat = (col.saturation * (1f - anime.mangaInk * 0.35f)).coerceIn(0f, 2.2f)
+      val satDelta = ((effectiveSat - 1.0f) * 100f + col.vibrance * 40f).coerceIn(-100f, 100f)
+      val hueDelta = col.hueShift.coerceIn(-180f, 180f)
+      if (abs(satDelta) > 0.5f || abs(hueDelta) > 0.5f) {
+        effects += HslAdjustment.Builder()
+          .adjustSaturation(satDelta)
+          .adjustHue(hueDelta)
+          .build()
+      }
+      if (effectiveSat <= 0.02f) {
+        effects += RgbFilter.createGrayscaleFilter()
+      }
+    } else {
+      // Hue shift and vibrance are handled cleanly via HSL when dynamic exposure/contrast/sat run in GL
+      val hueDelta = col.hueShift.coerceIn(-180f, 180f)
+      val vibDelta = (col.vibrance * 40f).coerceIn(-100f, 100f)
+      if (abs(hueDelta) > 0.5f || abs(vibDelta) > 0.5f) {
+        effects += HslAdjustment.Builder()
+          .adjustSaturation(vibDelta)
+          .adjustHue(hueDelta)
+          .build()
+      }
     }
 
-    val effectiveSat = (col.saturation * midNodeFrame.saturationMult * (1f - anime.mangaInk * 0.35f)).coerceIn(0f, 2.2f)
-    val satDelta = ((effectiveSat - 1.0f) * 100f + col.vibrance * 40f).coerceIn(-100f, 100f)
-    val hueDelta = col.hueShift.coerceIn(-180f, 180f)
-    if (abs(satDelta) > 0.5f || abs(hueDelta) > 0.5f) {
-      effects += HslAdjustment.Builder()
-        .adjustSaturation(satDelta)
-        .adjustHue(hueDelta)
-        .build()
-    }
-
-    if (effectiveSat <= 0.02f) {
-      effects += RgbFilter.createGrayscaleFilter()
-    }
-
-    // 3. Custom OpenGL ES 2.0 Shader Program for Glitch, Light Leak, Impact Invert, Ripple, Borders, Relight
-    val customGl = VantaGlFrameEffect(clip)
+    // 3. Custom OpenGL ES 2.0 Shader Program for per-frame Keyframed Color/Opacity, Glitch,
+    // Glow, Flash, Vignette, Halftone, Light Rays, Ripple, Borders, Relight
+    val customGl = VantaGlFrameEffect(clip, handleDynamicColorInGl = hasDynamicColor)
     if (!customGl.isNoOp(1920, 1080)) {
       effects += customGl
     }

@@ -94,7 +94,7 @@ class VantaExportEngine(private val context: Context) {
 
       val mediaItemBuilder = MediaItem.Builder().setUri(asset.uriString.toUri())
       if (asset.type == MediaType.IMAGE || clip.isFreezeFrame) {
-        mediaItemBuilder.setImageDurationMs(Timebase.ticksToMillis(clip.timelineDurationTicks).coerceAtLeast(500L))
+        mediaItemBuilder.setImageDurationMs(Timebase.ticksToMillis(clip.timelineDurationTicks).coerceAtLeast(100L))
       } else {
         mediaItemBuilder.setClippingConfiguration(
           MediaItem.ClippingConfiguration.Builder()

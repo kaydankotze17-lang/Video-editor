@@ -24,6 +24,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -35,6 +41,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -317,6 +325,8 @@ fun EffectsHubPanel(
             onUpdateEffect = onUpdateEffect,
             onRemoveEffect = onRemoveEffect,
             onMoveEffect = onMoveEffect,
+            onUpdateNode = onUpdateNode,
+            onRemoveNodes = onRemoveNodes,
             onCopyStack = onCopyStack,
             onPasteStack = onPasteStack,
             onApplyAnimePreset = onApplyAnimePreset,
@@ -453,6 +463,8 @@ private fun UnifiedOfflineLibraryView(
   onUpdateEffect: (String, (ClipEffectItem) -> ClipEffectItem) -> Unit,
   onRemoveEffect: (String) -> Unit,
   onMoveEffect: (String, Int) -> Unit,
+  onUpdateNode: (String, (CompositorNode) -> CompositorNode) -> Unit,
+  onRemoveNodes: (Set<String>) -> Unit,
   onCopyStack: () -> Unit,
   onPasteStack: () -> Unit,
   onApplyAnimePreset: (AnimeStylePreset) -> Unit,
@@ -663,11 +675,34 @@ private fun UnifiedOfflineLibraryView(
       } else {
         LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
           items(compiled, key = { it.id }) { fx ->
+            val srcNodeId = fx.sourceNodeId
+            val sourceNode = srcNodeId?.let { nid -> clip.nodeGraph.nodes.firstOrNull { it.id == nid } }
+            val effectiveEnabled = if (sourceNode != null) !sourceNode.isBypassed else fx.isEnabled
+            val effectiveIntensity = sourceNode?.intensity ?: fx.intensity
             ActiveEffectStackRow(
-              fx = fx,
+              fx = fx.copy(isEnabled = effectiveEnabled, intensity = effectiveIntensity),
+              onToggleEnabled = {
+                if (srcNodeId != null) {
+                  onUpdateNode(srcNodeId) { it.copy(isBypassed = !it.isBypassed) }
+                } else {
+                  onUpdateEffect(fx.id) { it.copy(isEnabled = !it.isEnabled) }
+                }
+              },
               onMove = { d -> onMoveEffect(fx.id, d) },
-              onRemove = { onRemoveEffect(fx.id) },
-              onIntensityChange = { v -> onUpdateEffect(fx.id) { it.copy(intensity = v) } },
+              onRemove = {
+                if (srcNodeId != null) {
+                  onRemoveNodes(setOf(srcNodeId))
+                } else {
+                  onRemoveEffect(fx.id)
+                }
+              },
+              onIntensityChange = { v ->
+                if (srcNodeId != null) {
+                  onUpdateNode(srcNodeId) { it.copy(intensity = v) }
+                } else {
+                  onUpdateEffect(fx.id) { it.copy(intensity = v) }
+                }
+              },
             )
           }
         }
@@ -730,6 +765,7 @@ private fun UnifiedOfflineLibraryView(
 @Composable
 private fun ActiveEffectStackRow(
   fx: ClipEffectItem,
+  onToggleEnabled: () -> Unit,
   onMove: (Int) -> Unit,
   onRemove: () -> Unit,
   onIntensityChange: (Float) -> Unit,
@@ -739,13 +775,15 @@ private fun ActiveEffectStackRow(
       .fillMaxWidth()
       .background(VantaColors.StudioCanvas, RoundedCornerShape(10.dp))
       .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(10.dp))
-      .padding(8.dp),
+      .padding(8.dp)
+      .testTag("active_fx_${fx.id}"),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+      FxVisualPreviewSwatch(fxId = fx.fxId, accentColor = VantaColors.AccentBlue)
       Text(
         text = fx.name,
         style = MaterialTheme.typography.titleSmall,
@@ -754,21 +792,33 @@ private fun ActiveEffectStackRow(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      IconButton(onClick = onToggleEnabled, modifier = Modifier.size(28.dp)) {
+        Icon(
+          imageVector = if (fx.isEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+          contentDescription = if (fx.isEnabled) "Bypass FX" else "Enable FX",
+          tint = if (fx.isEnabled) VantaColors.AccentBlue else VantaColors.SilverMuted,
+          modifier = Modifier.size(15.dp),
+        )
+      }
       if (fx.sourceNodeId == null) {
-        IconButton(onClick = { onMove(-1) }, modifier = Modifier.size(24.dp)) {
+        IconButton(onClick = { onMove(-1) }, modifier = Modifier.size(28.dp)) {
           Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
         }
-        IconButton(onClick = { onMove(1) }, modifier = Modifier.size(24.dp)) {
+        IconButton(onClick = { onMove(1) }, modifier = Modifier.size(28.dp)) {
           Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", tint = VantaColors.SilverSecondary, modifier = Modifier.size(14.dp))
         }
-        IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
-          Icon(Icons.Default.Close, contentDescription = "Remove FX", tint = VantaColors.WarningRed, modifier = Modifier.size(14.dp))
-        }
+      }
+      IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+        Icon(Icons.Default.Close, contentDescription = "Remove FX", tint = VantaColors.WarningRed, modifier = Modifier.size(14.dp))
       }
     }
-    if (fx.sourceNodeId == null) {
-      CompactSlider("Intensity", "${(fx.intensity * 100).toInt()}%", fx.intensity, 0f..1f, onIntensityChange)
-    }
+    CompactSlider(
+      label = "Intensity",
+      valueText = "${(fx.intensity * 100).toInt()}%",
+      value = fx.intensity,
+      range = 0f..1.25f,
+      onValueChange = onIntensityChange,
+    )
   }
 }
 
@@ -804,7 +854,7 @@ private fun UnifiedEffectRow(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(accentColor))
+    FxVisualPreviewSwatch(fxId = title.lowercase(), accentColor = accentColor)
     Column(modifier = Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, color = VantaColors.SilverPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -864,6 +914,7 @@ private fun UnifiedFxCatalogRow(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    FxVisualPreviewSwatch(fxId = entry.fxId, accentColor = VantaColors.AccentBlue)
     Column(modifier = Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(entry.name, style = MaterialTheme.typography.titleSmall, color = VantaColors.SilverPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -891,6 +942,76 @@ private fun UnifiedFxCatalogRow(
         style = VantaMonoSmallStyle,
         color = if (isImported) VantaColors.SavedGreen else VantaColors.AccentBlue,
       )
+    }
+  }
+}
+
+@Composable
+private fun FxVisualPreviewSwatch(
+  fxId: String,
+  accentColor: Color,
+) {
+  val key = fxId.lowercase()
+  Canvas(
+    modifier = Modifier
+      .size(30.dp)
+      .clip(RoundedCornerShape(7.dp))
+      .background(VantaColors.AppBackground)
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(7.dp)),
+  ) {
+    val w = size.width
+    val h = size.height
+    val cx = w / 2f
+    val cy = h / 2f
+    when {
+      "glow" in key || "bloom" in key || "aura" in key || "flash" in key -> {
+        drawRect(
+          brush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.9f), accentColor.copy(alpha = 0.45f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = w * 0.6f,
+          ),
+        )
+      }
+      "rgb" in key || "chromatic" in key || "glitch" in key -> {
+        drawRect(Color(0xFFEF4444).copy(alpha = 0.65f), topLeft = Offset(w * 0.14f, h * 0.22f), size = Size(w * 0.52f, h * 0.52f))
+        drawRect(Color(0xFF06B6D4).copy(alpha = 0.65f), topLeft = Offset(w * 0.34f, h * 0.28f), size = Size(w * 0.52f, h * 0.52f))
+      }
+      "ripple" in key || "shockwave" in key || "wave" in key || "liquid" in key -> {
+        drawCircle(accentColor, radius = w * 0.18f, center = Offset(cx, cy), style = Stroke(1.4.dp.toPx()))
+        drawCircle(Color.White.copy(alpha = 0.6f), radius = w * 0.34f, center = Offset(cx, cy), style = Stroke(1.1.dp.toPx()))
+      }
+      "halftone" in key || "manga" in key || "grain" in key || "crt" in key -> {
+        for (ix in 0..2) {
+          for (iy in 0..2) {
+            drawCircle(accentColor.copy(alpha = 0.85f), radius = 1.6.dp.toPx(), center = Offset(w * (0.24f + ix * 0.26f), h * (0.24f + iy * 0.26f)))
+          }
+        }
+      }
+      "vel" in key || "speed" in key || "slow" in key || "rev" in key -> {
+        val path = Path().apply {
+          moveTo(w * 0.14f, h * 0.78f)
+          cubicTo(w * 0.4f, h * 0.75f, w * 0.55f, h * 0.22f, w * 0.86f, h * 0.24f)
+        }
+        drawPath(path, color = accentColor, style = Stroke(width = 2.dp.toPx()))
+      }
+      "vignette" in key || "dark" in key -> {
+        drawRect(
+          brush = Brush.radialGradient(
+            colors = listOf(accentColor.copy(alpha = 0.35f), Color.Black),
+            center = Offset(cx, cy),
+            radius = w * 0.65f,
+          ),
+        )
+      }
+      else -> {
+        drawRect(
+          brush = Brush.linearGradient(
+            colors = listOf(accentColor.copy(alpha = 0.75f), VantaColors.PanelHeader),
+          ),
+        )
+        drawCircle(Color.White.copy(alpha = 0.85f), radius = 2.6.dp.toPx(), center = Offset(cx, cy))
+      }
     }
   }
 }

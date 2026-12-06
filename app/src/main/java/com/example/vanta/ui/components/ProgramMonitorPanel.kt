@@ -103,6 +103,9 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.runtime.State
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vanta.core.model.AnimeTransitionStyle
@@ -110,12 +113,14 @@ import com.example.vanta.core.model.CameraMovementPreset
 import com.example.vanta.core.model.ClipEffectItem
 import com.example.vanta.core.model.ClipTransform
 import com.example.vanta.core.model.EvaluatedClipState
+import com.example.vanta.core.model.KeyframedProperty
 import com.example.vanta.core.model.MediaAsset
 import com.example.vanta.core.model.TimelineClip
 import com.example.vanta.core.model.TimelineMarker
 import com.example.vanta.core.model.TimelineTrack
 import com.example.vanta.core.time.RationalRate
 import com.example.vanta.engine.anime.TikTokAnimeEngine
+import com.example.vanta.engine.fx.VantaFxStackEvaluator
 import com.example.vanta.engine.timeline.TimelineEngine
 import kotlinx.coroutines.flow.StateFlow
 
@@ -135,6 +140,10 @@ fun ProgramMonitorPanel(
   onToggleMonitorExpanded: () -> Unit,
   onUpdateCompareSplit: (Float) -> Unit = {},
   onUpdatePerspectiveWarp: ((com.example.vanta.core.model.PerspectiveWarpConfig) -> com.example.vanta.core.model.PerspectiveWarpConfig) -> Unit = {},
+  onToggleQuickKeyframeMain: () -> Unit = {},
+  onToggleQuickKeyframePosition: () -> Unit = {},
+  onToggleQuickKeyframeProperty: (KeyframedProperty) -> Unit = {},
+  onJumpAdjacentKeyframe: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val seq = state.project.activeSequence
@@ -171,7 +180,7 @@ fun ProgramMonitorPanel(
           val compiledFx = remember(clip.id, clip.effects, clip.nodeGraph) {
             if (applyFx) NodeCompositorEngine.compileGraphToEffects(clip) else emptyList()
           }
-          val hasDynamicAnim = remember(clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph, clip.creativeFx) {
+            val hasDynamicAnim = remember(clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph, clip.creativeFx, compiledFx) {
             clip.keyframes.isNotEmpty() ||
               clip.camera.preset != CameraMovementPreset.NONE ||
               clip.camera.shakeIntensity > 0f ||
@@ -182,6 +191,7 @@ fun ProgramMonitorPanel(
               clip.creativeFx.autoShake.enabled ||
               clip.creativeFx.autoParallax.enabled ||
               clip.creativeFx.impactStudio.enabled ||
+              compiledFx.any { it.isEnabled } ||
               clip.nodeGraph.nodes.size > 2
           }
           val resScale = state.previewResolution.scaleFactor
@@ -253,6 +263,14 @@ fun ProgramMonitorPanel(
               }
             }
 
+          val hasDynamicColor = remember(clip.id, clip.keyframes, clip.effects, clip.nodeGraph) {
+            clip.keyframes.any {
+              it.property == KeyframedProperty.EXPOSURE ||
+                it.property == KeyframedProperty.CONTRAST ||
+                it.property == KeyframedProperty.SATURATION
+            } || clip.effects.any { it.isEnabled } || clip.nodeGraph.nodes.size > 2
+          }
+
           when (asset.type) {
             MediaType.VIDEO -> {
               PlayerSurface(
@@ -260,18 +278,53 @@ fun ProgramMonitorPanel(
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 modifier = layerMod,
               )
-              VideoColorPreviewOverlay(color = col)
+              if (applyFx) {
+                LiveVideoColorPreviewOverlay(
+                  clip = clip,
+                  asset = asset,
+                  track = visualState.track,
+                  markers = seq.markers,
+                  fallbackColor = col,
+                  isDynamic = hasDynamicColor,
+                  liveTickState = liveTickState,
+                )
+              }
             }
             MediaType.IMAGE -> {
+              val dynamicColor = if (applyFx && hasDynamicColor) {
+                val tick = liveTickState.value
+                TimelineEngine.evaluateClip(clip, asset, visualState.track, tick, asset.waveformPeaks, seq.markers).color
+              } else {
+                col
+              }
               AsyncImage(
                 model = asset.uriString.toUri(),
                 contentDescription = clip.label,
                 contentScale = ContentScale.Fit,
-                colorFilter = ColorFilter.colorMatrix(buildColorMatrix(col)),
+                colorFilter = ColorFilter.colorMatrix(buildColorMatrix(dynamicColor)),
                 modifier = layerMod,
               )
             }
             MediaType.AUDIO -> Unit
+          }
+
+          if (asset.id in state.missingMediaAssetIds) {
+            Row(
+              modifier = Modifier
+                .align(Alignment.Center)
+                .background(VantaColors.AppBackground.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
+                .border(1.dp, VantaColors.MarkerAmber, RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(Icons.Default.WarningAmber, contentDescription = "Missing Media", tint = VantaColors.MarkerAmber, modifier = Modifier.size(16.dp))
+              Text(
+                text = "Media offline — relink in Files",
+                style = MaterialTheme.typography.labelSmall,
+                color = VantaColors.MarkerAmber,
+              )
+            }
           }
 
           if (applyFx) {
@@ -573,6 +626,262 @@ fun ProgramMonitorPanel(
         }
       }
     }
+
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
+
+    // Compact Quick Keyframe Toolbar directly underneath the video preview & transport
+    QuickKeyframeToolbar(
+      targetClip = state.primarySelectedClip,
+      liveTickState = liveTickState,
+      frameRate = seq.frameRate,
+      onToggleMain = onToggleQuickKeyframeMain,
+      onTogglePosition = onToggleQuickKeyframePosition,
+      onToggleProperty = onToggleQuickKeyframeProperty,
+      onJumpAdjacent = onJumpAdjacentKeyframe,
+    )
+  }
+}
+
+@Composable
+private fun QuickKeyframeToolbar(
+  targetClip: TimelineClip?,
+  liveTickState: State<Long>,
+  frameRate: RationalRate,
+  onToggleMain: () -> Unit,
+  onTogglePosition: () -> Unit,
+  onToggleProperty: (KeyframedProperty) -> Unit,
+  onJumpAdjacent: (Boolean) -> Unit,
+) {
+  val liveTick = liveTickState.value
+  val quickProps = remember {
+    listOf(
+      KeyframedProperty.POSITION_X,
+      KeyframedProperty.POSITION_Y,
+      KeyframedProperty.SCALE,
+      KeyframedProperty.ROTATION,
+      KeyframedProperty.OPACITY,
+    )
+  }
+  val hasAnyAtPlayhead = targetClip != null &&
+    TimelineEngine.hasAnyKeyframeAtTick(targetClip, liveTick, frameRate, quickProps)
+  val hasPosAtPlayhead = targetClip != null && (
+    TimelineEngine.hasKeyframeAtTick(targetClip, KeyframedProperty.POSITION_X, liveTick, frameRate) ||
+      TimelineEngine.hasKeyframeAtTick(targetClip, KeyframedProperty.POSITION_Y, liveTick, frameRate)
+    )
+  val hasScaleAtPlayhead = targetClip != null &&
+    TimelineEngine.hasKeyframeAtTick(targetClip, KeyframedProperty.SCALE, liveTick, frameRate)
+  val hasRotAtPlayhead = targetClip != null &&
+    TimelineEngine.hasKeyframeAtTick(targetClip, KeyframedProperty.ROTATION, liveTick, frameRate)
+  val hasOpacityAtPlayhead = targetClip != null &&
+    TimelineEngine.hasKeyframeAtTick(targetClip, KeyframedProperty.OPACITY, liveTick, frameRate)
+
+  val hasPosTrack = targetClip?.keyframes?.any {
+    it.property == KeyframedProperty.POSITION_X || it.property == KeyframedProperty.POSITION_Y
+  } == true
+  val hasScaleTrack = targetClip?.keyframes?.any { it.property == KeyframedProperty.SCALE } == true
+  val hasRotTrack = targetClip?.keyframes?.any { it.property == KeyframedProperty.ROTATION } == true
+  val hasOpacityTrack = targetClip?.keyframes?.any { it.property == KeyframedProperty.OPACITY } == true
+
+  val prevTick = targetClip?.let { TimelineEngine.findAdjacentKeyframeTick(it, liveTick, forward = false, frameRate) }
+  val nextTick = targetClip?.let { TimelineEngine.findAdjacentKeyframeTick(it, liveTick, forward = true, frameRate) }
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(44.dp)
+      .background(VantaColors.ElevatedSurface)
+      .horizontalScroll(rememberScrollState())
+      .padding(horizontal = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    // Prev Keyframe Button (44dp touch target)
+    Box(
+      modifier = Modifier
+        .size(width = 44.dp, height = 38.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (prevTick != null) VantaColors.PanelSurface else Color.Transparent)
+        .border(
+          1.dp,
+          if (prevTick != null) VantaColors.HairlineBorder else VantaColors.HairlineBorder.copy(alpha = 0.4f),
+          RoundedCornerShape(8.dp),
+        )
+        .clickable(enabled = prevTick != null) { onJumpAdjacent(false) }
+        .testTag("qk_prev_kf"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Icon(
+          Icons.Default.ChevronLeft,
+          contentDescription = "Previous Keyframe",
+          tint = if (prevTick != null) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.35f),
+          modifier = Modifier.size(16.dp),
+        )
+        KeyframeDiamondGlyph(active = prevTick != null, hasAny = prevTick != null, sizeDp = 7f)
+      }
+    }
+
+    // Main Keyframe Diamond Button (44dp touch target)
+    Box(
+      modifier = Modifier
+        .size(width = 46.dp, height = 38.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (hasAnyAtPlayhead) VantaColors.MarkerAmber.copy(alpha = 0.2f) else VantaColors.PanelSurface)
+        .border(
+          1.dp,
+          if (hasAnyAtPlayhead) VantaColors.MarkerAmber else VantaColors.HairlineBorder,
+          RoundedCornerShape(8.dp),
+        )
+        .clickable(enabled = targetClip != null, onClick = onToggleMain)
+        .testTag("qk_main_diamond"),
+      contentAlignment = Alignment.Center,
+    ) {
+      KeyframeDiamondGlyph(
+        active = hasAnyAtPlayhead,
+        hasAny = targetClip?.keyframes?.isNotEmpty() == true,
+        sizeDp = 11f,
+      )
+    }
+
+    // Position Shortcut
+    QuickKeyframeChip(
+      label = "Pos",
+      activeAtPlayhead = hasPosAtPlayhead,
+      hasTrackKeyframes = hasPosTrack,
+      enabled = targetClip != null,
+      tag = "qk_position",
+      onClick = onTogglePosition,
+    )
+    // Scale Shortcut
+    QuickKeyframeChip(
+      label = "Scale",
+      activeAtPlayhead = hasScaleAtPlayhead,
+      hasTrackKeyframes = hasScaleTrack,
+      enabled = targetClip != null,
+      tag = "qk_scale",
+      onClick = { onToggleProperty(KeyframedProperty.SCALE) },
+    )
+    // Rotation Shortcut
+    QuickKeyframeChip(
+      label = "Rot",
+      activeAtPlayhead = hasRotAtPlayhead,
+      hasTrackKeyframes = hasRotTrack,
+      enabled = targetClip != null,
+      tag = "qk_rotation",
+      onClick = { onToggleProperty(KeyframedProperty.ROTATION) },
+    )
+    // Opacity Shortcut
+    QuickKeyframeChip(
+      label = "Opacity",
+      activeAtPlayhead = hasOpacityAtPlayhead,
+      hasTrackKeyframes = hasOpacityTrack,
+      enabled = targetClip != null,
+      tag = "qk_opacity",
+      onClick = { onToggleProperty(KeyframedProperty.OPACITY) },
+    )
+
+    // Next Keyframe Button
+    Box(
+      modifier = Modifier
+        .size(width = 44.dp, height = 38.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (nextTick != null) VantaColors.PanelSurface else Color.Transparent)
+        .border(
+          1.dp,
+          if (nextTick != null) VantaColors.HairlineBorder else VantaColors.HairlineBorder.copy(alpha = 0.4f),
+          RoundedCornerShape(8.dp),
+        )
+        .clickable(enabled = nextTick != null) { onJumpAdjacent(true) }
+        .testTag("qk_next_kf"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        KeyframeDiamondGlyph(active = nextTick != null, hasAny = nextTick != null, sizeDp = 7f)
+        Icon(
+          Icons.Default.ChevronRight,
+          contentDescription = "Next Keyframe",
+          tint = if (nextTick != null) VantaColors.SilverPrimary else VantaColors.SilverMuted.copy(alpha = 0.35f),
+          modifier = Modifier.size(16.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun QuickKeyframeChip(
+  label: String,
+  activeAtPlayhead: Boolean,
+  hasTrackKeyframes: Boolean,
+  enabled: Boolean,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  val bg = when {
+    activeAtPlayhead -> VantaColors.MarkerAmber.copy(alpha = 0.18f)
+    hasTrackKeyframes -> VantaColors.AccentBlue.copy(alpha = 0.12f)
+    else -> VantaColors.PanelSurface
+  }
+  val border = when {
+    activeAtPlayhead -> VantaColors.MarkerAmber
+    hasTrackKeyframes -> VantaColors.AccentBlue.copy(alpha = 0.55f)
+    else -> VantaColors.HairlineBorder
+  }
+  val textColor = when {
+    !enabled -> VantaColors.SilverMuted.copy(alpha = 0.4f)
+    activeAtPlayhead -> VantaColors.MarkerAmber
+    else -> VantaColors.SilverPrimary
+  }
+
+  Row(
+    modifier = Modifier
+      .height(38.dp)
+      .clip(RoundedCornerShape(8.dp))
+      .background(bg)
+      .border(1.dp, border, RoundedCornerShape(8.dp))
+      .clickable(enabled = enabled, onClick = onClick)
+      .padding(horizontal = 10.dp)
+      .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+  ) {
+    KeyframeDiamondGlyph(active = activeAtPlayhead, hasAny = hasTrackKeyframes, sizeDp = 7f)
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      fontWeight = if (activeAtPlayhead) FontWeight.Bold else FontWeight.Medium,
+      color = textColor,
+    )
+  }
+}
+
+@Composable
+private fun KeyframeDiamondGlyph(active: Boolean, hasAny: Boolean, sizeDp: Float) {
+  val fillColor = when {
+    active -> VantaColors.MarkerAmber
+    hasAny -> VantaColors.AccentBlue
+    else -> Color.Transparent
+  }
+  val strokeColor = when {
+    active -> VantaColors.MarkerAmber
+    hasAny -> VantaColors.AccentBlue
+    else -> VantaColors.SilverSecondary
+  }
+  Canvas(modifier = Modifier.size(sizeDp.dp)) {
+    val halfW = size.width / 2f
+    val halfH = size.height / 2f
+    val path = androidx.compose.ui.graphics.Path().apply {
+      moveTo(halfW, 0f)
+      lineTo(size.width, halfH)
+      lineTo(halfW, size.height)
+      lineTo(0f, halfH)
+      close()
+    }
+    if (fillColor != Color.Transparent) {
+      drawPath(path, color = fillColor)
+    } else {
+      drawPath(path, color = strokeColor, style = Stroke(width = 1.4.dp.toPx()))
+    }
   }
 }
 
@@ -762,12 +1071,14 @@ private fun VantaPreviewFxOverlay(
       waveformPeaks = asset.waveformPeaks,
       markers = markers,
     )
+    val fxStack = VantaFxStackEvaluator.evaluate(clip, normT, activeEffects)
     val camFrame = CameraEngine.evaluate(clip.camera, normT, clip.speed)
     val nodeFrame = eval.nodeFrame
     val animeFrame = eval.animeFrame
     val rgbSplit = maxOf(
       camFrame.rgbSplitAmount,
       rgbFx?.intensity ?: 0f,
+      fxStack.rgbSplit,
       nodeFrame.rgbSplit,
       nodeFrame.chromaticAberration,
       animeFrame.glitchTear * 0.85f,
@@ -785,8 +1096,9 @@ private fun VantaPreviewFxOverlay(
     }
 
     // Colored Anime Aura / Domain Expansion Energy Rim
-    if (animeFx.auraIntensity > 0.02f) {
-      val auraAlpha = (animeFx.auraIntensity * (0.28f + 0.18f * animeFrame.beatPulse)).coerceIn(0f, 0.45f)
+    val auraAmt = maxOf(animeFx.auraIntensity, fxStack.animeAura * 0.85f)
+    if (auraAmt > 0.02f) {
+      val auraAlpha = (auraAmt * (0.28f + 0.18f * animeFrame.beatPulse)).coerceIn(0f, 0.45f)
       drawRect(
         brush = Brush.radialGradient(
           colors = listOf(Color.Transparent, auraColor.copy(alpha = auraAlpha)),
@@ -796,13 +1108,16 @@ private fun VantaPreviewFxOverlay(
       )
       drawRect(
         color = auraColor.copy(alpha = (auraAlpha * 1.15f).coerceIn(0f, 0.7f)),
-        style = Stroke(width = (3f + animeFx.auraIntensity * 5f).dp.toPx()),
+        style = Stroke(width = (3f + auraAmt * 5f).dp.toPx()),
       )
     }
 
-    // Ripple & Node Shockwave concentric wavefront visualization
+    // Ripple & Node & FX Shockwave concentric wavefront visualization
     val waveStrength = maxOf(
       if (ripple.enabled) ripple.strength else 0f,
+      fxStack.ripple,
+      fxStack.shockwave,
+      fxStack.waveWarp * 0.85f,
       nodeFrame.rippleAmount,
       nodeFrame.shockwaveAmount,
       nodeFrame.waveWarpAmount * 0.8f,
@@ -812,7 +1127,7 @@ private fun VantaPreviewFxOverlay(
       val wcy = (if (ripple.enabled) ripple.centerY else 0.5f) * h
       val maxR = (if (ripple.enabled) ripple.radius else 0.7f) * maxOf(w, h) * 0.65f
       val phase = (normT * (if (ripple.enabled) ripple.speed else 4f) * 3f) % 1f
-      val ringCount = if (nodeFrame.shockwaveAmount > 0.05f) 3 else 5
+      val ringCount = if (maxOf(nodeFrame.shockwaveAmount, fxStack.shockwave) > 0.05f) 3 else 5
       for (i in 0 until ringCount) {
         val frac = ((i.toFloat() / ringCount.toFloat()) + phase) % 1f
         val r = (frac * maxR).coerceAtLeast(4f)
@@ -862,13 +1177,14 @@ private fun VantaPreviewFxOverlay(
       drawRect(Color(0xFF06B6D4).copy(alpha = (rgbSplit * 0.25f).coerceIn(0f, 0.4f)), topLeft = Offset(w - edgeW, 0f), size = Size(edgeW, h))
     }
 
-    if (animeFrame.glitchTear > 0.05f) {
+    val tearStrength = maxOf(animeFrame.glitchTear, fxStack.glitchTear)
+    if (tearStrength > 0.05f) {
       for (g in 0..3) {
         val gy = h * (0.14f + g * 0.22f)
         val gh = (5f + g * 3f).dp.toPx()
         drawRect(
           color = (if (g % 2 == 0) Color(0xFF22D3EE) else Color(0xFFEF4444))
-            .copy(alpha = (animeFrame.glitchTear * 0.38f).coerceIn(0f, 0.48f)),
+            .copy(alpha = (tearStrength * 0.38f).coerceIn(0f, 0.48f)),
           topLeft = Offset(0f, gy),
           size = Size(w, gh),
         )
@@ -884,11 +1200,12 @@ private fun VantaPreviewFxOverlay(
       )
     }
 
-    // Echo Trails motion frame brackets
-    if (nodeFrame.echoTrailsAmount > 0.05f) {
-      val ghostShift = nodeFrame.echoTrailsAmount * 14.dp.toPx()
+    // Echo Trails & Feedback Tunnel motion frame brackets
+    val echoStrength = maxOf(nodeFrame.echoTrailsAmount, fxStack.echoTrails, fxStack.feedbackTunnel)
+    if (echoStrength > 0.05f) {
+      val ghostShift = echoStrength * 14.dp.toPx()
       drawRect(
-        color = Color.White.copy(alpha = (nodeFrame.echoTrailsAmount * 0.28f).coerceIn(0f, 0.35f)),
+        color = Color.White.copy(alpha = (echoStrength * 0.28f).coerceIn(0f, 0.38f)),
         topLeft = Offset(ghostShift, ghostShift * 0.5f),
         size = Size((w - ghostShift * 2f).coerceAtLeast(10f), (h - ghostShift).coerceAtLeast(10f)),
         style = Stroke(width = 1.5.dp.toPx()),
@@ -949,25 +1266,26 @@ private fun VantaPreviewFxOverlay(
       }
     }
 
-    // Light Rays diagonal sheen
-    if (nodeFrame.lightRays > 0.05f) {
+    // Light Rays & Optical Flare diagonal sheen
+    val raysStrength = maxOf(nodeFrame.lightRays, fxStack.lightRays, fxStack.opticalFlare)
+    if (raysStrength > 0.05f) {
       for (r in 0..3) {
         val rx = w * (0.15f + r * 0.22f + normT * 0.08f)
         drawLine(
-          color = Color.White.copy(alpha = (nodeFrame.lightRays * 0.16f).coerceIn(0f, 0.28f)),
+          color = Color.White.copy(alpha = (raysStrength * 0.18f).coerceIn(0f, 0.3f)),
           start = Offset(rx, 0f),
           end = Offset(rx - w * 0.25f, h),
-          strokeWidth = (18f * nodeFrame.lightRays).dp.toPx(),
+          strokeWidth = (18f * raysStrength).dp.toPx(),
         )
       }
     }
 
-    // Deep Glow / Bloom
-    val glowStrength = maxOf(glowFx?.intensity ?: 0f, nodeFrame.glowAmount, nodeFrame.deepGlowAmount)
+    // Deep Glow / Bloom / Diffusion
+    val glowStrength = maxOf(glowFx?.intensity ?: 0f, fxStack.glow, fxStack.deepGlow, fxStack.diffusion * 0.55f, nodeFrame.glowAmount, nodeFrame.deepGlowAmount)
     if (glowStrength > 0.02f) {
       drawRect(
         brush = Brush.radialGradient(
-          colors = listOf(Color.White.copy(alpha = (glowStrength * 0.26f).coerceIn(0f, 0.38f)), Color.Transparent),
+          colors = listOf(Color.White.copy(alpha = (glowStrength * 0.28f).coerceIn(0f, 0.4f)), Color.Transparent),
           center = Offset(cx, cy),
           radius = maxOf(w, h) * 0.68f,
         ),
@@ -987,13 +1305,15 @@ private fun VantaPreviewFxOverlay(
 
     val flashStrength = maxOf(
       if (flashFx != null) flashFx.intensity * exp(-normT * 5.5f) else 0f,
+      fxStack.whiteFlash,
+      fxStack.rgbFlash,
       nodeFrame.whiteFlash,
       nodeFrame.rgbFlash,
       animeFrame.flashBoost,
     )
     if (flashStrength > 0.02f) {
       val flashColor = when {
-        nodeFrame.rgbFlash > maxOf(nodeFrame.whiteFlash, animeFrame.flashBoost) -> Color(0xFF93C5FD)
+        maxOf(nodeFrame.rgbFlash, fxStack.rgbFlash) > maxOf(nodeFrame.whiteFlash, fxStack.whiteFlash, animeFrame.flashBoost) -> Color(0xFF93C5FD)
         flashFx?.fxId?.contains("black") == true -> Color.Black
         else -> Color.White
       }
@@ -1001,7 +1321,7 @@ private fun VantaPreviewFxOverlay(
     }
 
     // Halftone dot grid capped for smooth 60fps mobile drawing
-    val halftoneAmt = maxOf(nodeFrame.halftoneAmount, animeFx.mangaInk * 0.55f)
+    val halftoneAmt = maxOf(fxStack.halftone, nodeFrame.halftoneAmount, animeFx.mangaInk * 0.55f)
     if (halftoneAmt > 0.05f) {
       val step = maxOf(18.dp.toPx(), maxOf(w, h) / 14f)
       var hx = step / 2f
@@ -1020,7 +1340,7 @@ private fun VantaPreviewFxOverlay(
     }
 
     // CRT Scanlines / 90s VHS Retro Tracking / Film Grain
-    val grainAmt = maxOf(scanlinesFx?.intensity ?: 0f, nodeFrame.filmGrain, animeFx.vhsRetro * 0.85f)
+    val grainAmt = maxOf(scanlinesFx?.intensity ?: 0f, fxStack.filmGrain, nodeFrame.filmGrain, animeFx.vhsRetro * 0.85f)
     if (grainAmt > 0.04f) {
       var y = 0f
       val step = 6.dp.toPx()
@@ -1041,6 +1361,7 @@ private fun VantaPreviewFxOverlay(
     // Vignette / Mask
     val vigStrength = maxOf(
       vignetteFx?.intensity ?: 0f,
+      fxStack.vignette,
       nodeFrame.vignette,
       nodeFrame.maskAmount * 0.85f,
       animeFx.mangaInk * 0.45f,
@@ -1055,13 +1376,44 @@ private fun VantaPreviewFxOverlay(
       )
     }
 
-    // 2.39:1 / Anamorphic Cinema Letterbox Bars
-    if (animeFx.letterboxRatio > 0.01f) {
-      val barH = (h * animeFx.letterboxRatio * 0.16f).coerceIn(0f, h * 0.22f)
-      drawRect(color = Color.Black, topLeft = Offset.Zero, size = Size(w, barH))
-      drawRect(color = Color.Black, topLeft = Offset(0f, h - barH), size = Size(w, barH))
+    // Jaws Transition / Mask Reveal / 2.39:1 Cinema Letterbox Bars
+    val jawsBar = if (fxStack.jawsAmount > 0.02f) (h * 0.5f * fxStack.jawsAmount) else 0f
+    val letterboxBar = if (animeFx.letterboxRatio > 0.01f) (h * animeFx.letterboxRatio * 0.16f).coerceIn(0f, h * 0.22f) else 0f
+    val topBar = maxOf(jawsBar, letterboxBar)
+    if (topBar > 0.5f) {
+      drawRect(color = Color.Black, topLeft = Offset.Zero, size = Size(w, topBar))
+      drawRect(color = Color.Black, topLeft = Offset(0f, h - topBar), size = Size(w, topBar))
+    }
+    if (fxStack.maskRevealProgress < 0.99f) {
+      val hiddenW = w * (1f - fxStack.maskRevealProgress).coerceIn(0f, 1f)
+      drawRect(color = Color.Black, topLeft = Offset(w - hiddenW, 0f), size = Size(hiddenW, h))
     }
   }
+}
+
+@Composable
+private fun LiveVideoColorPreviewOverlay(
+  clip: TimelineClip,
+  asset: MediaAsset,
+  track: TimelineTrack,
+  markers: List<TimelineMarker>,
+  fallbackColor: ColorAdjustments,
+  isDynamic: Boolean,
+  liveTickState: State<Long>,
+) {
+  val color = if (isDynamic) {
+    TimelineEngine.evaluateClip(
+      clip = clip,
+      asset = asset,
+      track = track,
+      timelineTick = liveTickState.value,
+      waveformPeaks = asset.waveformPeaks,
+      markers = markers,
+    ).color
+  } else {
+    fallbackColor
+  }
+  VideoColorPreviewOverlay(color = color)
 }
 
 @Composable

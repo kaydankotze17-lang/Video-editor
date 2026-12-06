@@ -49,12 +49,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
 import com.example.vanta.core.model.BlendMode
 import com.example.vanta.core.model.KeyframedProperty
+import com.example.vanta.core.model.MediaType
 import com.example.vanta.core.model.TimelineClip
 import com.example.vanta.core.time.Timebase
+import com.example.vanta.engine.timeline.TimelineEngine
 import com.example.vanta.ui.viewmodel.InspectorTab
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import kotlin.math.abs
@@ -83,6 +90,8 @@ fun InspectorPanel(
   onUpdateSpeed: (Float) -> Unit,
   onToggleKeyframe: (KeyframedProperty, Float) -> Unit,
   onResetClip: () -> Unit,
+  onSetImageClipDuration: (String, Long) -> Unit = { _, _ -> },
+  onStepImageClipDuration: (String, Double) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val clip = state.primarySelectedClip
@@ -221,50 +230,56 @@ fun InspectorPanel(
 
         when (state.inspectorTab) {
           InspectorTab.TRANSFORM -> {
+            val evalPosX = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.POSITION_X, state.playheadTicks)
+            val evalPosY = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.POSITION_Y, state.playheadTicks)
+            val evalScale = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.SCALE, state.playheadTicks)
+            val evalRot = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.ROTATION, state.playheadTicks)
+            val evalOpacity = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.OPACITY, state.playheadTicks)
+
             PropertySliderRow(
               label = "Position X",
-              valueDisplay = "${clip.transform.positionX.toInt()} px",
-              value = clip.transform.positionX,
+              valueDisplay = "${evalPosX.toInt()} px",
+              value = evalPosX,
               range = -400f..400f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.POSITION_X),
               onValueChange = { onUpdateTransform(it, null, null, null, null, null) },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.POSITION_X, clip.transform.positionX) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.POSITION_X, evalPosX) },
             )
             PropertySliderRow(
               label = "Position Y",
-              valueDisplay = "${clip.transform.positionY.toInt()} px",
-              value = clip.transform.positionY,
+              valueDisplay = "${evalPosY.toInt()} px",
+              value = evalPosY,
               range = -400f..400f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.POSITION_Y),
               onValueChange = { onUpdateTransform(null, it, null, null, null, null) },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.POSITION_Y, clip.transform.positionY) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.POSITION_Y, evalPosY) },
             )
             PropertySliderRow(
               label = "Scale",
-              valueDisplay = "${(clip.transform.scale * 100).toInt()}%",
-              value = clip.transform.scale,
+              valueDisplay = "${(evalScale * 100).toInt()}%",
+              value = evalScale,
               range = 0.1f..3.0f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.SCALE),
               onValueChange = { onUpdateTransform(null, null, it, null, null, null) },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.SCALE, clip.transform.scale) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.SCALE, evalScale) },
             )
             PropertySliderRow(
               label = "Rotation",
-              valueDisplay = "%.1f°".format(clip.transform.rotationDeg),
-              value = clip.transform.rotationDeg,
+              valueDisplay = "%.1f°".format(evalRot),
+              value = evalRot,
               range = -180f..180f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.ROTATION),
               onValueChange = { onUpdateTransform(null, null, null, it, null, null) },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.ROTATION, clip.transform.rotationDeg) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.ROTATION, evalRot) },
             )
             PropertySliderRow(
               label = "Opacity",
-              valueDisplay = "${(clip.transform.opacity * 100).toInt()}%",
-              value = clip.transform.opacity,
+              valueDisplay = "${(evalOpacity * 100).toInt()}%",
+              value = evalOpacity,
               range = 0f..1f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.OPACITY),
               onValueChange = { onUpdateTransform(null, null, null, null, it, null) },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.OPACITY, clip.transform.opacity) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.OPACITY, evalOpacity) },
             )
             BlendModeRow(
               selected = clip.transform.blendMode,
@@ -273,32 +288,36 @@ fun InspectorPanel(
           }
 
           InspectorTab.COLOR -> {
+            val evalExp = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.EXPOSURE, state.playheadTicks)
+            val evalCon = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CONTRAST, state.playheadTicks)
+            val evalSat = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.SATURATION, state.playheadTicks)
+
             PropertySliderRow(
               label = "Exposure",
-              valueDisplay = "%+.2f EV".format(clip.color.exposure),
-              value = clip.color.exposure,
+              valueDisplay = "%+.2f EV".format(evalExp),
+              value = evalExp,
               range = -2f..2f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.EXPOSURE),
               onValueChange = { v -> onUpdateColor { it.copy(exposure = v) } },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.EXPOSURE, clip.color.exposure) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.EXPOSURE, evalExp) },
             )
             PropertySliderRow(
               label = "Contrast",
-              valueDisplay = "${(clip.color.contrast * 100).toInt()}%",
-              value = clip.color.contrast,
+              valueDisplay = "${(evalCon * 100).toInt()}%",
+              value = evalCon,
               range = 0.2f..2f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.CONTRAST),
               onValueChange = { v -> onUpdateColor { it.copy(contrast = v) } },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.CONTRAST, clip.color.contrast) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.CONTRAST, evalCon) },
             )
             PropertySliderRow(
               label = "Saturation",
-              valueDisplay = "${(clip.color.saturation * 100).toInt()}%",
-              value = clip.color.saturation,
+              valueDisplay = "${(evalSat * 100).toInt()}%",
+              value = evalSat,
               range = 0f..2f,
               hasKeyframeAtPlayhead = hasKeyframeHere(KeyframedProperty.SATURATION),
               onValueChange = { v -> onUpdateColor { it.copy(saturation = v) } },
-              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.SATURATION, clip.color.saturation) },
+              onToggleKeyframe = { onToggleKeyframe(KeyframedProperty.SATURATION, evalSat) },
             )
             PropertySliderRow(
               label = "Temperature",
@@ -388,6 +407,14 @@ fun InspectorPanel(
           }
 
           InspectorTab.CLIP -> {
+            val asset = state.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+            if (asset?.type == MediaType.IMAGE) {
+              ImageDurationControlsCard(
+                clip = clip,
+                onSetDurationTicks = { ticks -> onSetImageClipDuration(clip.id, ticks) },
+                onStepSeconds = { delta -> onStepImageClipDuration(clip.id, delta) },
+              )
+            }
             PropertySliderRow(
               label = "Playback Speed",
               valueDisplay = "%.2fx".format(clip.speed),
@@ -450,18 +477,18 @@ private fun PropertySliderRow(
           )
           Box(
             modifier = Modifier
-              .size(20.dp)
+              .size(34.dp)
               .clickable(onClick = onToggleKeyframe)
               .testTag("kf_toggle_${label.lowercase().replace(' ', '_')}"),
             contentAlignment = Alignment.Center,
           ) {
             Box(
               modifier = Modifier
-                .size(8.dp)
+                .size(10.dp)
                 .scale(kfScale)
                 .rotate(45f)
                 .background(kfBg)
-                .border(1.dp, kfBorder),
+                .border(1.2.dp, kfBorder),
             )
           }
         }
@@ -542,6 +569,142 @@ private fun BlendModeRow(
               onSelect(mode)
             },
           )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ImageDurationControlsCard(
+  clip: TimelineClip,
+  onSetDurationTicks: (Long) -> Unit,
+  onStepSeconds: (Double) -> Unit,
+) {
+  val currentSec = Timebase.ticksToSeconds(clip.timelineDurationTicks)
+  var secInput by remember(clip.id, clip.timelineDurationTicks) {
+    mutableStateOf("%.2f".format(currentSec))
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(10.dp))
+      .background(VantaColors.StudioCanvas)
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+      .padding(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "IMAGE DURATION",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = VantaColors.AccentBlue,
+      )
+      Text(
+        text = "%.2fs".format(currentSec),
+        style = VantaMonoSmallStyle,
+        color = VantaColors.SilverPrimary,
+        modifier = Modifier.testTag("image_duration_readout"),
+      )
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        modifier = Modifier
+          .height(34.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(VantaColors.ControlSurface)
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+          .clickable { onStepSeconds(-0.5) }
+          .padding(horizontal = 10.dp)
+          .testTag("image_duration_minus_05"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("-0.5s", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+      }
+
+      OutlinedTextField(
+        value = secInput,
+        onValueChange = { secInput = it },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        textStyle = VantaMonoSmallStyle.copy(color = VantaColors.SilverPrimary),
+        colors = OutlinedTextFieldDefaults.colors(
+          focusedBorderColor = VantaColors.AccentBlue,
+          unfocusedBorderColor = VantaColors.HairlineBorder,
+          focusedContainerColor = VantaColors.PanelSurface,
+          unfocusedContainerColor = VantaColors.PanelSurface,
+        ),
+        modifier = Modifier
+          .weight(1f)
+          .height(44.dp)
+          .testTag("image_duration_input"),
+      )
+
+      Box(
+        modifier = Modifier
+          .height(34.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(VantaColors.ControlSurface)
+          .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+          .clickable { onStepSeconds(0.5) }
+          .padding(horizontal = 10.dp)
+          .testTag("image_duration_plus_05"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("+0.5s", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
+      }
+
+      Box(
+        modifier = Modifier
+          .height(34.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(VantaColors.AccentBlue)
+          .clickable {
+            val parsed = secInput.trim().toDoubleOrNull()
+            if (parsed != null && parsed > 0.0) {
+              onSetDurationTicks(Timebase.secondsToTicks(parsed))
+            }
+          }
+          .padding(horizontal = 10.dp)
+          .testTag("image_duration_apply"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("Set", style = MaterialTheme.typography.labelSmall, color = VantaColors.DeepInk, fontWeight = FontWeight.Bold)
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      listOf(1.0, 2.0, 3.0, 5.0, 8.0).forEach { presetSec ->
+        val active = abs(currentSec - presetSec) < 0.05
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .height(28.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (active) VantaColors.AccentBlue.copy(alpha = 0.22f) else VantaColors.PanelHeader)
+            .border(
+              1.dp,
+              if (active) VantaColors.AccentBlue else VantaColors.HairlineBorder,
+              RoundedCornerShape(7.dp),
+            )
+            .clickable { onSetDurationTicks(Timebase.secondsToTicks(presetSec)) },
+          contentAlignment = Alignment.Center,
+        ) {
+          Text("${presetSec.toInt()}s", style = VantaMonoSmallStyle, color = if (active) VantaColors.AccentBlue else VantaColors.SilverSecondary)
         }
       }
     }

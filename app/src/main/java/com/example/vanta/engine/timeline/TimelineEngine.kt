@@ -15,9 +15,12 @@ import com.example.vanta.core.model.TimelineTrack
 import com.example.vanta.core.model.TrackType
 import com.example.vanta.core.model.VantaProject
 import com.example.vanta.core.model.VantaSequence
+import com.example.vanta.core.time.RationalRate
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.engine.anime.TikTokAnimeEngine
 import com.example.vanta.engine.camera.CameraEngine
+import com.example.vanta.engine.fx.VantaFxStackEvaluator
+import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.engine.nodes.NodeMotionEvaluator
 import com.example.vanta.engine.velocity.VelocityEngine
 import java.util.UUID
@@ -253,14 +256,17 @@ object TimelineEngine {
       (clip.sourceInTicks + deltaSource).coerceIn(0L, clip.sourceOutTicks - frameTicks)
     }
     val newSourceOut = if (asset?.type == MediaType.IMAGE) {
-      (fixedEnd - clampedStart).coerceAtLeast(frameTicks)
+      ((fixedEnd - clampedStart).toDouble() * clip.speed.coerceIn(0.1f, 8.0f).toDouble())
+        .roundToLong()
+        .coerceAtLeast(frameTicks)
     } else {
       clip.sourceOutTicks
     }
 
+    val newTimelineDur = (fixedEnd - clampedStart).coerceAtLeast(frameTicks)
     val shiftedKeyframes = clip.keyframes.mapNotNull { kf ->
       val shifted = kf.relativeTick - deltaTimeline
-      if (shifted >= 0L && shifted <= (fixedEnd - clampedStart)) kf.copy(relativeTick = shifted) else null
+      if (shifted >= 0L && shifted <= newTimelineDur) kf.copy(relativeTick = shifted) else null
     }
 
     val updatedClip = clip.copy(
@@ -315,7 +321,7 @@ object TimelineEngine {
     val newTimelineDuration = clampedEnd - clip.timelineStartTicks
     val newSourceDuration = (newTimelineDuration.toDouble() * clip.speed.toDouble()).roundToLong()
     val newSourceOut = if (asset?.type == MediaType.IMAGE) {
-      newTimelineDuration
+      newSourceDuration.coerceAtLeast(frameTicks)
     } else {
       (clip.sourceInTicks + newSourceDuration).coerceIn(
         clip.sourceInTicks + frameTicks,
@@ -325,10 +331,58 @@ object TimelineEngine {
 
     val trimmedKeyframes = clip.keyframes.filter { it.relativeTick <= newTimelineDuration }
     val updatedClip = clip.copy(
+      sourceInTicks = if (asset?.type == MediaType.IMAGE) 0L else clip.sourceInTicks,
       sourceOutTicks = newSourceOut,
       keyframes = trimmedKeyframes,
     )
     return replaceClipInTrack(project, track.id, updatedClip)
+  }
+
+  /**
+   * Resizes an image clip independently to an exact timeline duration while preserving
+   * non-overlapping track bounds, keyframes, and speed normalization. No-op for video/audio.
+   */
+  fun setImageClipDuration(
+    project: VantaProject,
+    clipId: String,
+    targetDurationTicks: Long,
+  ): VantaProject {
+    val seq = project.activeSequence
+    val track = seq.tracks.firstOrNull { t -> t.clips.any { it.id == clipId } } ?: return project
+    if (track.isLocked) return project
+    val clip = track.clips.first { it.id == clipId }
+    if (clip.isLocked) return project
+    val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+    if (asset?.type != MediaType.IMAGE) return project
+
+    val frameTicks = Timebase.ticksPerFrame(seq.frameRate)
+    val nextClipStart = track.clips
+      .filter { it.id != clip.id && it.timelineStartTicks >= clip.timelineEndTicks }
+      .minOfOrNull { it.timelineStartTicks } ?: Long.MAX_VALUE
+    val maxDuration = if (nextClipStart == Long.MAX_VALUE) {
+      Timebase.secondsToTicks(600.0)
+    } else {
+      (nextClipStart - clip.timelineStartTicks).coerceAtLeast(frameTicks)
+    }
+
+    val snappedTarget = Timebase.snapTicksToFrame(targetDurationTicks, seq.frameRate)
+      .coerceIn(frameTicks, maxDuration)
+    val newSourceOut = (snappedTarget.toDouble() * clip.speed.coerceIn(0.1f, 8.0f).toDouble())
+      .roundToLong()
+      .coerceAtLeast(frameTicks)
+    val adjustedKeyframes = clip.keyframes.map { kf ->
+      if (kf.relativeTick > snappedTarget) kf.copy(relativeTick = snappedTarget) else kf
+    }
+
+    return replaceClipInTrack(
+      project,
+      track.id,
+      clip.copy(
+        sourceInTicks = 0L,
+        sourceOutTicks = newSourceOut,
+        keyframes = adjustedKeyframes,
+      ),
+    )
   }
 
   fun splitClipAtTick(
@@ -708,6 +762,133 @@ object TimelineEngine {
     }
   }
 
+  fun basePropertyValue(clip: TimelineClip, property: KeyframedProperty): Float {
+    return when (property) {
+      KeyframedProperty.POSITION_X -> clip.transform.positionX
+      KeyframedProperty.POSITION_Y -> clip.transform.positionY
+      KeyframedProperty.SCALE -> clip.transform.scale
+      KeyframedProperty.ROTATION -> clip.transform.rotationDeg
+      KeyframedProperty.OPACITY -> clip.transform.opacity
+      KeyframedProperty.EXPOSURE -> clip.color.exposure
+      KeyframedProperty.CONTRAST -> clip.color.contrast
+      KeyframedProperty.SATURATION -> clip.color.saturation
+    }
+  }
+
+  fun evaluateBaseKeyframedValue(
+    clip: TimelineClip,
+    property: KeyframedProperty,
+    timelineTick: Long,
+  ): Float {
+    val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+    return evaluateKeyframesAtRelativeTick(clip, property, basePropertyValue(clip, property), relTick)
+  }
+
+  private fun evaluateKeyframesAtRelativeTick(
+    clip: TimelineClip,
+    property: KeyframedProperty,
+    base: Float,
+    relTick: Long,
+  ): Float {
+    val kfs = clip.keyframes.filter { it.property == property }.sortedBy { it.relativeTick }
+    if (kfs.isEmpty()) return base
+    if (relTick <= kfs.first().relativeTick) return kfs.first().value
+    if (relTick >= kfs.last().relativeTick) return kfs.last().value
+    for (i in 0 until kfs.lastIndex) {
+      val a = kfs[i]
+      val b = kfs[i + 1]
+      if (relTick in a.relativeTick..b.relativeTick) {
+        val span = (b.relativeTick - a.relativeTick).coerceAtLeast(1L)
+        val rawT = (relTick - a.relativeTick).toFloat() / span.toFloat()
+        val t = when (a.interpolation) {
+          InterpolationMode.LINEAR -> rawT
+          InterpolationMode.EASE_IN -> rawT.pow(2f)
+          InterpolationMode.EASE_OUT -> 1f - (1f - rawT).pow(2f)
+          InterpolationMode.EASE_IN_OUT ->
+            if (rawT < 0.5f) 2f * rawT * rawT else 1f - (-2f * rawT + 2f).pow(2f) / 2f
+          InterpolationMode.HOLD -> 0f
+        }
+        return a.value + (b.value - a.value) * t
+      }
+    }
+    return base
+  }
+
+  fun hasKeyframeAtTick(
+    clip: TimelineClip,
+    property: KeyframedProperty,
+    timelineTick: Long,
+    frameRate: RationalRate,
+  ): Boolean {
+    if (timelineTick < clip.timelineStartTicks || timelineTick > clip.timelineEndTicks) return false
+    val frameTicks = Timebase.ticksPerFrame(frameRate)
+    val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+    return clip.keyframes.any {
+      it.property == property && abs(it.relativeTick - relTick) <= frameTicks / 2
+    }
+  }
+
+  fun hasAnyKeyframeAtTick(
+    clip: TimelineClip,
+    timelineTick: Long,
+    frameRate: RationalRate,
+    properties: Collection<KeyframedProperty> = KeyframedProperty.entries,
+  ): Boolean {
+    if (timelineTick < clip.timelineStartTicks || timelineTick > clip.timelineEndTicks) return false
+    val frameTicks = Timebase.ticksPerFrame(frameRate)
+    val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+    return clip.keyframes.any {
+      it.property in properties && abs(it.relativeTick - relTick) <= frameTicks / 2
+    }
+  }
+
+  fun findAdjacentKeyframeTick(
+    clip: TimelineClip,
+    timelineTick: Long,
+    forward: Boolean,
+    frameRate: RationalRate,
+  ): Long? {
+    if (clip.keyframes.isEmpty()) return null
+    val tolerance = Timebase.ticksPerFrame(frameRate) / 2
+    val distinctAbsoluteTicks = clip.keyframes
+      .map { clip.timelineStartTicks + it.relativeTick }
+      .distinct()
+      .sorted()
+    return if (forward) {
+      distinctAbsoluteTicks.firstOrNull { it > timelineTick + tolerance }
+    } else {
+      distinctAbsoluteTicks.lastOrNull { it < timelineTick - tolerance }
+    }
+  }
+
+  fun upsertKeyframe(
+    project: VantaProject,
+    clipId: String,
+    property: KeyframedProperty,
+    timelineTick: Long,
+    value: Float,
+    interpolation: InterpolationMode = InterpolationMode.LINEAR,
+  ): VantaProject {
+    val frameTicks = Timebase.ticksPerFrame(project.activeSequence.frameRate)
+    return updateClip(project, clipId) { clip ->
+      val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+      val existing = clip.keyframes.firstOrNull {
+        it.property == property && abs(it.relativeTick - relTick) <= frameTicks / 2
+      }
+      val updatedList = if (existing != null) {
+        clip.keyframes.map { if (it.id == existing.id) it.copy(value = value) else it }
+      } else {
+        (clip.keyframes + PropertyKeyframe(
+          property = property,
+          relativeTick = relTick,
+          value = value,
+          interpolation = interpolation,
+        )).sortedBy { it.relativeTick }
+      }
+      clip.copy(keyframes = updatedList)
+    }
+  }
+
   fun toggleKeyframe(
     project: VantaProject,
     clipId: String,
@@ -731,6 +912,38 @@ object TimelineEngine {
           value = currentValue,
           interpolation = interpolation,
         )).sortedBy { it.relativeTick }
+      }
+      clip.copy(keyframes = newKeyframes)
+    }
+  }
+
+  fun toggleKeyframesGroup(
+    project: VantaProject,
+    clipId: String,
+    properties: List<KeyframedProperty>,
+    timelineTick: Long,
+    valueProvider: (TimelineClip, KeyframedProperty) -> Float,
+    interpolation: InterpolationMode = InterpolationMode.LINEAR,
+  ): VantaProject {
+    val frameTicks = Timebase.ticksPerFrame(project.activeSequence.frameRate)
+    return updateClip(project, clipId) { clip ->
+      val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+      val existingAtPlayhead = clip.keyframes.filter {
+        it.property in properties && abs(it.relativeTick - relTick) <= frameTicks / 2
+      }
+      val newKeyframes = if (existingAtPlayhead.isNotEmpty()) {
+        val removeIds = existingAtPlayhead.map { it.id }.toSet()
+        clip.keyframes.filterNot { it.id in removeIds }
+      } else {
+        val added = properties.map { prop ->
+          PropertyKeyframe(
+            property = prop,
+            relativeTick = relTick,
+            value = valueProvider(clip, prop),
+            interpolation = interpolation,
+          )
+        }
+        (clip.keyframes + added).sortedBy { it.relativeTick }
       }
       clip.copy(keyframes = newKeyframes)
     }
@@ -918,30 +1131,8 @@ object TimelineEngine {
 
     val camFrame = CameraEngine.evaluate(clip.camera, normT, clip.speed)
 
-    fun eval(prop: KeyframedProperty, base: Float): Float {
-      val kfs = clip.keyframes.filter { it.property == prop }.sortedBy { it.relativeTick }
-      if (kfs.isEmpty()) return base
-      if (relTick <= kfs.first().relativeTick) return kfs.first().value
-      if (relTick >= kfs.last().relativeTick) return kfs.last().value
-      for (i in 0 until kfs.lastIndex) {
-        val a = kfs[i]
-        val b = kfs[i + 1]
-        if (relTick in a.relativeTick..b.relativeTick) {
-          val span = (b.relativeTick - a.relativeTick).coerceAtLeast(1L)
-          val rawT = (relTick - a.relativeTick).toFloat() / span.toFloat()
-          val t = when (a.interpolation) {
-            InterpolationMode.LINEAR -> rawT
-            InterpolationMode.EASE_IN -> rawT.pow(2f)
-            InterpolationMode.EASE_OUT -> 1f - (1f - rawT).pow(2f)
-            InterpolationMode.EASE_IN_OUT ->
-              if (rawT < 0.5f) 2f * rawT * rawT else 1f - (-2f * rawT + 2f).pow(2f) / 2f
-            InterpolationMode.HOLD -> 0f
-          }
-          return a.value + (b.value - a.value) * t
-        }
-      }
-      return base
-    }
+    fun eval(prop: KeyframedProperty, base: Float): Float =
+      evaluateKeyframesAtRelativeTick(clip, prop, base, relTick)
 
     val nodeFrame = NodeMotionEvaluator.evaluateCached(
       clip = clip,
@@ -955,28 +1146,32 @@ object TimelineEngine {
       normT = normT,
       beatMarkers = markers,
     )
+    val compiledEffects = NodeCompositorEngine.compileGraphToEffects(clip)
+    val fxStackFrame = VantaFxStackEvaluator.evaluate(clip, normT, compiledEffects)
 
     val evaluatedTransform = ClipTransform(
       positionX = eval(KeyframedProperty.POSITION_X, clip.transform.positionX) +
-        camFrame.translateX + nodeFrame.translateX + animeFrame.translateX,
+        camFrame.translateX + nodeFrame.translateX + animeFrame.translateX + fxStackFrame.translateX,
       positionY = eval(KeyframedProperty.POSITION_Y, clip.transform.positionY) +
-        camFrame.translateY + nodeFrame.translateY + animeFrame.translateY,
+        camFrame.translateY + nodeFrame.translateY + animeFrame.translateY + fxStackFrame.translateY,
       scale = (eval(KeyframedProperty.SCALE, clip.transform.scale) * camFrame.scale *
-        ((nodeFrame.scaleX + nodeFrame.scaleY) * 0.5f) * nodeFrame.perspectiveScale * animeFrame.scaleMult)
+        ((nodeFrame.scaleX + nodeFrame.scaleY) * 0.5f) * nodeFrame.perspectiveScale *
+        animeFrame.scaleMult * fxStackFrame.scaleMult)
         .coerceIn(0.1f, 5.0f),
       rotationDeg = eval(KeyframedProperty.ROTATION, clip.transform.rotationDeg) +
-        camFrame.rollDeg + nodeFrame.rollZDeg + animeFrame.rotationDeltaDeg,
-      opacity = (eval(KeyframedProperty.OPACITY, clip.transform.opacity) * nodeFrame.opacity).coerceIn(0f, 1f),
+        camFrame.rollDeg + nodeFrame.rollZDeg + animeFrame.rotationDeltaDeg + fxStackFrame.rotationDeg,
+      opacity = (eval(KeyframedProperty.OPACITY, clip.transform.opacity) *
+        nodeFrame.opacity * fxStackFrame.opacityMult).coerceIn(0f, 1f),
       blendMode = clip.transform.blendMode,
     )
 
     val evaluatedColor = ColorAdjustments(
       exposure = (eval(KeyframedProperty.EXPOSURE, clip.color.exposure) +
-        nodeFrame.exposureDelta + animeFrame.flashBoost * 0.65f).coerceIn(-2f, 2f),
+        nodeFrame.exposureDelta + animeFrame.flashBoost * 0.65f + fxStackFrame.exposureDelta).coerceIn(-2f, 2f),
       contrast = (eval(KeyframedProperty.CONTRAST, clip.color.contrast) *
-        nodeFrame.contrastMult * (1f + clip.animeFx.mangaInk * 0.25f)).coerceIn(0.2f, 2.2f),
+        nodeFrame.contrastMult * fxStackFrame.contrastMult * (1f + clip.animeFx.mangaInk * 0.25f)).coerceIn(0.2f, 2.2f),
       saturation = (eval(KeyframedProperty.SATURATION, clip.color.saturation) *
-        nodeFrame.saturationMult * (1f - clip.animeFx.mangaInk * 0.35f)).coerceIn(0f, 2.2f),
+        nodeFrame.saturationMult * fxStackFrame.saturationMult * (1f - clip.animeFx.mangaInk * 0.35f)).coerceIn(0f, 2.2f),
       vibrance = clip.color.vibrance,
       temperature = clip.color.temperature,
       tint = clip.color.tint,

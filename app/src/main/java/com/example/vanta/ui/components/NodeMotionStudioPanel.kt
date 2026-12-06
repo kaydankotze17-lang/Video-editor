@@ -82,6 +82,7 @@ import com.example.vanta.core.model.NodeSocketKind
 import com.example.vanta.core.model.NodeStudioMode
 import com.example.vanta.core.model.TimelineClip
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val NODE_WIDTH_DP = 132f
@@ -244,9 +245,12 @@ fun NodeMotionStudioPanel(
     }
 
     if (graph.mode == NodeStudioMode.SIMPLE) {
+      val normT = ((state.playheadTicks - clip.timelineStartTicks).toFloat() /
+        clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
       // SIMPLE MODE: Preset strip + Clean readable chain + Direct parameter controls
       SimpleNodeMotionView(
         clip = clip,
+        normT = normT,
         presets = state.nodePresets,
         signalLevels = signalLevels,
         selectedNodeId = primaryNode?.id,
@@ -314,9 +318,12 @@ fun NodeMotionStudioPanel(
           modifier = Modifier.weight(0.65f).fillMaxHeight(),
         )
 
+        val normT = ((state.playheadTicks - clip.timelineStartTicks).toFloat() /
+          clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
         // Node Parameter & Wire Inspector
         NodePropertyInspector(
           clip = clip,
+          normT = normT,
           node = primaryNode,
           signalLevel = primaryNode?.let { signalLevels[it.id] } ?: 0f,
           onUpdateNode = onUpdateNode,
@@ -382,6 +389,7 @@ fun NodeMotionStudioPanel(
 @Composable
 private fun SimpleNodeMotionView(
   clip: TimelineClip,
+  normT: Float,
   presets: List<NodeGraphPreset>,
   signalLevels: Map<String, Float>,
   selectedNodeId: String?,
@@ -494,6 +502,7 @@ private fun SimpleNodeMotionView(
       // Right: Direct parameter sliders
       NodePropertyInspector(
         clip = clip,
+        normT = normT,
         node = activeNode,
         signalLevel = activeNode?.let { signalLevels[it.id] } ?: 0f,
         onUpdateNode = onUpdateNode,
@@ -636,8 +645,10 @@ private fun AdvancedNodeCanvas(
     graph.nodes.forEach { node ->
       val isSelected = node.id in selectedNodeIds
       val catColor = nodeCategoryColor(node.type.nodeCategory)
-      val screenX = (node.x * zoom + panX).dp
-      val screenY = (node.y * zoom + panY).dp
+      var dragDxDp by remember(node.id) { mutableFloatStateOf(0f) }
+      var dragDyDp by remember(node.id) { mutableFloatStateOf(0f) }
+      val screenX = (node.x * zoom + panX + dragDxDp).dp
+      val screenY = (node.y * zoom + panY + dragDyDp).dp
       val sig = (signalLevels[node.id] ?: node.intensity).coerceIn(0f, 1f)
       val inSockets = node.type.inputSockets()
       val outSockets = node.type.outputSockets()
@@ -648,10 +659,28 @@ private fun AdvancedNodeCanvas(
           .width((NODE_WIDTH_DP * zoom).dp)
           .height((NODE_HEIGHT_DP * zoom).dp)
           .pointerInput(node.id, zoom) {
-            detectDragGestures { change, dragAmount ->
-              change.consume()
-              onDragNode(node.id, dragAmount.x / density, dragAmount.y / density)
-            }
+            detectDragGestures(
+              onDragStart = {
+                dragDxDp = 0f
+                dragDyDp = 0f
+              },
+              onDrag = { change, dragAmount ->
+                change.consume()
+                dragDxDp += dragAmount.x / density
+                dragDyDp += dragAmount.y / density
+              },
+              onDragEnd = {
+                if (abs(dragDxDp) > 0.5f || abs(dragDyDp) > 0.5f) {
+                  onDragNode(node.id, dragDxDp, dragDyDp)
+                }
+                dragDxDp = 0f
+                dragDyDp = 0f
+              },
+              onDragCancel = {
+                dragDxDp = 0f
+                dragDyDp = 0f
+              },
+            )
           }
           .testTag("node_card_${node.id}"),
       ) {
@@ -716,7 +745,7 @@ private fun AdvancedNodeCanvas(
           }
         }
 
-        // Left Input Sockets
+        // Left Input Sockets (24dp touchscreen target wrapping 14dp visual dot)
         Column(
           modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight(),
           verticalArrangement = Arrangement.SpaceEvenly,
@@ -725,21 +754,27 @@ private fun AdvancedNodeCanvas(
             val waitingForInput = pendingOutSocket != null && pendingOutSocket.first != node.id
             Box(
               modifier = Modifier
-                .size(13.dp)
-                .clip(CircleShape)
-                .background(if (waitingForInput) VantaColors.AccentBlue else VantaColors.ControlSurface)
-                .border(
-                  1.5.dp,
-                  if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.NodeAnimation else VantaColors.AccentBlue,
-                  CircleShape,
-                )
+                .size(24.dp)
                 .clickable { onTapInputSocket(node.id, sock.id) }
                 .testTag("in_sock_${node.id}_${sock.id}"),
-            )
+              contentAlignment = Alignment.CenterStart,
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(14.dp)
+                  .clip(CircleShape)
+                  .background(if (waitingForInput) VantaColors.AccentBlue else VantaColors.ControlSurface)
+                  .border(
+                    1.5.dp,
+                    if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.NodeAnimation else VantaColors.AccentBlue,
+                    CircleShape,
+                  ),
+              )
+            }
           }
         }
 
-        // Right Output Sockets
+        // Right Output Sockets (24dp touchscreen target wrapping 14dp visual dot)
         Column(
           modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
           verticalArrangement = Arrangement.SpaceEvenly,
@@ -748,17 +783,23 @@ private fun AdvancedNodeCanvas(
             val isWiringThis = pendingOutSocket == (node.id to sock.id)
             Box(
               modifier = Modifier
-                .size(13.dp)
-                .clip(CircleShape)
-                .background(if (isWiringThis) VantaColors.AccentBlue else VantaColors.PanelHeader)
-                .border(
-                  1.5.dp,
-                  if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.NodeAnimation else VantaColors.AccentBlue,
-                  CircleShape,
-                )
+                .size(24.dp)
                 .clickable { onTapOutputSocket(node.id, sock.id) }
                 .testTag("out_sock_${node.id}_${sock.id}"),
-            )
+              contentAlignment = Alignment.CenterEnd,
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(14.dp)
+                  .clip(CircleShape)
+                  .background(if (isWiringThis) VantaColors.AccentBlue else VantaColors.PanelHeader)
+                  .border(
+                    1.5.dp,
+                    if (sock.kind == NodeSocketKind.SIGNAL) VantaColors.NodeAnimation else VantaColors.AccentBlue,
+                    CircleShape,
+                  ),
+              )
+            }
           }
         }
       }
@@ -832,6 +873,7 @@ private fun AdvancedNodeCanvas(
 @Composable
 private fun NodePropertyInspector(
   clip: TimelineClip,
+  normT: Float,
   node: CompositorNode?,
   signalLevel: Float,
   onUpdateNode: (String, (CompositorNode) -> CompositorNode) -> Unit,
@@ -875,25 +917,49 @@ private fun NodePropertyInspector(
     // Live signal readout bar
     Text("EVALUATED OUT: ${(signalLevel * 100).toInt()}%", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
 
+    val hasKfAtPlayhead = node.keyframes.any { it.paramKey == "intensity" && abs(it.normalizedTime - normT) <= 0.03f }
+    val hasAnyKf = node.keyframes.any { it.paramKey == "intensity" }
+
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
       Box(
         modifier = Modifier
-          .size(16.dp)
+          .size(30.dp)
           .clickable { onToggleKeyframe(node.id, "intensity", node.intensity) },
         contentAlignment = Alignment.Center,
       ) {
-        val hasKf = node.keyframes.any { it.paramKey == "intensity" }
         Box(
           modifier = Modifier
-            .size(7.dp)
+            .size(9.dp)
             .rotate(45f)
-            .background(if (hasKf) VantaColors.KeyframeDiamond else VantaColors.ControlSurface)
-            .border(1.dp, VantaColors.KeyframeDiamond),
+            .background(
+              when {
+                hasKfAtPlayhead -> VantaColors.KeyframeDiamond
+                hasAnyKf -> VantaColors.AccentBlue
+                else -> VantaColors.ControlSurface
+              },
+            )
+            .border(1.dp, if (hasKfAtPlayhead) VantaColors.KeyframeDiamond else VantaColors.AccentBlue),
         )
       }
       Box(modifier = Modifier.weight(1f)) {
         CompactSlider("Strength / Mix", "${(node.intensity * 100).toInt()}%", node.intensity, 0f..1.5f) { v ->
-          onUpdateNode(node.id) { it.copy(intensity = v) }
+          onUpdateNode(node.id) { cur ->
+            val updatedKfs = if (cur.keyframes.any { it.paramKey == "intensity" }) {
+              val existing = cur.keyframes.firstOrNull { it.paramKey == "intensity" && abs(it.normalizedTime - normT) <= 0.03f }
+              if (existing != null) {
+                cur.keyframes.map { if (it.id == existing.id) it.copy(value = v) else it }
+              } else {
+                (cur.keyframes + com.example.vanta.core.model.NodeParamKeyframe(
+                  paramKey = "intensity",
+                  normalizedTime = normT,
+                  value = v,
+                )).sortedBy { it.normalizedTime }
+              }
+            } else {
+              cur.keyframes
+            }
+            cur.copy(intensity = v, keyframes = updatedKfs)
+          }
         }
       }
     }

@@ -82,6 +82,7 @@ fun MediaBrowserPanel(
   onColorMatch: () -> Unit = {},
   onAudioCleanup: () -> Unit = {},
   onUpdateQuality: ((com.example.vanta.core.model.QualityEnhancementSettings) -> com.example.vanta.core.model.QualityEnhancementSettings) -> Unit = {},
+  onRelinkAsset: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -143,10 +144,12 @@ fun MediaBrowserPanel(
         LeftPanelTab.MEDIA -> MediaPoolContent(
           assets = state.project.mediaPool,
           selectedMediaId = state.selectedMediaId,
+          missingAssetIds = state.missingMediaAssetIds,
           onImportVisualMedia = onImportVisualMedia,
           onImportAudio = onImportAudio,
           onSelectAsset = onSelectAsset,
           onAppendAssetToTimeline = onAppendAssetToTimeline,
+          onRelinkAsset = onRelinkAsset,
         )
         LeftPanelTab.AUDIO -> VantaAudioPanel(
           state = state,
@@ -187,10 +190,12 @@ fun MediaBrowserPanel(
 private fun MediaPoolContent(
   assets: List<MediaAsset>,
   selectedMediaId: String?,
+  missingAssetIds: Set<String>,
   onImportVisualMedia: () -> Unit,
   onImportAudio: () -> Unit,
   onSelectAsset: (String) -> Unit,
   onAppendAssetToTimeline: (MediaAsset) -> Unit,
+  onRelinkAsset: (String) -> Unit,
 ) {
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
@@ -254,11 +259,14 @@ private fun MediaPoolContent(
       ) {
         items(assets, key = { it.id }) { asset ->
           val isSelected = asset.id == selectedMediaId
+          val isMissing = asset.id in missingAssetIds
           MediaAssetRow(
             asset = asset,
             isSelected = isSelected,
+            isMissing = isMissing,
             onSelect = { onSelectAsset(asset.id) },
             onAddToTimeline = { onAppendAssetToTimeline(asset) },
+            onRelink = { onRelinkAsset(asset.id) },
           )
         }
       }
@@ -270,8 +278,10 @@ private fun MediaPoolContent(
 private fun MediaAssetRow(
   asset: MediaAsset,
   isSelected: Boolean,
+  isMissing: Boolean,
   onSelect: () -> Unit,
   onAddToTimeline: () -> Unit,
+  onRelink: () -> Unit,
 ) {
   Row(
     modifier = Modifier
@@ -280,7 +290,11 @@ private fun MediaAssetRow(
       .background(if (isSelected) VantaColors.ControlSurfaceHover else VantaColors.StudioCanvas)
       .border(
         1.dp,
-        if (isSelected) VantaColors.AccentBlue else VantaColors.HairlineBorder,
+        when {
+          isMissing -> VantaColors.MarkerAmber
+          isSelected -> VantaColors.AccentBlue
+          else -> VantaColors.HairlineBorder
+        },
         RoundedCornerShape(10.dp),
       )
       .clickable(onClick = onSelect)
@@ -355,17 +369,33 @@ private fun MediaAssetRow(
           "${Timebase.formatCompactDuration(asset.durationTicks)} · ${asset.sampleRateHz / 1000}kHz"
       }
       Text(
-        text = meta,
+        text = if (isMissing) "OFFLINE · $meta" else meta,
         style = VantaMonoSmallStyle,
-        color = VantaColors.SilverMuted,
+        color = if (isMissing) VantaColors.MarkerAmber else VantaColors.SilverMuted,
         maxLines = 1,
       )
+    }
+
+    if (isMissing) {
+      Box(
+        modifier = Modifier
+          .height(30.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(VantaColors.MarkerAmber.copy(alpha = 0.16f))
+          .border(1.dp, VantaColors.MarkerAmber, RoundedCornerShape(8.dp))
+          .clickable(onClick = onRelink)
+          .padding(horizontal = 8.dp)
+          .testTag("relink_asset_${asset.id}"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("Relink", style = VantaMonoSmallStyle, color = VantaColors.MarkerAmber)
+      }
     }
 
     IconButton(
       onClick = onAddToTimeline,
       modifier = Modifier
-        .size(30.dp)
+        .size(32.dp)
         .background(VantaColors.ControlSurface, RoundedCornerShape(8.dp))
         .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
         .testTag("add_to_timeline_${asset.id}"),
