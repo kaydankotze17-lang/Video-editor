@@ -83,7 +83,7 @@ fun NewProjectDialog(
     onDismissRequest = onDismiss,
     containerColor = VantaColors.PanelHeader,
     title = {
-      Text("New VANTA Project", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+      Text("New Nerd Motion Project", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -250,7 +250,7 @@ fun OpenProjectDialog(
     onDismissRequest = onDismiss,
     containerColor = VantaColors.PanelHeader,
     title = {
-      Text("Local VANTA Projects", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+      Text("Local Nerd Motion Projects", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
     },
     text = {
       if (projects.isEmpty()) {
@@ -383,7 +383,7 @@ fun CubeLutExportDialog(
 @Composable
 fun RoadmapStatusDialog(onDismiss: () -> Unit) {
   val capabilities = listOf(
-    "Unified Offline VANTA Studio Engine (All FX + Looks + Nodes)" to true,
+    "Unified Offline Nerd Motion Engine (All FX + Looks + Nodes)" to true,
     "60fps Decoupled Video Player & Timeline Scrubbing" to true,
     "Multi-Track Timeline, Trim, Split, Ripple & Undo/Redo" to true,
     "Node Motion Studio (Simple & Advanced Graphs)" to true,
@@ -397,7 +397,7 @@ fun RoadmapStatusDialog(onDismiss: () -> Unit) {
     onDismissRequest = onDismiss,
     containerColor = VantaColors.PanelHeader,
     title = {
-      Text("VANTA Unified Engine", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+      Text("Nerd Motion Studio Engine", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
     },
     text = {
       Column(
@@ -516,46 +516,24 @@ fun VantaLoadingScreen(
       verticalArrangement = Arrangement.spacedBy(18.dp),
       modifier = Modifier.padding(32.dp),
     ) {
-      Box(
-        modifier = Modifier
-          .size(80.dp)
-          .scale(pulseScale)
-          .clip(RoundedCornerShape(22.dp))
-          .background(
-            Brush.linearGradient(
-              listOf(VantaColors.PanelHeader, VantaColors.PanelSurface),
-            ),
-          )
-          .border(
-            1.5.dp,
-            Brush.linearGradient(
-              listOf(
-                VantaColors.AccentBlue.copy(alpha = glowAlpha),
-                VantaColors.ActiveBorder,
-              ),
-            ),
-            RoundedCornerShape(22.dp),
-          ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          text = "V",
-          style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-          color = VantaColors.SilverPrimary,
-        )
-      }
+      NerdMotionAppBadge(
+        size = 82.dp,
+        cornerRadius = 22.dp,
+        borderGlowColor = VantaColors.AccentBlue.copy(alpha = glowAlpha),
+        modifier = Modifier.scale(pulseScale),
+      )
 
       Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
-          text = "VANTA",
+          text = "NERD MOTION",
           style = MaterialTheme.typography.headlineSmall.copy(
             fontWeight = FontWeight.Bold,
-            letterSpacing = 5.sp,
+            letterSpacing = 4.sp,
           ),
           color = VantaColors.SilverPrimary,
         )
         Text(
-          text = "UNIFIED MOTION STUDIO · #${com.example.BuildConfig.VERSION_CODE}",
+          text = "NM MOTION STUDIO · #${com.example.BuildConfig.VERSION_CODE}",
           style = VantaMonoSmallStyle,
           color = VantaColors.SilverMuted,
         )

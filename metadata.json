@@ -1,6 +1,6 @@
 {
-  "name": "VANTA",
-  "description": "Professional mobile video editor for anime edits, AMVs, velocity edits, and cinematic grading.",
+  "name": "Nerd Motion",
+  "description": "Nerd Motion (NM) — OLED-first mobile motion-design and video editing suite for anime edits, AMVs, velocity curves, color grading, and node compositing.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

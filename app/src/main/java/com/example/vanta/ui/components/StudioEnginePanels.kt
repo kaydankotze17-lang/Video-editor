@@ -89,7 +89,7 @@ fun CameraRigPanel(
   modifier: Modifier = Modifier,
 ) {
   if (clip == null) {
-    EmptyClipToolPrompt("VANTA Camera Engine")
+    EmptyClipToolPrompt("Nerd Motion Camera Engine")
     return
   }
   val rig = clip.camera
@@ -171,7 +171,7 @@ fun VelocityGraphPanel(
   modifier: Modifier = Modifier,
 ) {
   if (clip == null) {
-    EmptyClipToolPrompt("VANTA Velocity Engine")
+    EmptyClipToolPrompt("Nerd Motion Velocity Engine")
     return
   }
   val vel = clip.velocity
@@ -329,7 +329,7 @@ fun RippleEnginePanel(
   modifier: Modifier = Modifier,
 ) {
   if (clip == null) {
-    EmptyClipToolPrompt("VANTA Ripple Engine")
+    EmptyClipToolPrompt("Nerd Motion Ripple Engine")
     return
   }
   val rip = clip.ripple
@@ -440,7 +440,7 @@ fun CcStudioPanel(
   modifier: Modifier = Modifier,
 ) {
   if (clip == null) {
-    EmptyClipToolPrompt("VANTA CC Studio")
+    EmptyClipToolPrompt("Nerd Motion Color Studio")
     return
   }
   val col = clip.color

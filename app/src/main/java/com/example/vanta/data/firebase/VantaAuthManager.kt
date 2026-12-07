@@ -113,7 +113,7 @@ class VantaAuthManager(private val context: Context) {
     if (user == null) return VantaAuthState()
     return VantaAuthState(
       uid = user.uid,
-      displayName = user.displayName ?: "VANTA Creator",
+      displayName = user.displayName ?: "Nerd Motion Creator",
       email = user.email,
       photoUrl = user.photoUrl?.toString(),
     )

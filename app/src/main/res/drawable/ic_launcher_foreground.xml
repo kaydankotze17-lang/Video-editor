@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/vanta_icon_fg_1796369267333"
+        android:drawable="@drawable/nerd_motion_icon_fg_1796631811126"
         android:gravity="center" />
 </layer-list>

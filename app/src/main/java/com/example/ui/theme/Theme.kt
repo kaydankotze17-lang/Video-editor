@@ -45,3 +45,8 @@ fun VantaTheme(content: @Composable () -> Unit) {
     content = content,
   )
 }
+
+@Composable
+fun NerdMotionTheme(content: @Composable () -> Unit) {
+  VantaTheme(content = content)
+}

@@ -75,6 +75,9 @@ import com.example.ui.theme.VantaMonoSmallStyle
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.data.project.SavedProjectSummary
 import com.example.vanta.data.update.UpdateCheckState
+import com.example.vanta.ui.components.LogoColorVariant
+import com.example.vanta.ui.components.LogoSurfaceTone
+import com.example.vanta.ui.components.NerdMotionLogoLockup
 import com.example.vanta.ui.viewmodel.BottomDockPane
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import java.text.SimpleDateFormat
@@ -148,43 +151,12 @@ fun VantaHomeScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Box(
-            modifier = Modifier
-              .size(30.dp)
-              .clip(RoundedCornerShape(9.dp))
-              .background(
-                Brush.linearGradient(
-                  listOf(VantaColors.ControlSurfaceHover, VantaColors.PanelSurface),
-                ),
-              )
-              .border(
-                1.dp,
-                Brush.linearGradient(
-                  listOf(VantaColors.SilverPrimary.copy(alpha = 0.42f), VantaColors.HairlineBorder),
-                ),
-                RoundedCornerShape(9.dp),
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = "V",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-              color = VantaColors.SilverPrimary,
-            )
-          }
-          Text(
-            text = "VANTA",
-            style = MaterialTheme.typography.titleLarge.copy(
-              fontWeight = FontWeight.Bold,
-              letterSpacing = 1.6.sp,
-            ),
-            color = VantaColors.SilverPrimary,
-          )
-        }
+        NerdMotionLogoLockup(
+          markSize = 30.dp,
+          wordmarkFontSize = 15.sp,
+          surfaceTone = LogoSurfaceTone.DARK,
+          variant = LogoColorVariant.ACCENT,
+        )
 
         val updateReady = (state.updateCheckState as? UpdateCheckState.Ready)
           ?.info?.isUpdateAvailable == true
@@ -311,7 +283,7 @@ fun VantaHomeScreen(
       },
       text = {
         Text(
-          text = "Remove '${target.name}' from VANTA? Your original videos and photos stay safe on your device.",
+          text = "Remove '${target.name}' from Nerd Motion? Your original videos and photos stay safe on your device.",
           style = MaterialTheme.typography.bodySmall,
           color = VantaColors.SilverSecondary,
         )

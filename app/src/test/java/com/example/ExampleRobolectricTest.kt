@@ -13,9 +13,9 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
   @Test
-  fun `read VANTA app name from context`() {
+  fun `read Nerd Motion app name from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("VANTA", appName)
+    assertEquals("Nerd Motion", appName)
   }
 }

@@ -11,6 +11,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -66,10 +71,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +90,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -105,13 +113,14 @@ import com.example.vanta.core.model.TrackType
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 
-private val TrackHeaderWidth = 42.dp
-private val RulerHeight = 22.dp
+private val TrackHeaderWidth = 48.dp
+private val RulerHeight = 26.dp
 
 @Composable
 fun TimelinePanel(
@@ -136,6 +145,7 @@ fun TimelinePanel(
   onAddMarker: () -> Unit,
   onToggleSnap: () -> Unit,
   onZoom: (Float) -> Unit,
+  onSetPixelsPerSecond: (Float) -> Unit = {},
   onFitSequence: (Float) -> Unit,
   onAddTrack: (TrackType) -> Unit,
   onToggleTrackMute: (String) -> Unit,
@@ -177,7 +187,7 @@ fun TimelinePanel(
     BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
-        .height(38.dp)
+        .height(42.dp)
         .background(VantaColors.PanelHeader)
         .padding(horizontal = 8.dp),
     ) {
@@ -446,12 +456,54 @@ fun TimelinePanel(
         }
       }
 
-      // Scrollable Ruler + Tracks + Playhead Needle
+      // Scrollable Ruler + Tracks + Playhead Needle (with anchored Pinch-to-Zoom & 2-Finger Navigation)
+      val latestPps by rememberUpdatedState(pps)
+      var pendingZoomScrollPx by remember { mutableStateOf<Int?>(null) }
+      LaunchedEffect(pps, pendingZoomScrollPx) {
+        val target = pendingZoomScrollPx ?: return@LaunchedEffect
+        pendingZoomScrollPx = null
+        horizontalScroll.scrollTo(target.coerceIn(0, horizontalScroll.maxValue))
+      }
+
       Box(
         modifier = Modifier
           .weight(1f)
           .fillMaxHeight()
           .background(VantaColors.AppBackground)
+          .pointerInput(Unit) {
+            awaitEachGesture {
+              awaitFirstDown(requireUnconsumed = false)
+              var isMultiTouch = false
+              do {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                val pressedCount = event.changes.count { it.pressed }
+                if (pressedCount >= 2) {
+                  isMultiTouch = true
+                  val zoom = event.calculateZoom()
+                  val pan = event.calculatePan()
+                  val centroid = event.calculateCentroid(useCurrent = false)
+                  event.changes.forEach { it.consume() }
+
+                  val curPps = latestPps
+                  if (centroid != Offset.Unspecified && abs(zoom - 1f) > 0.003f) {
+                    val oldPxPerSec = curPps * density.density
+                    val anchorSec = (horizontalScroll.value.toFloat() + centroid.x) / oldPxPerSec
+                    val nextPps = (curPps * zoom).coerceIn(18f, 360f)
+                    val newPxPerSec = nextPps * density.density
+                    pendingZoomScrollPx = (anchorSec * newPxPerSec - centroid.x - pan.x).roundToInt().coerceAtLeast(0)
+                    onSetPixelsPerSecond(nextPps)
+                  } else if (abs(pan.x) > 0.2f) {
+                    horizontalScroll.dispatchRawDelta(-pan.x)
+                  }
+                  if (abs(pan.y) > 0.2f) {
+                    verticalScroll.dispatchRawDelta(-pan.y)
+                  }
+                } else if (isMultiTouch) {
+                  event.changes.forEach { it.consume() }
+                }
+              } while (event.changes.any { it.pressed })
+            }
+          }
           .horizontalScroll(horizontalScroll)
           .clipToBounds(),
       ) {
@@ -694,7 +746,7 @@ private fun TrackHeaderCell(
       .fillMaxWidth()
       .height(track.heightDp.dp)
       .background(VantaColors.StudioCanvas)
-      .padding(horizontal = 3.dp, vertical = 4.dp),
+      .padding(horizontal = 2.dp, vertical = 2.dp),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -703,38 +755,51 @@ private fun TrackHeaderCell(
       style = VantaMonoSmallStyle,
       color = if (track.type == TrackType.VIDEO) VantaColors.AccentBlue else VantaColors.AudioClipBorder,
     )
-    Spacer(Modifier.height(3.dp))
     if (track.type == TrackType.VIDEO) {
       Box(
         modifier = Modifier
-          .size(22.dp)
+          .size(34.dp)
           .clip(CircleShape)
-          .background(if (!track.isVisible) VantaColors.WarningRed.copy(alpha = 0.22f) else VantaColors.PanelSurface)
           .clickable(onClick = onToggleVisible),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          imageVector = if (track.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-          contentDescription = "Toggle Track Visibility",
-          tint = if (!track.isVisible) VantaColors.WarningRed else VantaColors.SilverSecondary,
-          modifier = Modifier.size(12.dp),
-        )
+        Box(
+          modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(if (!track.isVisible) VantaColors.WarningRed.copy(alpha = 0.22f) else VantaColors.PanelSurface),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = if (track.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+            contentDescription = "Toggle Track Visibility",
+            tint = if (!track.isVisible) VantaColors.WarningRed else VantaColors.SilverSecondary,
+            modifier = Modifier.size(13.dp),
+          )
+        }
       }
     } else {
       Box(
         modifier = Modifier
-          .size(22.dp)
+          .size(34.dp)
           .clip(CircleShape)
-          .background(if (track.isMuted) VantaColors.WarningRed.copy(alpha = 0.22f) else VantaColors.PanelSurface)
           .clickable(onClick = onToggleMute),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          imageVector = if (track.isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-          contentDescription = "Toggle Track Mute",
-          tint = if (track.isMuted) VantaColors.WarningRed else VantaColors.SilverSecondary,
-          modifier = Modifier.size(12.dp),
-        )
+        Box(
+          modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(if (track.isMuted) VantaColors.WarningRed.copy(alpha = 0.22f) else VantaColors.PanelSurface),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = if (track.isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+            contentDescription = "Toggle Track Mute",
+            tint = if (track.isMuted) VantaColors.WarningRed else VantaColors.SilverSecondary,
+            modifier = Modifier.size(13.dp),
+          )
+        }
       }
     }
   }
@@ -766,6 +831,8 @@ private fun TimelineClipView(
 
   var dragOffsetXpx by remember(clip.id, clip.timelineStartTicks) { mutableFloatStateOf(0f) }
   var dragOffsetYpx by remember(clip.id, track.id) { mutableFloatStateOf(0f) }
+  var trimInDragPx by remember(clip.id, clip.timelineStartTicks) { mutableFloatStateOf(0f) }
+  var trimOutDragPx by remember(clip.id, clip.timelineEndTicks) { mutableFloatStateOf(0f) }
   var isDragging by remember(clip.id) { mutableStateOf(false) }
 
   val fillColor = when {
@@ -794,16 +861,29 @@ private fun TimelineClipView(
   )
 
   val baseXPx = with(density) { baseXDp.dp.toPx() }
+  val rawWidthPx = with(density) { widthDp.dp.toPx() }
+  val minWidthPx = with(density) { 28.dp.toPx() }
+  val clampedInDrag = trimInDragPx.coerceIn(-baseXPx, (rawWidthPx - minWidthPx).coerceAtLeast(0f))
+  val clampedOutDrag = trimOutDragPx.coerceAtLeast(-(rawWidthPx - minWidthPx).coerceAtLeast(0f))
+  val visualWidthDp = ((rawWidthPx - clampedInDrag + clampedOutDrag).coerceAtLeast(minWidthPx) / density.density).dp
   val shape = RoundedCornerShape(8.dp)
 
   fun computeTargetTrack(): TimelineTrack {
-    val trackStepDelta = (dragOffsetYpx / (track.heightDp * density.density)).roundToInt()
-    val candidateTrack = allTracks.getOrNull(trackIndex + trackStepDelta)
-    return if (candidateTrack != null && candidateTrack.type == clip.trackType && !candidateTrack.isLocked) {
-      candidateTrack
-    } else {
-      track
+    val dPx = density.density
+    var accumY = 0f
+    var currentCenterY = 0f
+    val trackCenters = allTracks.map { t ->
+      val h = t.heightDp * dPx
+      val center = accumY + h / 2f
+      if (t.id == track.id) currentCenterY = center
+      accumY += h
+      t to center
     }
+    val movedCenterY = currentCenterY + dragOffsetYpx
+    return trackCenters
+      .filter { (t, _) -> t.type == clip.trackType && !t.isLocked }
+      .minByOrNull { (_, center) -> abs(center - movedCenterY) }
+      ?.first ?: track
   }
 
   fun computeDraggedStartTicks(): Long {
@@ -831,7 +911,7 @@ private fun TimelineClipView(
     modifier = Modifier
       .offset {
         IntOffset(
-          x = (baseXPx + dragOffsetXpx).coerceAtLeast(0f).roundToInt(),
+          x = (baseXPx + dragOffsetXpx + clampedInDrag).coerceAtLeast(0f).roundToInt(),
           y = (3f + dragOffsetYpx).roundToInt(),
         )
       }
@@ -840,7 +920,7 @@ private fun TimelineClipView(
         scaleX = animScale
         scaleY = animScale
       }
-      .width(widthDp.dp)
+      .width(visualWidthDp)
       .height((track.heightDp - 6f).dp)
       .clip(shape)
       .background(
@@ -1006,20 +1086,29 @@ private fun TimelineClipView(
       }
     }
 
-    if (isDragging) {
-      val previewStart = computeDraggedStartTicks()
-      val targetTrackName = computeTargetTrack().name
+    if (isDragging || abs(trimInDragPx) > 1f || abs(trimOutDragPx) > 1f) {
+      val previewBadge = when {
+        abs(trimInDragPx) > 1f -> {
+          val deltaTicks = Timebase.secondsToTicks(((trimInDragPx / density.density) / pps).toDouble())
+          "IN ${Timebase.formatCompactDuration((clip.timelineStartTicks + deltaTicks).coerceAtLeast(0L))}"
+        }
+        abs(trimOutDragPx) > 1f -> {
+          val deltaTicks = Timebase.secondsToTicks(((trimOutDragPx / density.density) / pps).toDouble())
+          "OUT ${Timebase.formatCompactDuration((clip.timelineEndTicks + deltaTicks).coerceAtLeast(0L))}"
+        }
+        else -> "${Timebase.formatCompactDuration(computeDraggedStartTicks())} · ${computeTargetTrack().name}"
+      }
       Box(
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .padding(bottom = 3.dp)
           .clip(RoundedCornerShape(4.dp))
-          .background(VantaColors.DeepInk.copy(alpha = 0.9f))
+          .background(VantaColors.DeepInk.copy(alpha = 0.92f))
           .border(1.dp, VantaColors.AccentBlue, RoundedCornerShape(4.dp))
           .padding(horizontal = 6.dp, vertical = 1.dp),
       ) {
         Text(
-          text = "${Timebase.formatCompactDuration(previewStart)} · $targetTrackName",
+          text = previewBadge,
           style = VantaMonoSmallStyle,
           color = VantaColors.AccentBlue,
         )
@@ -1033,7 +1122,7 @@ private fun TimelineClipView(
         Box(
           modifier = Modifier
             .align(Alignment.BottomStart)
-            .offset(x = (widthDp * frac).dp - 3.dp, y = (-3).dp)
+            .offset(x = (visualWidthDp * frac) - 3.dp, y = (-3).dp)
             .size(6.dp)
             .rotate(45f)
             .background(VantaColors.KeyframeDiamond),
@@ -1041,15 +1130,14 @@ private fun TimelineClipView(
       }
     }
 
-    // Sleek CapCut-style white side trim grips when selected
+    // Sleek CapCut-style white side trim grips with generous 20dp touch target when selected
     if (!track.isLocked) {
-      var trimInDragPx by remember(clip.id) { mutableFloatStateOf(0f) }
       Box(
         modifier = Modifier
           .align(Alignment.CenterStart)
-          .width(14.dp)
+          .width(if (isSelected) 20.dp else 14.dp)
           .fillMaxHeight()
-          .background(if (isSelected) VantaColors.SilverPrimary.copy(alpha = 0.9f) else Color.Transparent)
+          .background(if (isSelected) VantaColors.SilverPrimary.copy(alpha = 0.92f) else Color.Transparent)
           .pointerInput(clip.id, pps, clip.timelineStartTicks) {
             detectDragGestures(
               onDragStart = { trimInDragPx = 0f },
@@ -1072,20 +1160,19 @@ private fun TimelineClipView(
           Box(
             modifier = Modifier
               .width(2.5.dp)
-              .height(16.dp)
+              .height(18.dp)
               .clip(CircleShape)
               .background(VantaColors.DeepInk),
           )
         }
       }
 
-      var trimOutDragPx by remember(clip.id) { mutableFloatStateOf(0f) }
       Box(
         modifier = Modifier
           .align(Alignment.CenterEnd)
-          .width(14.dp)
+          .width(if (isSelected) 20.dp else 14.dp)
           .fillMaxHeight()
-          .background(if (isSelected) VantaColors.SilverPrimary.copy(alpha = 0.9f) else Color.Transparent)
+          .background(if (isSelected) VantaColors.SilverPrimary.copy(alpha = 0.92f) else Color.Transparent)
           .pointerInput(clip.id, pps, clip.timelineEndTicks) {
             detectDragGestures(
               onDragStart = { trimOutDragPx = 0f },
@@ -1108,7 +1195,7 @@ private fun TimelineClipView(
           Box(
             modifier = Modifier
               .width(2.5.dp)
-              .height(16.dp)
+              .height(18.dp)
               .clip(CircleShape)
               .background(VantaColors.DeepInk),
           )
@@ -1147,14 +1234,14 @@ private fun TimelineToolPill(
   )
   Row(
     modifier = Modifier
-      .height(26.dp)
-      .clip(RoundedCornerShape(13.dp))
+      .height(32.dp)
+      .clip(RoundedCornerShape(16.dp))
       .background(bg)
       .clickable(enabled = enabled, onClick = onClick)
-      .padding(horizontal = if (label.isEmpty()) 8.dp else 10.dp)
+      .padding(horizontal = if (label.isEmpty()) 10.dp else 11.dp)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
   ) {
     Icon(
       imageVector = icon,

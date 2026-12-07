@@ -49,9 +49,9 @@ fun AiVisionStudioPanel(
       .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // 46. VANTA Edit Intelligence (Firebase AI Logic Gemini)
+    // 46. Nerd Motion Intelligence (Firebase AI Logic Gemini)
     ProSectionCard(
-      title = "46. VANTA Edit Intelligence (Gemini AI)",
+      title = "46. Nerd Motion Intelligence (Gemini AI)",
       subtitle = pro.editIntelligence?.let { "${it.sourceLabel} · ${it.summary}" }
         ?: "Analyzes timeline pacing, beats & FX to propose 1-tap edits",
       trailing = {
@@ -330,6 +330,50 @@ fun AiVisionStudioPanel(
             modifier = Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(6.dp)),
           )
         }
+      }
+    }
+
+    // 71-80. Nerd Motion AI Suite Audit
+    val aiSuite = pro.aiSuiteState
+    ProSectionCard(
+      title = "71-80. Nerd Motion AI Edit Suite",
+      subtitle = "Style ${aiSuite.styleConsistencyScore}% · Comp ${aiSuite.compositionScore}% · Gemini + Local CV Telemetry",
+      trailing = {
+        ProActionChip(
+          label = if (aiSuite.isBusy) "Auditing..." else "Run AI Audit",
+          enabled = !aiSuite.isBusy,
+          active = true,
+          onClick = { proCtrl.suite.runFullAiSuiteAudit() },
+          tag = "nm_ai_suite_audit_btn",
+        )
+      },
+    ) {
+      if (!aiSuite.errorMessage.isNullOrBlank()) {
+        Text(aiSuite.errorMessage, style = MaterialTheme.typography.labelSmall, color = VantaColors.MarkerAmber)
+      }
+      if (aiSuite.referenceBreakdown.isNotBlank()) {
+        Text("71. Reference Breakdown: ${aiSuite.referenceBreakdown}", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverPrimary)
+      }
+      if (aiSuite.styleConsistencyNotes.isNotBlank()) {
+        Text("72. Style Consistency (${aiSuite.styleConsistencyScore}/100): ${aiSuite.styleConsistencyNotes}", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+      }
+      if (aiSuite.compositionNotes.isNotBlank()) {
+        Text("74. Composition (${aiSuite.compositionScore}/100): ${aiSuite.compositionNotes}", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+      }
+      if (aiSuite.detectedTechniques.isNotEmpty()) {
+        Text("80. Techniques: ${aiSuite.detectedTechniques.joinToString(", ")}", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+      }
+      if (aiSuite.suggestedTransitions.isNotEmpty()) {
+        Text("75. Suggested Transitions: ${aiSuite.suggestedTransitions.joinToString(" · ")}", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+      }
+      aiSuite.shotClassifications.take(4).forEach { shot ->
+        Text("73. $shot", style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+      }
+      aiSuite.continuityWarnings.forEach { warn ->
+        Text("79. Continuity Warning: $warn", style = MaterialTheme.typography.labelSmall, color = VantaColors.MarkerAmber)
+      }
+      aiSuite.audioCleanupRecommendations.forEach { rec ->
+        Text("78. Audio Assist: $rec", style = MaterialTheme.typography.labelSmall, color = VantaColors.AudioClipBorder)
       }
     }
   }

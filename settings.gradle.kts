@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "VANTA"
+rootProject.name = "Nerd Motion"
 
 include(":app")

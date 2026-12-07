@@ -129,7 +129,7 @@ enum class InspectorTab(val label: String) {
 data class VantaStudioUiState(
   val isLoading: Boolean = true,
   val loadingProgress: Float = 0.15f,
-  val loadingStage: String = "Starting VANTA Studio...",
+  val loadingStage: String = "Starting Nerd Motion...",
   val destination: VantaDestination = VantaDestination.HOME,
   val project: VantaProject = VantaProject.createNew(),
   val playheadTicks: Long = 0L,
@@ -163,7 +163,7 @@ data class VantaStudioUiState(
   val updateRepoSlug: String = "",
   val updateCheckState: UpdateCheckState = UpdateCheckState.Idle,
   val showWhatsNewPopup: Boolean = false,
-  val whatsNewTitle: String = "What Changed in VANTA",
+  val whatsNewTitle: String = "What Changed in Nerd Motion",
   val whatsNewBullets: List<String> = emptyList(),
   val whatsNewHighlights: List<WhatsNewHighlight> = emptyList(),
   val showUpdateAvailablePopup: Boolean = false,
@@ -269,7 +269,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
           bottomPane = BottomDockPane.TIMELINE,
           showWhatsNewPopup = showWhatsNew && cachedLockout == null,
-          whatsNewTitle = "Welcome to VANTA Build #${updateChecker.currentVersionCode()}",
+          whatsNewTitle = "Welcome to Nerd Motion Build #${updateChecker.currentVersionCode()}",
           whatsNewBullets = releaseBullets,
           whatsNewHighlights = releaseHighlights,
           isVersionTooOutdated = cachedLockout != null,
@@ -310,7 +310,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     val title = if (readyInfo != null) {
       "What's New · ${readyInfo.releaseTitle}"
     } else {
-      "Welcome to VANTA Build #${updateChecker.currentVersionCode()}"
+      "Welcome to Nerd Motion Build #${updateChecker.currentVersionCode()}"
     }
     _uiState.update {
       it.copy(
@@ -376,7 +376,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           !silent && readyInfo != null && readyInfo.isUpdateAvailable ->
             "New update ready: ${readyInfo.releaseTitle}"
           !silent && readyInfo != null ->
-            "VANTA #${readyInfo.currentBuildNumber} is up to date"
+            "Nerd Motion #${readyInfo.currentBuildNumber} is up to date"
           !silent && result is UpdateCheckState.Error -> result.message
           else -> state.statusMessage
         }

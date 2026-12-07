@@ -431,7 +431,7 @@ fun VantaAiToolsPanel(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text("VANTA ON-DEVICE AI ASSIST", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+      Text("NERD MOTION ON-DEVICE ASSIST", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
       if (state.isRunningAiTask) {
         Text("ANALYZING...", style = VantaMonoSmallStyle, color = VantaColors.MarkerAmber)
       }

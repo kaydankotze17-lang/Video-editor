@@ -53,6 +53,7 @@ object VantaProjectSerializer {
     "schemaVersion", "id", "name", "createdAtEpochMs", "updatedAtEpochMs",
     "activeSequenceId", "sequenceStack", "playheadTicks", "mediaPool", "sequences",
     "referenceMedia", "effectChains", "historyCheckpoints", "motionDna",
+    "creatorMeta", "multiCamGroups", "sandboxBranches",
   )
 
   private val knownSequenceKeys = setOf(
@@ -66,6 +67,7 @@ object VantaProjectSerializer {
     "audioPro", "camera", "velocity", "ripple", "quality", "effects", "keyframes",
     "animeFx", "nodeGraph", "maskPolygon", "perspectiveWarp", "creativeFx",
     "relighting", "objectRemoval",
+    "clipNote", "jlCut", "visualComp", "animeExt", "typography", "physics", "colorExt", "audioProExt",
   )
 
   fun toJsonString(project: VantaProject, pretty: Boolean = true): String {
@@ -90,6 +92,9 @@ object VantaProjectSerializer {
       })
       put("historyCheckpoints", VantaExpansionJsonCodec.checkpointsToJson(project.historyCheckpoints))
       project.motionDna?.let { put("motionDna", VantaExpansionJsonCodec.motionDnaToJson(it)) }
+      put("creatorMeta", NerdMotionSuiteJsonCodec.creatorMetaToJson(project.creatorMeta))
+      put("multiCamGroups", NerdMotionSuiteJsonCodec.multiCamToJson(project.multiCamGroups))
+      put("sandboxBranches", NerdMotionSuiteJsonCodec.sandboxToJson(project.sandboxBranches))
       VantaExpansionJsonCodec.mergeUnknownFields(this, project.unknownFieldsJson)
     }
     return if (pretty) root.toString(2) else root.toString()
@@ -148,6 +153,9 @@ object VantaProjectSerializer {
       effectChains = effectChains,
       motionDna = root.optJSONObject("motionDna")?.let { VantaExpansionJsonCodec.motionDnaFromJson(it) },
       historyCheckpoints = VantaExpansionJsonCodec.checkpointsFromJson(root.optJSONArray("historyCheckpoints")),
+      creatorMeta = NerdMotionSuiteJsonCodec.creatorMetaFromJson(root.optJSONObject("creatorMeta")),
+      multiCamGroups = NerdMotionSuiteJsonCodec.multiCamFromJson(root.optJSONArray("multiCamGroups")),
+      sandboxBranches = NerdMotionSuiteJsonCodec.sandboxFromJson(root.optJSONArray("sandboxBranches")),
       unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(root, knownProjectKeys),
     )
   }
@@ -429,6 +437,14 @@ object VantaProjectSerializer {
     put("creativeFx", VantaExpansionJsonCodec.creativeFxToJson(clip.creativeFx))
     put("relighting", VantaExpansionJsonCodec.relightingToJson(clip.relighting))
     put("objectRemoval", VantaExpansionJsonCodec.objectRemovalToJson(clip.objectRemoval))
+    if (clip.clipNote.isNotEmpty()) put("clipNote", clip.clipNote)
+    put("jlCut", NerdMotionSuiteJsonCodec.jlCutToJson(clip.jlCut))
+    put("visualComp", NerdMotionSuiteJsonCodec.visualCompToJson(clip.visualComp))
+    put("animeExt", NerdMotionSuiteJsonCodec.animeExtToJson(clip.animeExt))
+    put("typography", NerdMotionSuiteJsonCodec.typographyToJson(clip.typography))
+    put("physics", NerdMotionSuiteJsonCodec.physicsToJson(clip.physics))
+    put("colorExt", NerdMotionSuiteJsonCodec.colorExtToJson(clip.colorExt))
+    put("audioProExt", NerdMotionSuiteJsonCodec.audioExtToJson(clip.audioProExt))
     VantaExpansionJsonCodec.mergeUnknownFields(this, clip.unknownFieldsJson)
   }
 
@@ -682,6 +698,14 @@ object VantaProjectSerializer {
       objectRemoval = obj.optJSONObject("objectRemoval")
         ?.let { VantaExpansionJsonCodec.objectRemovalFromJson(it) }
         ?: com.example.vanta.core.model.ObjectRemovalConfig(),
+      clipNote = obj.optString("clipNote", ""),
+      jlCut = NerdMotionSuiteJsonCodec.jlCutFromJson(obj.optJSONObject("jlCut")),
+      visualComp = NerdMotionSuiteJsonCodec.visualCompFromJson(obj.optJSONObject("visualComp")),
+      animeExt = NerdMotionSuiteJsonCodec.animeExtFromJson(obj.optJSONObject("animeExt")),
+      typography = NerdMotionSuiteJsonCodec.typographyFromJson(obj.optJSONObject("typography")),
+      physics = NerdMotionSuiteJsonCodec.physicsFromJson(obj.optJSONObject("physics")),
+      colorExt = NerdMotionSuiteJsonCodec.colorExtFromJson(obj.optJSONObject("colorExt")),
+      audioProExt = NerdMotionSuiteJsonCodec.audioExtFromJson(obj.optJSONObject("audioProExt")),
       unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(obj, knownClipKeys),
     )
   }

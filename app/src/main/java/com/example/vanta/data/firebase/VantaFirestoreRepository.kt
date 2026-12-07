@@ -41,7 +41,7 @@ class VantaFirestoreRepository(context: Context) {
     val payload = hashMapOf<String, Any>(
       "uid" to uid,
       "handle" to cleanHandle,
-      "displayName" to displayName.trim().ifBlank { "VANTA Creator" },
+      "displayName" to displayName.trim().ifBlank { "Nerd Motion Creator" },
       "bio" to bio.trim(),
       "specialties" to specialties,
       "updatedAt" to FieldValue.serverTimestamp(),

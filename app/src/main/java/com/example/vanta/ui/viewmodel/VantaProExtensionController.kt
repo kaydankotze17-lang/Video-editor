@@ -87,6 +87,15 @@ class VantaProExtensionController(
   val exportQueueManager = ExportQueueManager(app, exportEngine)
   val authManager = VantaAuthManager(app)
   val firestoreRepo = VantaFirestoreRepository(app)
+  val suite = NerdMotionSuiteController(
+    app = app,
+    scope = scope,
+    stateFlow = stateFlow,
+    livePlayheadFlow = livePlayheadFlow,
+    mutateProject = mutateProject,
+    syncPlayer = syncPlayer,
+    replaceProjectDirect = replaceProjectDirect,
+  )
 
   private var cloudListenersStarted = false
   private var collabCommentsJob: kotlinx.coroutines.Job? = null
@@ -190,17 +199,32 @@ class VantaProExtensionController(
 
   fun openProHub(tab: ProHubTab? = null) {
     val curState = stateFlow.value
+    val targetTab = tab ?: curState.pro.activeProTab
     updatePro {
       it.copy(
         showProToolsSheet = true,
-        activeProTab = tab ?: it.activeProTab,
+        activeProTab = targetTab,
         timelineSearchResults = TimelineSearchEngine.search(curState.project, it.timelineSearchQuery, it.timelineSearchFilter),
       )
+    }
+    when (targetTab) {
+      ProHubTab.COLOR_SCOPES -> suite.refreshScopesSnapshot()
+      ProHubTab.AUDIO_PRO -> suite.refreshAudioDspTelemetry()
+      ProHubTab.CREATOR_LAB -> suite.refreshHealthReport()
+      else -> {}
     }
   }
 
   fun closeProHub() = updatePro { it.copy(showProToolsSheet = false) }
-  fun selectProTab(tab: ProHubTab) = updatePro { it.copy(activeProTab = tab) }
+  fun selectProTab(tab: ProHubTab) {
+    updatePro { it.copy(activeProTab = tab) }
+    when (tab) {
+      ProHubTab.COLOR_SCOPES -> suite.refreshScopesSnapshot()
+      ProHubTab.AUDIO_PRO -> suite.refreshAudioDspTelemetry()
+      ProHubTab.CREATOR_LAB -> suite.refreshHealthReport()
+      else -> {}
+    }
+  }
 
   // --- PART 1 ITEM 1: MULTI-CLIP EDITING ---
 
@@ -1068,7 +1092,7 @@ class VantaProExtensionController(
 
   fun applyImpactSequencePreset(preset: ImpactSequencePreset) {
     val clip = stateFlow.value.primarySelectedClip ?: return
-    mutateProject("VANTA Impact Sequence") { proj ->
+    mutateProject("Nerd Motion Impact Sequence") { proj ->
       VantaExclusivesEngine.applyImpactSequenceToClip(proj, clip.id, preset)
     }
     syncPlayer(true)
@@ -1084,7 +1108,7 @@ class VantaProExtensionController(
   fun applyMotionMatchToSelected() {
     val srcId = stateFlow.value.pro.motionMatchSourceClipId ?: return
     val target = stateFlow.value.primarySelectedClip ?: return
-    mutateProject("VANTA Motion Match") { proj ->
+    mutateProject("Nerd Motion Motion Match") { proj ->
       VantaExclusivesEngine.matchMotionBetweenClips(proj, srcId, target.id)
     }
     syncPlayer(true)
@@ -1093,7 +1117,7 @@ class VantaProExtensionController(
 
   fun applyLookProfile(look: LookProfile) {
     val clip = stateFlow.value.primarySelectedClip ?: return
-    mutateProject("VANTA Look Developer") { proj ->
+    mutateProject("Nerd Motion Look Developer") { proj ->
       VantaExclusivesEngine.applyLookProfileToClip(proj, clip.id, look)
     }
   }

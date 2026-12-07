@@ -160,6 +160,14 @@ data class TimelineClip(
   val creativeFx: CreativeFxConfig = CreativeFxConfig(),
   val relighting: RelightingSettings = RelightingSettings(),
   val objectRemoval: ObjectRemovalConfig = ObjectRemovalConfig(),
+  val clipNote: String = "",
+  val jlCut: JLCutConfig = JLCutConfig(),
+  val visualComp: VisualCompositionExtConfig = VisualCompositionExtConfig(),
+  val animeExt: AnimeStudioExtConfig = AnimeStudioExtConfig(),
+  val typography: TypographySuiteConfig = TypographySuiteConfig(),
+  val physics: PhysicsSimConfig = PhysicsSimConfig(),
+  val colorExt: ColorFinishingExtConfig = ColorFinishingExtConfig(),
+  val audioProExt: AudioProExtConfig = AudioProExtConfig(),
   val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val sourceDurationTicks: Long
@@ -236,6 +244,9 @@ data class VantaProject(
   val impactSequences: List<ImpactSequencePreset> = emptyList(),
   val motionDna: MotionDnaSignature? = null,
   val historyCheckpoints: List<EditHistoryCheckpoint> = emptyList(),
+  val creatorMeta: CreatorWorkflowMeta = CreatorWorkflowMeta(),
+  val multiCamGroups: List<MultiCamSyncGroup> = emptyList(),
+  val sandboxBranches: List<SandboxBranch> = emptyList(),
   val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val activeSequence: VantaSequence

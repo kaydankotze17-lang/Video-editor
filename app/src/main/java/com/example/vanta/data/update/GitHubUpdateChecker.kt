@@ -152,7 +152,7 @@ class GitHubUpdateChecker(context: Context) {
       ?: if (slug.contains("/")) "https://github.com/$slug/releases/latest" else "https://github.com"
     val cachedTitle = prefs.getString(KEY_CACHED_RELEASE_TITLE, null)
       ?.takeIf { it.isNotBlank() }
-      ?: "VANTA Build #$cachedLatest"
+      ?: "Nerd Motion Build #$cachedLatest"
     val cachedReason = prefs.getString(KEY_CACHED_LOCKOUT_REASON, null)
       ?.takeIf { it.isNotBlank() }
       ?: "Installed Build #$currentBuild is below the minimum supported Build #$cachedMin."
@@ -210,7 +210,7 @@ class GitHubUpdateChecker(context: Context) {
     if (slug.isEmpty() || !slug.contains("/")) {
       return@withContext InAppUpdateSyncOutcome(
         checkState = UpdateCheckState.Error(
-          message = "Set your GitHub repo (owner/repo) once so VANTA can sync updates & release notes automatically.",
+          message = "Set your GitHub repo (owner/repo) once so Nerd Motion can sync updates & release notes automatically.",
           repoSlug = slug,
         ),
       )
@@ -226,7 +226,7 @@ class GitHubUpdateChecker(context: Context) {
         connectTimeout = 8000
         readTimeout = 8000
         setRequestProperty("Accept", "application/vnd.github+json")
-        setRequestProperty("User-Agent", "VANTA-Android/${BuildConfig.VERSION_NAME}")
+        setRequestProperty("User-Agent", "NerdMotion-Android/${BuildConfig.VERSION_NAME}")
       }
       val code = conn.responseCode
       if (code == 404) {
@@ -306,7 +306,7 @@ class GitHubUpdateChecker(context: Context) {
         latestBuildNumber = latestBuild,
         minSupportedBuildNumber = reqResult.effectiveMinBuildNumber,
         releaseTitle = title,
-        releaseNotes = body.ifBlank { "Latest VANTA studio build & preset pack." },
+        releaseNotes = body.ifBlank { "Latest Nerd Motion studio build & preset pack." },
         changelogBullets = bullets,
         highlights = highlights,
         downloadUrl = apkUrl ?: htmlUrl,
@@ -359,7 +359,7 @@ class GitHubUpdateChecker(context: Context) {
         requestMethod = "GET"
         connectTimeout = 5000
         readTimeout = 5000
-        setRequestProperty("User-Agent", "VANTA-Android/${BuildConfig.VERSION_NAME}")
+        setRequestProperty("User-Agent", "NerdMotion-Android/${BuildConfig.VERSION_NAME}")
       }
       if (conn.responseCode !in 200..299) {
         conn.disconnect()
@@ -438,9 +438,9 @@ class GitHubUpdateChecker(context: Context) {
         !tooOutdated -> ""
         !customReason.isNullOrBlank() -> customReason
         forceUpdateFlag && latestBuildNumber > currentBuildNumber ->
-          "A critical update (Build #$latestBuildNumber) is required before continuing in VANTA."
+          "A critical update (Build #$latestBuildNumber) is required before continuing in Nerd Motion."
         else ->
-          "Your installed version (Build #$currentBuildNumber) is no longer supported. Update to Build #$effectiveMin or newer to unlock VANTA."
+          "Your installed version (Build #$currentBuildNumber) is no longer supported. Update to Build #$effectiveMin or newer to unlock Nerd Motion."
       }
       return VersionRequirementResult(
         effectiveMinBuildNumber = effectiveMin,

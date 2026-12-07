@@ -53,7 +53,7 @@ fun CommunityHubPanel(
   val auth = pro.authState
 
   var handleInput by remember(pro.creatorProfile) {
-    mutableStateOf(pro.creatorProfile?.handle ?: "vanta_creator")
+    mutableStateOf(pro.creatorProfile?.handle ?: "nm_creator")
   }
   var bioInput by remember(pro.creatorProfile) {
     mutableStateOf(pro.creatorProfile?.bio ?: "AMV & Phonk Editor")
@@ -177,7 +177,7 @@ fun CommunityHubPanel(
           ProActionChip(
             label = "Publish",
             active = true,
-            onClick = { proCtrl.publishSelectedChainToCommunity(presetTitle, "Shared via VANTA Studio", "Anime FX") },
+            onClick = { proCtrl.publishSelectedChainToCommunity(presetTitle, "Shared via Nerd Motion", "Anime FX") },
           )
         }
       }

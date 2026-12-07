@@ -279,7 +279,7 @@ fun EffectsHubPanel(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Text(
-            text = "Import a video or photo to use VANTA Studio",
+            text = "Import media to use Nerd Motion Studio",
             style = MaterialTheme.typography.titleSmall,
             color = VantaColors.SilverPrimary,
           )

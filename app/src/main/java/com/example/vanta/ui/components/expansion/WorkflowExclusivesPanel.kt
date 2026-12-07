@@ -137,9 +137,9 @@ fun WorkflowExclusivesPanel(
       }
     }
 
-    // 47, 48, 49, 51. VANTA Exclusives: Impact Sequencer, Motion Match, Look Developer, Motion DNA
+    // 47, 48, 49, 51. Nerd Motion Exclusives: Impact Sequencer, Motion Match, Look Developer, Motion DNA
     ProSectionCard(
-      title = "47-51. VANTA Signature Exclusives",
+      title = "47-51. Nerd Motion Exclusives",
       subtitle = "Impact Sequencer · Motion Match · Look Developer · Motion DNA",
     ) {
       Text("Impact Sequencer", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)

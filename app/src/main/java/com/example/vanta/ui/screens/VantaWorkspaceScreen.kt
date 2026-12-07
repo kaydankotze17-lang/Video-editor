@@ -395,6 +395,7 @@ fun VantaWorkspaceScreen(
                       onAddMarker = { viewModel.addMarkerAtPlayhead() },
                       onToggleSnap = viewModel::toggleSnap,
                       onZoom = viewModel::zoomTimeline,
+                      onSetPixelsPerSecond = viewModel::setTimelinePixelsPerSecond,
                       onFitSequence = viewModel::fitSequenceToWidth,
                       onAddTrack = viewModel::addTrack,
                       onToggleTrackMute = viewModel::toggleTrackMute,

@@ -227,5 +227,104 @@ fun AudioProPanel(
         }
       }
     }
+
+    // 61-70. Nerd Motion Audio Pro DSP Suite
+    val ext = clip?.audioProExt ?: com.example.vanta.core.model.AudioProExtConfig()
+    val dsp = pro.audioDspTelemetry
+    ProSectionCard(
+      title = "61-70. Spectrogram, Stem Routing, EQ & LUFS Match",
+      subtitle = "Est ${"%.1f".format(dsp.estimatedLufs)} LUFS · Peak ${"%.1f".format(dsp.peakDbFs)} dBFS · Phase ${"%+.2f".format(dsp.phaseCorrelation)}",
+      trailing = {
+        ProActionChip(
+          label = "Scan DSP",
+          onClick = { proCtrl.suite.refreshAudioDspTelemetry() },
+          tag = "nm_audio_dsp_scan_btn",
+        )
+      },
+    ) {
+      // 61. Real 512-pt Radix-2 FFT Spectrogram Heatmap Canvas
+      if (dsp.spectrogramColumns.isNotEmpty()) {
+        Canvas(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(84.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(VantaColors.MonitorBackdrop)
+            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+            .padding(4.dp),
+        ) {
+          val cols = dsp.spectrogramColumns.size.coerceAtLeast(1)
+          val rows = dsp.spectrogramColumns.first().size.coerceAtLeast(1)
+          val cellW = size.width / cols
+          val cellH = size.height / rows
+          dsp.spectrogramColumns.forEachIndexed { cx, colBands ->
+            colBands.forEachIndexed { ry, energy ->
+              val hueColor = when {
+                energy > 0.72f -> VantaColors.MarkerAmber
+                energy > 0.4f -> VantaColors.AccentBlue
+                else -> VantaColors.AudioClipBorder
+              }
+              drawRect(
+                color = hueColor.copy(alpha = (0.12f + energy * 0.88f).coerceIn(0.08f, 1f)),
+                topLeft = Offset(cx * cellW, size.height - (ry + 1) * cellH),
+                size = Size(cellW.coerceAtLeast(2f), cellH.coerceAtLeast(2f)),
+              )
+            }
+          }
+        }
+      }
+
+      if (clip != null) {
+        ProToggleRow("62. Dialogue / Vocal Center Isolation", ext.vocalIsolationEnabled, tag = "nm_vocal_iso_toggle") { on ->
+          proCtrl.suite.updateAudioProExt { it.copy(vocalIsolationEnabled = on) }
+        }
+        Text("63. Multi-Track Stem Bus Route", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+        ProChoiceStrip(com.example.vanta.core.model.AudioStemBus.entries, ext.stemBus, { it.label }) { bus ->
+          proCtrl.suite.updateAudioProExt { it.copy(stemBus = bus) }
+        }
+        ProSliderRow("64. Transient Attack", ext.transientAttack, -1f..1f, "${"%+.0f".format(ext.transientAttack * 100)}%") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(transientAttack = v) }
+        }
+        ProSliderRow("65 & 66. Stereo Width (M/S)", ext.stereoWidth, 0f..2f, "${(ext.stereoWidth * 100).toInt()}%") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(stereoWidth = v) }
+        }
+        ProSliderRow("67. EQ Low (120Hz)", ext.eqLowDb, -12f..12f, "${"%+.1f".format(ext.eqLowDb)} dB") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(eqLowDb = v) }
+        }
+        ProSliderRow("67. EQ Mid (1.2kHz)", ext.eqMidDb, -12f..12f, "${"%+.1f".format(ext.eqMidDb)} dB") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(eqMidDb = v) }
+        }
+        ProSliderRow("67. EQ High (8kHz)", ext.eqHighDb, -12f..12f, "${"%+.1f".format(ext.eqHighDb)} dB") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(eqHighDb = v) }
+        }
+        ProSliderRow("70. Beat Waveshaper Drive", ext.beatDistortionAmount, 0f..1f, "${(ext.beatDistortionAmount * 100).toInt()}%") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(beatDistortionAmount = v) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          ProActionChip(
+            label = "68. Match -14 LUFS",
+            onClick = { proCtrl.suite.applyLoudnessMatch(-14f) },
+            tag = "nm_lufs_match_btn",
+            modifier = Modifier.weight(1f),
+          )
+          ProActionChip(
+            label = "Match -16 LUFS",
+            onClick = { proCtrl.suite.applyLoudnessMatch(-16f) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+
+      Text("69. Synchronized Sound Design Layering", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("Sub Hit", "Riser", "Whoosh").forEach { layer ->
+          ProActionChip(
+            label = "+ $layer",
+            onClick = { proCtrl.suite.addSoundDesignLayer(layer) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+    }
   }
 }

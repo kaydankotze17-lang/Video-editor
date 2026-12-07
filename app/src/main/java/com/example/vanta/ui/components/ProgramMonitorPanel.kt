@@ -180,7 +180,10 @@ fun ProgramMonitorPanel(
           val compiledFx = remember(clip.id, clip.effects, clip.nodeGraph) {
             if (applyFx) NodeCompositorEngine.compileGraphToEffects(clip) else emptyList()
           }
-            val hasDynamicAnim = remember(clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph, clip.creativeFx, compiledFx) {
+          val hasDynamicAnim = remember(
+            clip.id, clip.keyframes, clip.camera, clip.animeFx, clip.nodeGraph,
+            clip.creativeFx, clip.visualComp, clip.physics, compiledFx,
+          ) {
             clip.keyframes.isNotEmpty() ||
               clip.camera.preset != CameraMovementPreset.NONE ||
               clip.camera.shakeIntensity > 0f ||
@@ -191,6 +194,13 @@ fun ProgramMonitorPanel(
               clip.creativeFx.autoShake.enabled ||
               clip.creativeFx.autoParallax.enabled ||
               clip.creativeFx.impactStudio.enabled ||
+              clip.visualComp.filmGateWeaveEnabled ||
+              clip.physics.rigidBodyEnabled ||
+              clip.physics.springEnabled ||
+              clip.physics.pathDeformEnabled ||
+              clip.physics.meshWarpEnabled ||
+              clip.physics.liquidMorphEnabled ||
+              clip.physics.preset != com.example.vanta.core.model.PhysicsPreset.NONE ||
               compiledFx.any { it.isEnabled } ||
               clip.nodeGraph.nodes.size > 2
           }
@@ -248,14 +258,16 @@ fun ProgramMonitorPanel(
                   clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                 val cam = CameraEngine.evaluate(clip.camera, normT, clip.speed)
                 val cfx = com.example.vanta.engine.fx.CreativeFxEngine.evaluate(clip, normT, seq.markers)
+                val nmComp = com.example.vanta.engine.fx.VisualCompositionEngine.evaluateFrame(clip, tick)
+                val phys = nmComp.physics
                 val nf = eval.nodeFrame
                 val tr = eval.transform
                 transformOrigin = TransformOrigin(nf.anchorX, nf.anchorY)
-                translationX = tr.positionX + cfx.translateX
-                translationY = tr.positionY + cfx.translateY
-                scaleX = (tr.scale * cfx.scaleX).coerceIn(0.1f, 6f)
-                scaleY = (tr.scale * cfx.scaleY).coerceIn(0.1f, 6f)
-                rotationZ = tr.rotationDeg + cfx.rotationDeg
+                translationX = tr.positionX + cfx.translateX + nmComp.gateWeaveOffsetX + phys.offsetXNorm * size.width
+                translationY = tr.positionY + cfx.translateY + nmComp.gateWeaveOffsetY + phys.offsetYNorm * size.height
+                scaleX = (tr.scale * cfx.scaleX * phys.scaleX).coerceIn(0.1f, 6f)
+                scaleY = (tr.scale * cfx.scaleY * phys.scaleY).coerceIn(0.1f, 6f)
+                rotationZ = tr.rotationDeg + cfx.rotationDeg + nmComp.gateWeaveRollDeg + phys.rotationDeg
                 rotationX = (cam.pitchXDeg + nf.pitchXDeg + (if (clip.creativeFx.zoom3d.enabled) clip.creativeFx.zoom3d.pitchDeg else 0f)).coerceIn(-65f, 65f)
                 rotationY = (cam.yawYDeg + nf.yawYDeg + (if (clip.creativeFx.zoom3d.enabled) clip.creativeFx.zoom3d.yawDeg else 0f)).coerceIn(-65f, 65f)
                 cameraDistance = (14f / nf.perspectiveScale.coerceIn(0.4f, 2.2f)) * density
@@ -364,6 +376,11 @@ fun ProgramMonitorPanel(
               showReferenceOverlay = state.pro.showReferenceOverlay,
               onUpdateCompareSplit = onUpdateCompareSplit,
               onUpdatePerspectiveWarp = onUpdatePerspectiveWarp,
+            )
+            com.example.vanta.ui.components.expansion.NerdMotionMonitorOverlay(
+              clip = clip,
+              liveTickState = liveTickState,
+              applyFx = applyFx,
             )
 
             if (animeFx.vhsRetro > 0.25f) {

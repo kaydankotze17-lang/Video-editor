@@ -1,6 +1,7 @@
 package com.example.vanta.ui.viewmodel
 
 import com.example.vanta.core.model.AdjustmentLayerPreset
+import com.example.vanta.core.model.AiSuiteAnalysisState
 import com.example.vanta.core.model.BeatCutCadence
 import com.example.vanta.core.model.BeatCutSuggestion
 import com.example.vanta.core.model.BeatVisualizerStyle
@@ -13,8 +14,10 @@ import com.example.vanta.core.model.ImpactSequencePreset
 import com.example.vanta.core.model.LookProfile
 import com.example.vanta.core.model.ProjectBackupSnapshot
 import com.example.vanta.core.model.ProjectDiagnosticIssue
+import com.example.vanta.core.model.ProjectHealthReport
 import com.example.vanta.core.model.SceneCutCandidate
 import com.example.vanta.core.model.SmartPreviewStatus
+import com.example.vanta.core.model.SourceMonitorState
 import com.example.vanta.core.model.SubjectTrackResult
 import com.example.vanta.core.model.VantaBlueprint
 import com.example.vanta.core.model.WorkspaceLayoutProfile
@@ -28,9 +31,10 @@ import com.example.vanta.data.firebase.PresetReviewDoc
 import com.example.vanta.data.firebase.PresetVersionDoc
 import com.example.vanta.data.firebase.VantaAuthState
 import com.example.vanta.engine.ai.EditIntelligenceOutput
-import com.example.vanta.engine.ai.VantaAiVisionEngine
+import com.example.vanta.engine.audio.AudioDspTelemetry
 import com.example.vanta.engine.audio.BeatSpectrumFrame
 import com.example.vanta.engine.exclusives.VantaExclusivesEngine
+import com.example.vanta.engine.fx.ColorScopesData
 import com.example.vanta.engine.timeline.ClipSelectionClipboard
 import com.example.vanta.engine.timeline.SearchResultKind
 import com.example.vanta.engine.timeline.TimelineSearchResult
@@ -38,11 +42,16 @@ import com.example.vanta.engine.workflow.VantaWorkflowEngine
 
 enum class ProHubTab(val label: String) {
   BEAT_EDIT("Beat & Edit"),
+  WORKFLOW_SUITE("Workflow"),
+  COMP_ANIME("Comp & Anime"),
+  TYPE_PHYSICS("Type & Physics"),
+  COLOR_SCOPES("Scopes & Grade"),
   CREATIVE_FX("Creative FX"),
-  AI_INTEL("AI & Intel"),
-  AUDIO_PRO("Audio Pro"),
-  WORKFLOW_PRO("Workflow"),
-  COMMUNITY("Creator Hub"),
+  AI_INTEL("AI Suite"),
+  AUDIO_PRO("Audio DSP"),
+  CREATOR_LAB("Creator & Lab"),
+  WORKFLOW_PRO("Backups & Export"),
+  COMMUNITY("Community"),
 }
 
 data class CollabConflictBanner(
@@ -100,6 +109,15 @@ data class VantaProState(
   val exportIntelligence: ExportIntelligenceReport? = null,
   val editIntelligence: EditIntelligenceOutput? = null,
   val isAnalyzingEditIntelligence: Boolean = false,
+  // Nerd Motion 100-Feature Expansion Live Telemetry & States
+  val sourceMonitor: SourceMonitorState = SourceMonitorState(),
+  val scopesData: ColorScopesData = ColorScopesData(),
+  val audioDspTelemetry: AudioDspTelemetry = AudioDspTelemetry(),
+  val aiSuiteState: AiSuiteAnalysisState = AiSuiteAnalysisState(),
+  val healthReport: ProjectHealthReport? = null,
+  val historySearchQuery: String = "",
+  val isTranslatingSubtitles: Boolean = false,
+  val learningModeEnabled: Boolean = false,
   // Part 5 & 55: Auth & Community
   val authState: VantaAuthState = VantaAuthState(),
   val creatorProfile: CreatorProfileDoc? = null,

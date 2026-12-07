@@ -253,7 +253,7 @@ fun WhatsNewDialog(
             ) {
               Icon(
                 imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "New VANTA Release",
+                contentDescription = "New Nerd Motion Release",
                 tint = VantaColors.DeepInk,
                 modifier = Modifier.size(30.dp),
               )
@@ -831,7 +831,7 @@ fun OutdatedVersionLockoutScreen(
         }
 
         Text(
-          text = "This Version of VANTA Is Too Outdated",
+          text = "This Version of Nerd Motion Is Too Outdated",
           style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
           color = VantaColors.SilverPrimary,
           textAlign = TextAlign.Center,
@@ -839,7 +839,7 @@ fun OutdatedVersionLockoutScreen(
 
         Text(
           text = info.lockoutReason.ifBlank {
-            "Installed Build #${info.currentBuildNumber} is no longer compatible with current VANTA studio projects and updates. Please install Build #${info.minSupportedBuildNumber} or newer to continue."
+            "Installed Build #${info.currentBuildNumber} is no longer compatible with current Nerd Motion studio projects and updates. Please install Build #${info.minSupportedBuildNumber} or newer to continue."
           },
           style = MaterialTheme.typography.bodyMedium,
           color = VantaColors.SilverSecondary,
@@ -992,7 +992,7 @@ fun AppUpdateDialog(
           tint = VantaColors.AccentBlue,
           modifier = Modifier.size(20.dp),
         )
-        Text("VANTA Auto-Updater", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
+        Text("Nerd Motion Auto-Updater", style = MaterialTheme.typography.titleMedium, color = VantaColors.SilverPrimary)
       }
     },
     text = {
@@ -1006,7 +1006,7 @@ fun AppUpdateDialog(
           value = repoInput,
           onValueChange = { repoInput = it },
           label = { Text("GitHub Repo (owner/repo)", style = MaterialTheme.typography.bodySmall) },
-          placeholder = { Text("username/vanta", style = MaterialTheme.typography.bodySmall) },
+          placeholder = { Text("username/nerd-motion", style = MaterialTheme.typography.bodySmall) },
           singleLine = true,
           colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = VantaColors.AccentBlue,

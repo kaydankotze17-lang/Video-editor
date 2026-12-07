@@ -119,7 +119,7 @@ fun NodeMotionStudioPanel(
 ) {
   val clip = state.primarySelectedClip
   if (clip == null) {
-    EmptyClipToolPrompt("VANTA Node Motion Studio")
+    EmptyClipToolPrompt("Nerd Motion Node Studio")
     return
   }
 

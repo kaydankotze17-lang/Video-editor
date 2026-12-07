@@ -33,7 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.VantaColors
+import com.example.vanta.ui.components.LogoColorVariant
+import com.example.vanta.ui.components.LogoSurfaceTone
+import com.example.vanta.ui.components.NerdMotionLogoLockup
 import com.example.vanta.ui.viewmodel.CollabConflictBanner
 import com.example.vanta.ui.viewmodel.ProHubTab
 import com.example.vanta.ui.viewmodel.VantaProExtensionController
@@ -67,10 +71,12 @@ fun VantaProHubSheet(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = "VANTA Pro Studio",
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          color = VantaColors.SilverPrimary,
+        NerdMotionLogoLockup(
+          markSize = 24.dp,
+          wordmarkFontSize = 14.sp,
+          subtitle = "PRO STUDIO",
+          surfaceTone = LogoSurfaceTone.DARK,
+          variant = LogoColorVariant.ACCENT,
         )
         IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).testTag("pro_hub_close")) {
           Icon(Icons.Default.Close, contentDescription = "Close Pro Hub", tint = VantaColors.SilverSecondary)
@@ -104,6 +110,26 @@ fun VantaProHubSheet(
             onPickReferenceVideo = onPickReferenceVideo,
             modifier = Modifier.fillMaxSize(),
           )
+          ProHubTab.WORKFLOW_SUITE -> NerdMotionWorkflowPanel(
+            state = state,
+            proCtrl = proCtrl,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ProHubTab.COMP_ANIME -> NerdMotionCompAnimePanel(
+            state = state,
+            proCtrl = proCtrl,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ProHubTab.TYPE_PHYSICS -> NerdMotionTypePhysicsPanel(
+            state = state,
+            proCtrl = proCtrl,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ProHubTab.COLOR_SCOPES -> NerdMotionScopesGradePanel(
+            state = state,
+            proCtrl = proCtrl,
+            modifier = Modifier.fillMaxSize(),
+          )
           ProHubTab.CREATIVE_FX -> CreativeStudiosPanel(
             state = state,
             proCtrl = proCtrl,
@@ -115,6 +141,11 @@ fun VantaProHubSheet(
             modifier = Modifier.fillMaxSize(),
           )
           ProHubTab.AUDIO_PRO -> AudioProPanel(
+            state = state,
+            proCtrl = proCtrl,
+            modifier = Modifier.fillMaxSize(),
+          )
+          ProHubTab.CREATOR_LAB -> NerdMotionCreatorLabPanel(
             state = state,
             proCtrl = proCtrl,
             modifier = Modifier.fillMaxSize(),
