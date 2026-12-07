@@ -148,6 +148,7 @@ data class VantaStudioUiState(
   val inspectorTab: InspectorTab = InspectorTab.TRANSFORM,
   val selectedClipIds: Set<String> = emptySet(),
   val selectedMediaId: String? = null,
+  val missingMediaAssetIds: Set<String> = emptySet(),
   val pixelsPerSecond: Float = 84f,
   val saveStatus: SaveStatus = SaveStatus.SAVED,
   val canUndo: Boolean = false,
@@ -283,6 +284,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       if (cachedLockout == null) {
         playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
       }
+      refreshMissingMediaAssets(initial.project)
       if (configuredRepo.isNotBlank()) {
         checkForAppUpdate(silent = true)
       }
@@ -509,6 +511,39 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   fun selectMediaAsset(assetId: String) {
     _uiState.update { it.copy(selectedMediaId = assetId) }
+  }
+
+  fun relinkMediaAsset(assetId: String, newUri: Uri) {
+    val existing = _uiState.value.project.mediaPool.firstOrNull { it.id == assetId } ?: return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isImportingMedia = true, statusMessage = "Relinking ${existing.displayName}...") }
+      val relinked = mediaInspector.relinkAsset(existing, newUri)
+      if (relinked == null) {
+        _uiState.update { it.copy(isImportingMedia = false, statusMessage = "Could not read selected replacement file") }
+        return@launch
+      }
+      mutateProject("Relink ${existing.displayName}") { proj ->
+        proj.copy(
+          mediaPool = proj.mediaPool.map { if (it.id == assetId) relinked else it },
+          updatedAtEpochMs = System.currentTimeMillis(),
+        )
+      }
+      _uiState.update {
+        it.copy(
+          isImportingMedia = false,
+          missingMediaAssetIds = it.missingMediaAssetIds - assetId,
+          statusMessage = "Relinked '${relinked.displayName}'",
+        )
+      }
+      syncPlayerToCurrentPlayhead(forceSeek = true, useExactSeek = true)
+    }
+  }
+
+  private fun refreshMissingMediaAssets(project: VantaProject) {
+    viewModelScope.launch {
+      val missing = mediaInspector.findMissingAssetIds(project.mediaPool)
+      _uiState.update { it.copy(missingMediaAssetIds = missing) }
+    }
   }
 
   fun addMediaToTimeline(asset: MediaAsset, atPlayhead: Boolean = false) {
@@ -1120,10 +1155,81 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   fun toggleKeyframeAtPlayhead(property: KeyframedProperty, value: Float) {
     val clipId = resolveOrSelectTargetClipId() ?: return
-    val tick = _uiState.value.playheadTicks
+    val tick = _livePlayheadTicks.value
     mutateProject("Toggle ${property.label} Keyframe") { proj ->
       TimelineEngine.toggleKeyframe(proj, clipId, property, tick, value)
     }
+  }
+
+  fun toggleQuickKeyframeMain() {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
+    val mainProps = listOf(
+      KeyframedProperty.POSITION_X,
+      KeyframedProperty.POSITION_Y,
+      KeyframedProperty.SCALE,
+      KeyframedProperty.ROTATION,
+      KeyframedProperty.OPACITY,
+    )
+    mutateProject("Toggle Keyframes") { proj ->
+      TimelineEngine.toggleKeyframesGroup(
+        project = proj,
+        clipId = clipId,
+        properties = mainProps,
+        timelineTick = tick,
+        valueProvider = { clip, prop -> TimelineEngine.evaluateBaseKeyframedValue(clip, prop, tick) },
+      )
+    }
+  }
+
+  fun toggleQuickKeyframePosition() {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
+    val posProps = listOf(KeyframedProperty.POSITION_X, KeyframedProperty.POSITION_Y)
+    mutateProject("Toggle Position Keyframe") { proj ->
+      TimelineEngine.toggleKeyframesGroup(
+        project = proj,
+        clipId = clipId,
+        properties = posProps,
+        timelineTick = tick,
+        valueProvider = { clip, prop -> TimelineEngine.evaluateBaseKeyframedValue(clip, prop, tick) },
+      )
+    }
+  }
+
+  fun toggleQuickKeyframeProperty(property: KeyframedProperty) {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    val clip = _uiState.value.project.activeSequence.tracks
+      .flatMap { it.clips }
+      .firstOrNull { it.id == clipId } ?: return
+    val tick = _livePlayheadTicks.value
+    val currentVal = TimelineEngine.evaluateBaseKeyframedValue(clip, property, tick)
+    mutateProject("Toggle ${property.label} Keyframe") { proj ->
+      TimelineEngine.toggleKeyframe(proj, clipId, property, tick, currentVal)
+    }
+  }
+
+  fun jumpToAdjacentKeyframe(forward: Boolean) {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val rate = _uiState.value.project.activeSequence.frameRate
+    val targetTick = TimelineEngine.findAdjacentKeyframeTick(clip, _livePlayheadTicks.value, forward, rate)
+      ?: return
+    seekToTicks(targetTick)
+  }
+
+  fun setImageClipDuration(clipId: String, targetDurationTicks: Long) {
+    mutateProject("Set Image Duration") { proj ->
+      TimelineEngine.setImageClipDuration(proj, clipId, targetDurationTicks)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun stepImageClipDuration(clipId: String, deltaSeconds: Double) {
+    val clip = _uiState.value.project.activeSequence.tracks
+      .flatMap { it.clips }
+      .firstOrNull { it.id == clipId } ?: return
+    val nextSec = (Timebase.ticksToSeconds(clip.timelineDurationTicks) + deltaSeconds).coerceAtLeast(0.1)
+    setImageClipDuration(clipId, Timebase.secondsToTicks(nextSec))
   }
 
   // --- Camera Engine Controls ---
@@ -2155,6 +2261,12 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     }
   }
 
+  fun setTimelinePixelsPerSecond(newPps: Float) {
+    _uiState.update {
+      it.copy(pixelsPerSecond = newPps.coerceIn(18f, 360f))
+    }
+  }
+
   fun fitSequenceToWidth(availableWidthDp: Float) {
     val durSec = Timebase.ticksToMillis(_uiState.value.project.activeSequence.durationTicks) / 1000f
     if (durSec <= 0.5f || availableWidthDp <= 80f) return
@@ -2190,6 +2302,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           playheadTicks = 0L,
           selectedClipIds = emptySet(),
           selectedMediaId = null,
+          missingMediaAssetIds = emptySet(),
           canUndo = false,
           canRedo = false,
           saveStatus = SaveStatus.SAVED,
@@ -2216,6 +2329,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           playheadTicks = loaded.playheadTicks,
           selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
           selectedMediaId = loaded.mediaPool.firstOrNull()?.id,
+          missingMediaAssetIds = emptySet(),
           canUndo = false,
           canRedo = false,
           saveStatus = SaveStatus.SAVED,
@@ -2224,6 +2338,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         )
       }
       playbackController.syncState(loaded, loaded.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
+      refreshMissingMediaAssets(loaded)
     }
   }
 
@@ -2337,6 +2452,14 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     }
   }
 
+  fun flushAutosaveSync() {
+    val current = _uiState.value.project.copy(
+      playheadTicks = _livePlayheadTicks.value,
+      updatedAtEpochMs = System.currentTimeMillis(),
+    )
+    repository.writeAutosaveSync(current)
+  }
+
   private fun syncPlayerToCurrentPlayhead(forceSeek: Boolean, useExactSeek: Boolean = false) {
     val state = _uiState.value
     playbackController.syncState(state.project, _livePlayheadTicks.value, state.isPlaying, forceSeek, useExactSeek)
@@ -2359,6 +2482,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         project = nextProject,
         playheadTicks = clamped,
         selectedClipIds = emptySet(),
+        missingMediaAssetIds = emptySet(),
         canUndo = undoRedo.canUndo,
         canRedo = undoRedo.canRedo,
         undoLabel = undoRedo.undoLabel,
@@ -2368,6 +2492,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       )
     }
     syncPlayerToCurrentPlayhead(forceSeek = true, useExactSeek = true)
+    refreshMissingMediaAssets(nextProject)
     scheduleAutosave()
   }
 

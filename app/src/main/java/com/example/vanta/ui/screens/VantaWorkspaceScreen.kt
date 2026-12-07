@@ -115,6 +115,7 @@ fun VantaWorkspaceScreen(
   var showRoadmapDialog by remember { mutableStateOf(false) }
   var showUpdateDialog by remember { mutableStateOf(false) }
   var exportedCubeLutText by remember { mutableStateOf<String?>(null) }
+  var pendingRelinkAssetId by remember { mutableStateOf<String?>(null) }
 
   BackHandler(enabled = state.destination == VantaDestination.EDITOR) {
     when {
@@ -164,6 +165,17 @@ fun VantaWorkspaceScreen(
   ) { uri: Uri? ->
     if (uri != null) {
       viewModel.proController.attachReferenceVideoUri(uri)
+    }
+  }
+
+  // Zero-permission Storage Access Framework picker for relinking offline media assets
+  val relinkDocumentPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri: Uri? ->
+    val targetId = pendingRelinkAssetId
+    pendingRelinkAssetId = null
+    if (uri != null && targetId != null) {
+      viewModel.relinkMediaAsset(targetId, uri)
     }
   }
 
@@ -308,6 +320,10 @@ fun VantaWorkspaceScreen(
                       onUpdatePerspectiveWarp = { transform ->
                         viewModel.proController.updatePerspectiveWarp(transform)
                       },
+                      onToggleQuickKeyframeMain = viewModel::toggleQuickKeyframeMain,
+                      onToggleQuickKeyframePosition = viewModel::toggleQuickKeyframePosition,
+                      onToggleQuickKeyframeProperty = viewModel::toggleQuickKeyframeProperty,
+                      onJumpAdjacentKeyframe = viewModel::jumpToAdjacentKeyframe,
                       modifier = Modifier
                         .weight(if (isWideStudio && state.showRightInspectorOnWide && !state.isMonitorExpanded) 0.70f else 1f)
                         .fillMaxHeight(),
@@ -323,6 +339,8 @@ fun VantaWorkspaceScreen(
                         onUpdateSpeed = viewModel::updateSelectedSpeed,
                         onToggleKeyframe = viewModel::toggleKeyframeAtPlayhead,
                         onResetClip = viewModel::resetSelectedClipAdjustments,
+                        onSetImageClipDuration = viewModel::setImageClipDuration,
+                        onStepImageClipDuration = viewModel::stepImageClipDuration,
                         modifier = Modifier
                           .weight(0.30f)
                           .fillMaxHeight(),
@@ -474,6 +492,8 @@ fun VantaWorkspaceScreen(
                       onUpdateSpeed = viewModel::updateSelectedSpeed,
                       onToggleKeyframe = viewModel::toggleKeyframeAtPlayhead,
                       onResetClip = viewModel::resetSelectedClipAdjustments,
+                      onSetImageClipDuration = viewModel::setImageClipDuration,
+                      onStepImageClipDuration = viewModel::stepImageClipDuration,
                       modifier = Modifier.fillMaxSize(),
                     )
 
@@ -484,6 +504,10 @@ fun VantaWorkspaceScreen(
                       onImportAudio = launchAudioPicker,
                       onSelectAsset = viewModel::selectMediaAsset,
                       onAppendAssetToTimeline = { asset -> viewModel.addMediaToTimeline(asset) },
+                      onRelinkAsset = { assetId ->
+                        pendingRelinkAssetId = assetId
+                        relinkDocumentPicker.launch(arrayOf("video/*", "image/*", "audio/*"))
+                      },
                       onAddMarkerAtPlayhead = { viewModel.addMarkerAtPlayhead() },
                       onSeekToMarker = viewModel::seekToTicks,
                       onRemoveMarker = viewModel::removeMarker,

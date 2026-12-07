@@ -689,7 +689,7 @@ private fun QuickKeyframeToolbar(
     modifier = Modifier
       .fillMaxWidth()
       .height(44.dp)
-      .background(VantaColors.ElevatedSurface)
+      .background(VantaColors.PanelHeader)
       .horizontalScroll(rememberScrollState())
       .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,

@@ -814,7 +814,7 @@ private fun ActiveEffectStackRow(
     }
     CompactSlider(
       label = "Intensity",
-      valueText = "${(fx.intensity * 100).toInt()}%",
+      valueDisplay = "${(fx.intensity * 100).toInt()}%",
       value = fx.intensity,
       range = 0f..1.25f,
       onValueChange = onIntensityChange,

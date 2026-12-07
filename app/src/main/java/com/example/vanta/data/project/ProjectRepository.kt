@@ -81,8 +81,15 @@ class ProjectRepository(context: Context) {
   }
 
   suspend fun writeAutosave(project: VantaProject) = withContext(Dispatchers.IO) {
-    val json = VantaProjectSerializer.toJsonString(project, pretty = false)
-    writeAtomic(autosaveFile, json)
+    writeAutosaveSync(project)
+  }
+
+  @Synchronized
+  fun writeAutosaveSync(project: VantaProject) {
+    runCatching {
+      val json = VantaProjectSerializer.toJsonString(project, pretty = false)
+      writeAtomic(autosaveFile, json)
+    }
   }
 
   suspend fun loadProjectById(projectId: String): VantaProject? = withContext(Dispatchers.IO) {

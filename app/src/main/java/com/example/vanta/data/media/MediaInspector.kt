@@ -59,6 +59,36 @@ class MediaInspector(private val context: Context) {
     }
   }
 
+  suspend fun relinkAsset(existing: MediaAsset, newUri: Uri): MediaAsset? {
+    val inspected = inspectUri(newUri, forcedType = existing.type) ?: return null
+    return inspected.copy(id = existing.id)
+  }
+
+  suspend fun findMissingAssetIds(assets: List<MediaAsset>): Set<String> = withContext(Dispatchers.IO) {
+    if (assets.isEmpty()) return@withContext emptySet()
+    val resolver = context.contentResolver
+    val missing = mutableSetOf<String>()
+    for (asset in assets) {
+      val uri = runCatching { Uri.parse(asset.uriString) }.getOrNull()
+      val accessible = if (uri == null) {
+        false
+      } else if (uri.scheme == "file") {
+        val path = uri.path
+        !path.isNullOrBlank() && File(path).exists()
+      } else {
+        runCatching {
+          resolver.openAssetFileDescriptor(uri, "r")?.use { true }
+            ?: resolver.openInputStream(uri)?.use { true }
+            ?: false
+        }.getOrDefault(false)
+      }
+      if (!accessible) {
+        missing += asset.id
+      }
+    }
+    missing
+  }
+
   private fun tryTakePersistablePermission(resolver: ContentResolver, uri: Uri) {
     try {
       resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

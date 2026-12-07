@@ -17,6 +17,8 @@ object Timebase {
 
   fun ticksToMillis(ticks: Long): Long = ticks.coerceAtLeast(0L) / TICKS_PER_MILLISECOND
 
+  fun ticksToSeconds(ticks: Long): Double = ticks.coerceAtLeast(0L).toDouble() / TICKS_PER_SECOND.toDouble()
+
   fun secondsToTicks(seconds: Double): Long = (seconds.coerceAtLeast(0.0) * TICKS_PER_SECOND).roundToLong()
 
   fun ticksPerFrame(rate: RationalRate): Long {

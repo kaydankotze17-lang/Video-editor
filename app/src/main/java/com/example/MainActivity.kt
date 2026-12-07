@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onPause() {
     studioViewModel.pausePlayback()
+    studioViewModel.flushAutosaveSync()
     super.onPause()
   }
 }
