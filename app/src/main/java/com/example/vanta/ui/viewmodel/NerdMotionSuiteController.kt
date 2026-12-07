@@ -480,4 +480,102 @@ class NerdMotionSuiteController(
     )
     stateFlow.update { it.copy(statusMessage = "Saved workspace session state") }
   }
+
+  /** Feature #93: Extract & apply Style DNA across all unlocked visual clips. */
+  fun applyStyleDnaToTimeline(dnaName: String = "Nerd Motion Style DNA") {
+    var appliedCount = 0
+    mutateProject("Apply Style DNA") { proj ->
+      val dna = proj.motionDna ?: com.example.vanta.engine.exclusives.VantaExclusivesEngine.extractMotionDna(proj, dnaName)
+      var next = proj.copy(motionDna = dna)
+      next.activeSequence.tracks.flatMap { it.clips }.forEach { c ->
+        if (!c.isLocked && c.trackType == com.example.vanta.core.model.TrackType.VIDEO) {
+          next = com.example.vanta.engine.exclusives.VantaExclusivesEngine.applyMotionDnaToClip(next, c.id, dna)
+          appliedCount++
+        }
+      }
+      next
+    }
+    stateFlow.update { it.copy(statusMessage = "Applied Style DNA across $appliedCount clip(s)") }
+    syncPlayer(true)
+  }
+
+  /** Feature #94: Smart Scene Builder from Shot List / Storyboard & Media Pool. */
+  fun smartBuildSceneFromShots() {
+    val hasVisualMedia = stateFlow.value.project.mediaPool.any {
+      it.type == com.example.vanta.core.model.MediaType.VIDEO || it.type == com.example.vanta.core.model.MediaType.IMAGE
+    }
+    if (!hasVisualMedia) {
+      stateFlow.update { it.copy(statusMessage = "Import video/image clips to assemble scene") }
+      return
+    }
+    val mode = if (stateFlow.value.project.creatorMeta.storyboard.isNotEmpty() ||
+      stateFlow.value.project.creatorMeta.shotList.isNotEmpty()
+    ) {
+      SceneAssemblyMode.STORYBOARD_ORDER
+    } else {
+      SceneAssemblyMode.BEAT_PACED
+    }
+    var count = 0
+    mutateProject("Smart Scene Builder") { proj ->
+      val (next, n) = WorkflowProEngine.assembleScene(proj, mode, gapMs = 0L)
+      count = n
+      next
+    }
+    stateFlow.update { it.copy(statusMessage = "Smart Scene Builder assembled $count clip(s) (${mode.label})") }
+    syncPlayer(true)
+  }
+
+  /** Feature #96: Asset Extraction Lab — extract still PNG frame from selected clip into app export cache. */
+  fun extractSelectedClipStillFrame() {
+    val s = stateFlow.value
+    val clip = s.primarySelectedClip ?: run {
+      stateFlow.update { it.copy(statusMessage = "Select a clip to extract a still frame") }
+      return
+    }
+    val asset = s.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: run {
+      stateFlow.update { it.copy(statusMessage = "Selected clip has no linked media asset") }
+      return
+    }
+    val relTick = (livePlayheadFlow.value - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+    val srcUs = (clip.sourceInTicks + (relTick * clip.speed).toLong()).coerceAtLeast(0L)
+    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      val outDir = java.io.File(app.cacheDir, "nerd_motion_exports").apply { mkdirs() }
+      val outFile = java.io.File(outDir, "${clip.label.replace(Regex("[^A-Za-z0-9._-]"), "_")}_${srcUs / 1000L}ms.png")
+      val extracted = runCatching {
+        val uri = android.net.Uri.parse(asset.uriString)
+        val bmp = if (asset.type == com.example.vanta.core.model.MediaType.IMAGE) {
+          app.contentResolver.openInputStream(uri)?.use { stream ->
+            android.graphics.BitmapFactory.decodeStream(stream)
+          }
+        } else {
+          val retriever = android.media.MediaMetadataRetriever()
+          try {
+            retriever.setDataSource(app, uri)
+            retriever.getFrameAtTime(srcUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+          } finally {
+            runCatching { retriever.release() }
+          }
+        }
+        if (bmp != null) {
+          java.io.FileOutputStream(outFile).use { fos ->
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, fos)
+          }
+          bmp.recycle()
+          true
+        } else {
+          false
+        }
+      }.getOrDefault(false)
+
+      if (extracted) {
+        val sizeKb = (outFile.length() / 1024L).coerceAtLeast(1L)
+        val msg = "Extracted PNG (${sizeKb} KB): ${outFile.name}"
+        updatePro { it.copy(extractedAssetMessage = outFile.absolutePath) }
+        stateFlow.update { it.copy(statusMessage = msg) }
+      } else {
+        updatePro { it.copy(extractedAssetMessage = "Could not decode readable frame from ${asset.displayName}") }
+        stateFlow.update { it.copy(statusMessage = "No readable local video/image stream for '${asset.displayName}'") }
+      }
+    }
+  }
 }

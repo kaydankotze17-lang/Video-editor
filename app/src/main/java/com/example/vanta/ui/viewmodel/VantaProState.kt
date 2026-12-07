@@ -118,6 +118,7 @@ data class VantaProState(
   val historySearchQuery: String = "",
   val isTranslatingSubtitles: Boolean = false,
   val learningModeEnabled: Boolean = false,
+  val extractedAssetMessage: String? = null,
   // Part 5 & 55: Auth & Community
   val authState: VantaAuthState = VantaAuthState(),
   val creatorProfile: CreatorProfileDoc? = null,

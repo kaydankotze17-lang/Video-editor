@@ -65,7 +65,8 @@ fun NerdMotionMonitorOverlay(
     ax.hairHighlightEnabled || ax.mangaPanelModeEnabled || ax.animeSpeedBlurEnabled ||
     ax.edgeGlowEnabled || phys.clothWaveY.isNotEmpty() || phys.particles.isNotEmpty() ||
     phys.shards.isNotEmpty() || ce.filmGrainIntensity > 0.02f ||
-    ce.scopeMode == ColorScopeMode.FALSE_COLOR || clip.typography.enabled
+    ce.scopeMode == ColorScopeMode.FALSE_COLOR ||
+    (ce.hslQualifierEnabled && ce.hslShowMatte) || clip.typography.enabled
 
   if (!hasAnyOverlay) return
 
@@ -226,11 +227,22 @@ fun NerdMotionMonitorOverlay(
         drawRect(Color.White.copy(alpha = 0.28f), topLeft = Offset(sx - 6f, sy - 6f), size = Size(12f + (idx % 3) * 4f, 10f))
       }
 
-      // 51 & 59. False Color IRE tint + Silver-halide Film Grain speckles
+      // 51, 57 & 59. False Color IRE tint, HSL Qualifier B&W Matte & Silver-halide Film Grain speckles
       if (ce.scopeMode == ColorScopeMode.FALSE_COLOR) {
         drawRect(
           brush = Brush.horizontalGradient(
             colors = listOf(Color(0xFF2563EB).copy(alpha = 0.16f), Color(0xFF16A34A).copy(alpha = 0.16f), Color(0xFFEF4444).copy(alpha = 0.16f)),
+          ),
+        )
+      }
+      if (ce.hslQualifierEnabled && ce.hslShowMatte) {
+        val hueCenter = ((ce.hslMinHueDeg + ce.hslMaxHueDeg) * 0.5f) / 360f
+        drawRect(Color.Black.copy(alpha = 0.48f))
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent),
+            center = Offset(w * (0.25f + hueCenter * 0.5f), h * (1f - ce.hslMinLuma).coerceIn(0.25f, 0.75f)),
+            radius = minOf(w, h) * 0.42f,
           ),
         )
       }
@@ -242,6 +254,36 @@ fun NerdMotionMonitorOverlay(
           drawCircle(Color.White.copy(alpha = (ce.filmGrainIntensity * 0.28f).coerceIn(0f, 0.35f)), radius = ce.filmGrainSize, center = Offset(gx, gy))
         }
       }
+    }
+
+    if (ce.scopeMode == ColorScopeMode.FALSE_COLOR) {
+      Row(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(8.dp)
+          .clip(RoundedCornerShape(6.dp))
+          .background(Color(0xCC0D0E12))
+          .border(0.5.dp, VantaColors.HairlineBorder, RoundedCornerShape(6.dp))
+          .padding(horizontal = 7.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        Text("<7 IRE", fontSize = 9.sp, color = Color(0xFFA78BFA), fontWeight = FontWeight.Bold)
+        Text("50 Skin", fontSize = 9.sp, color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold)
+        Text(">94 Clip", fontSize = 9.sp, color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+      }
+    } else if (ce.hslQualifierEnabled && ce.hslShowMatte) {
+      Text(
+        text = "HSL MATTE ${ce.hslMinHueDeg.toInt()}°–${ce.hslMaxHueDeg.toInt()}°",
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(8.dp)
+          .clip(RoundedCornerShape(6.dp))
+          .background(Color(0xCC0D0E12))
+          .padding(horizontal = 7.dp, vertical = 3.dp),
+      )
     }
 
     // 31..40. Kinetic Typography & Karaoke Word-Highlight Overlay

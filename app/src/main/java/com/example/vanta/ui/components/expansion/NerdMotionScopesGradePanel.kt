@@ -181,6 +181,9 @@ fun NerdMotionScopesGradePanel(
           ProSliderRow("Target Hue", ext.selectiveHueDeg, 0f..360f, "${ext.selectiveHueDeg.toInt()}°") { v ->
             suite.updateColorExt { it.copy(selectiveHueDeg = v) }
           }
+          ProSliderRow("Hue Bandwidth", ext.selectiveHueWidthDeg, 5f..90f, "±${ext.selectiveHueWidthDeg.toInt()}°") { v ->
+            suite.updateColorExt { it.copy(selectiveHueWidthDeg = v) }
+          }
         }
         ProToggleRow("57. HSL Qualifier Key", ext.hslQualifierEnabled) { on ->
           suite.updateColorExt { it.copy(hslQualifierEnabled = on) }
@@ -191,11 +194,21 @@ fun NerdMotionScopesGradePanel(
               label = if (ext.hslShowMatte) "Matte Preview: ON" else "Show B&W Matte",
               active = ext.hslShowMatte,
               onClick = { suite.updateColorExt { it.copy(hslShowMatte = !it.hslShowMatte) } },
+              tag = "nm_hsl_matte_btn",
               modifier = Modifier.weight(1f),
             )
           }
+          ProSliderRow("Hue Min", ext.hslMinHueDeg, 0f..360f, "${ext.hslMinHueDeg.toInt()}°") { v ->
+            suite.updateColorExt { it.copy(hslMinHueDeg = v) }
+          }
+          ProSliderRow("Hue Max", ext.hslMaxHueDeg, 0f..360f, "${ext.hslMaxHueDeg.toInt()}°") { v ->
+            suite.updateColorExt { it.copy(hslMaxHueDeg = v) }
+          }
           ProSliderRow("Min Saturation", ext.hslMinSat, 0f..0.9f, "${(ext.hslMinSat * 100).toInt()}%") { v ->
             suite.updateColorExt { it.copy(hslMinSat = v) }
+          }
+          ProSliderRow("Min Luma", ext.hslMinLuma, 0f..0.9f, "${(ext.hslMinLuma * 100).toInt()}%") { v ->
+            suite.updateColorExt { it.copy(hslMinLuma = v) }
           }
         }
       }

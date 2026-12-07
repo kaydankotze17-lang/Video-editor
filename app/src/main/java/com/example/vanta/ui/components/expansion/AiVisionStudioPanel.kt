@@ -375,6 +375,22 @@ fun AiVisionStudioPanel(
       aiSuite.audioCleanupRecommendations.forEach { rec ->
         Text("78. Audio Assist: $rec", style = MaterialTheme.typography.labelSmall, color = VantaColors.AudioClipBorder)
       }
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ProActionChip(
+          label = "76. AI Object Mask",
+          enabled = clip != null && !state.isRunningAiTask,
+          onClick = { proCtrl.detectSubjectsOnSelected() },
+          tag = "nm_ai_object_mask_btn",
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = if (pro.isTranslatingSubtitles) "Translating..." else "77. Translate JA",
+          enabled = clip != null && !pro.isTranslatingSubtitles,
+          onClick = { proCtrl.suite.translateSelectedClipSubtitles("JA") },
+          tag = "nm_ai_translate_sub_btn",
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
   }
 }

@@ -68,7 +68,21 @@ class VantaGlFrameEffect(
       clip.animeFx.auraIntensity > 0.01f ||
       clip.animeFx.vhsRetro > 0.04f ||
       clip.animeFx.letterboxRatio > 0.01f ||
-      clip.animeFx.mangaInk > 0.04f
+      clip.animeFx.mangaInk > 0.04f ||
+      clip.visualComp.ssrEnabled ||
+      clip.visualComp.volumetricFogEnabled ||
+      clip.visualComp.godRaysEnabled ||
+      clip.visualComp.anamorphicFlareEnabled ||
+      clip.visualComp.lensFlareEnabled ||
+      clip.visualComp.chromaticLightingEnabled ||
+      clip.animeExt.celShadingEnabled ||
+      clip.animeExt.silhouetteModeEnabled ||
+      clip.animeExt.spotlightEnabled ||
+      clip.animeExt.mangaPanelModeEnabled ||
+      clip.animeExt.edgeGlowEnabled ||
+      clip.animeExt.characterOutlineEnabled ||
+      clip.colorExt.filmGrainIntensity > 0.02f ||
+      clip.colorExt.broadcastSafeRec709
     return !anyActive
   }
 }
@@ -106,6 +120,8 @@ private class VantaGlFrameShaderProgram(
     val animeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, normT)
     val fxStack = VantaFxStackEvaluator.evaluate(clip, normT, compiledEffects)
 
+    val nmEval = com.example.vanta.engine.fx.VisualCompositionEngine.evaluateFrame(clip, timelineTick)
+
     val opacity = (TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.OPACITY, timelineTick) *
       nodeFrame.opacity * fxStack.opacityMult).coerceIn(0f, 1f)
 
@@ -113,13 +129,14 @@ private class VantaGlFrameShaderProgram(
       val expStops = (TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.EXPOSURE, timelineTick) +
         nodeFrame.exposureDelta + fxStack.exposureDelta).coerceIn(-2f, 2f)
       val con = (TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CONTRAST, timelineTick) *
-        nodeFrame.contrastMult * fxStack.contrastMult * (1f + clip.animeFx.mangaInk * 0.25f) +
-        eval.impactContrastBoost).coerceIn(0.2f, 2.2f)
+        nodeFrame.contrastMult * fxStack.contrastMult * nmEval.effectiveContrastBoost *
+        (1f + clip.animeFx.mangaInk * 0.25f) + eval.impactContrastBoost).coerceIn(0.2f, 2.4f)
       val sat = (TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.SATURATION, timelineTick) *
-        nodeFrame.saturationMult * fxStack.saturationMult * (1f - clip.animeFx.mangaInk * 0.35f)).coerceIn(0f, 2.2f)
+        nodeFrame.saturationMult * fxStack.saturationMult * nmEval.effectiveSaturationBoost *
+        (1f - clip.animeFx.mangaInk * 0.35f)).coerceIn(0f, 2.2f)
       Triple(2f.pow(expStops), con, sat)
     } else {
-      Triple(1f, 1f, 1f)
+      Triple(1f, nmEval.effectiveContrastBoost, nmEval.effectiveSaturationBoost)
     }
 
     val rgbSplit = maxOf(
@@ -128,6 +145,7 @@ private class VantaGlFrameShaderProgram(
       nodeFrame.rgbSplit * 0.025f,
       nodeFrame.chromaticAberration * 0.02f,
       animeFrame.glitchTear * 0.02f,
+      if (clip.visualComp.chromaticLightingEnabled) clip.visualComp.chromaticLightIntensity * 0.02f else 0f,
     ).coerceIn(0f, 0.05f)
 
     val scanlines = maxOf(
@@ -168,6 +186,7 @@ private class VantaGlFrameShaderProgram(
       fxStack.diffusion * 0.5f,
       nodeFrame.glowAmount,
       nodeFrame.deepGlowAmount,
+      if (clip.visualComp.ssrEnabled) clip.visualComp.ssrIntensity * 0.45f else 0f,
     ).coerceIn(0f, 1f)
 
     val vignetteVal = maxOf(
@@ -175,15 +194,28 @@ private class VantaGlFrameShaderProgram(
       nodeFrame.vignette,
       nodeFrame.maskAmount * 0.85f,
       clip.animeFx.mangaInk * 0.45f,
+      if (clip.animeExt.spotlightEnabled) 0.58f else 0f,
     ).coerceIn(0f, 1f)
 
     val halftoneVal = maxOf(
       fxStack.halftone,
       nodeFrame.halftoneAmount,
       clip.animeFx.mangaInk * 0.45f,
+      if (clip.animeExt.mangaPanelModeEnabled) 0.35f else 0f,
     ).coerceIn(0f, 1f)
 
-    val raysVal = maxOf(fxStack.lightRays, fxStack.opticalFlare, nodeFrame.lightRays).coerceIn(0f, 1f)
+    val raysVal = maxOf(
+      fxStack.lightRays,
+      fxStack.opticalFlare,
+      nodeFrame.lightRays,
+      if (clip.visualComp.godRaysEnabled) clip.visualComp.godRayIntensity else 0f,
+      if (clip.visualComp.anamorphicFlareEnabled) clip.visualComp.anamorphicIntensity * 0.75f else 0f,
+    ).coerceIn(0f, 1f)
+
+    val borderVal = maxOf(
+      if (clip.creativeFx.dynamicBorder.enabled) eval.dynamicBorderAlpha else 0f,
+      if (clip.animeExt.edgeGlowEnabled || clip.animeExt.characterOutlineEnabled) 0.82f else 0f,
+    ).coerceIn(0f, 1f)
 
     glProgram.use()
     glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
@@ -196,7 +228,7 @@ private class VantaGlFrameShaderProgram(
     glProgram.setFloatUniform("uScanlines", scanlines)
     glProgram.setFloatUniform("uTear", tear)
     glProgram.setFloatUniform("uRipple", rippleVal)
-    glProgram.setFloatUniform("uLeakAlpha", eval.lightLeakAlpha)
+    glProgram.setFloatUniform("uLeakAlpha", maxOf(eval.lightLeakAlpha, if (clip.visualComp.lensFlareEnabled) clip.visualComp.lensFlareIntensity * 0.55f else 0f))
     glProgram.setFloatsUniform("uLeakOrigin", floatArrayOf(eval.lightLeakSourceX, eval.lightLeakSourceY))
     glProgram.setFloatUniform("uInvert", maxOf(eval.impactInvertAmount, clip.animeFx.impactInvert, animeFrame.invertPulse).coerceIn(0f, 1f))
     glProgram.setFloatUniform("uFlash", flashVal)
@@ -205,8 +237,12 @@ private class VantaGlFrameShaderProgram(
     glProgram.setFloatUniform("uHalftone", halftoneVal)
     glProgram.setFloatUniform("uLightRays", raysVal)
     glProgram.setFloatUniform("uLetterbox", (clip.animeFx.letterboxRatio * 0.16f).coerceIn(0f, 0.22f))
-    glProgram.setFloatUniform("uBorder", if (clip.creativeFx.dynamicBorder.enabled) eval.dynamicBorderAlpha else 0f)
+    glProgram.setFloatUniform("uBorder", borderVal)
     glProgram.setFloatUniform("uRelight", if (clip.relighting.enabled) clip.relighting.foregroundLightBoost else 0f)
+    glProgram.setFloatUniform("uGrain", clip.colorExt.filmGrainIntensity.coerceIn(0f, 1f))
+    glProgram.setFloatUniform("uCelBands", if (clip.animeExt.celShadingEnabled) clip.animeExt.celBands.toFloat().coerceIn(2f, 8f) else 0f)
+    glProgram.setFloatUniform("uFog", if (clip.visualComp.volumetricFogEnabled) clip.visualComp.fogDensity.coerceIn(0f, 1f) else 0f)
+    glProgram.setFloatUniform("uRec709Safe", if (clip.colorExt.broadcastSafeRec709) 1f else 0f)
     glProgram.bindAttributesAndUniforms()
     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     GlUtil.checkGlError()
@@ -251,6 +287,10 @@ private class VantaGlFrameShaderProgram(
       uniform float uLetterbox;
       uniform float uBorder;
       uniform float uRelight;
+      uniform float uGrain;
+      uniform float uCelBands;
+      uniform float uFog;
+      uniform float uRec709Safe;
 
       void main() {
         vec2 uv = vTexSamplingCoord;
@@ -318,8 +358,23 @@ private class VantaGlFrameShaderProgram(
           float glow = 1.0 - smoothstep(0.0, 0.025, edge);
           col = mix(col, vec3(0.30, 0.56, 1.0), glow * uBorder);
         }
+        if (uCelBands > 1.5) {
+          col = floor(clamp(col, 0.0, 1.0) * uCelBands + 0.5) / uCelBands;
+        }
+        if (uFog > 0.01) {
+          float fogFactor = smoothstep(0.15, 1.0, uv.y) * uFog * 0.42;
+          col = mix(col, vec3(0.62, 0.72, 0.85), fogFactor);
+        }
+        if (uGrain > 0.01) {
+          float rnd = fract(sin(dot(uv + vec2(uTime), vec2(12.9898, 78.233))) * 43758.5453);
+          col += (rnd - 0.5) * (uGrain * 0.14);
+        }
         col *= uOpacity;
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        vec3 clamped = clamp(col, 0.0, 1.0);
+        if (uRec709Safe > 0.5) {
+          clamped = clamp(clamped, vec3(16.0 / 255.0), vec3(235.0 / 255.0));
+        }
+        gl_FragColor = vec4(clamped, 1.0);
       }
     """
   }

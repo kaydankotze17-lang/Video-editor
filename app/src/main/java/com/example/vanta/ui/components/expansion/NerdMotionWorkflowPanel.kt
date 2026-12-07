@@ -115,11 +115,38 @@ fun NerdMotionWorkflowPanel(
           onClick = { suite.applyDualRollingTrim(100L) },
           modifier = Modifier.weight(1f),
         )
+      }
+      Text("6. Nested & Compound Sequences", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ProActionChip(
+          label = "Nest Selected",
+          enabled = clip != null || state.selectedClipIds.isNotEmpty(),
+          onClick = { proCtrl.createCompoundClipFromSelection() },
+          tag = "nm_nest_selected_btn",
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = "Open Nested",
+          enabled = clip?.nestedSequenceId != null,
+          onClick = { proCtrl.openSelectedCompoundClip() },
+          tag = "nm_open_nested_btn",
+          modifier = Modifier.weight(1f),
+        )
         ProActionChip(
           label = "Flatten Nested",
           enabled = clip?.nestedSequenceId != null,
           onClick = { suite.flattenSelectedNestedClip() },
+          tag = "nm_flatten_nested_btn",
           modifier = Modifier.weight(1f),
+        )
+      }
+      if (project.sequenceStack.size > 1) {
+        ProActionChip(
+          label = "Exit Nested Sequence (Parent)",
+          active = true,
+          onClick = { proCtrl.exitCompoundClip() },
+          tag = "nm_exit_nested_btn",
+          modifier = Modifier.fillMaxWidth(),
         )
       }
     }

@@ -2320,13 +2320,18 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     viewModelScope.launch {
       val loaded = repository.loadProjectById(projectId) ?: return@launch
       undoRedo.clear()
+      val savedSession = com.example.vanta.engine.exclusives.CreatorHealthSandboxEngine.restoreWorkspaceSession(getApplication(), loaded.id)
+      val restoredTick = (savedSession?.first ?: loaded.playheadTicks).coerceIn(0L, loaded.activeSequence.durationTicks)
+      val restoredPps = savedSession?.third?.coerceIn(20f, 360f)
+      val restoredTab = savedSession?.second?.let { tabName -> runCatching { ProHubTab.valueOf(tabName) }.getOrNull() }
       val firstClip = loaded.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
-      _livePlayheadTicks.value = loaded.playheadTicks
+      _livePlayheadTicks.value = restoredTick
       _uiState.update {
         it.copy(
           destination = VantaDestination.EDITOR,
           project = loaded,
-          playheadTicks = loaded.playheadTicks,
+          playheadTicks = restoredTick,
+          pixelsPerSecond = restoredPps ?: it.pixelsPerSecond,
           selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
           selectedMediaId = loaded.mediaPool.firstOrNull()?.id,
           missingMediaAssetIds = emptySet(),
@@ -2334,10 +2339,11 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           canRedo = false,
           saveStatus = SaveStatus.SAVED,
           bottomPane = targetPane,
+          pro = if (restoredTab != null) it.pro.copy(activeProTab = restoredTab) else it.pro,
           statusMessage = "Loaded '${loaded.name}'",
         )
       }
-      playbackController.syncState(loaded, loaded.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
+      playbackController.syncState(loaded, restoredTick, isPlaying = false, forceSeek = true, useExactSeek = true)
       refreshMissingMediaAssets(loaded)
     }
   }
@@ -2458,6 +2464,13 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       updatedAtEpochMs = System.currentTimeMillis(),
     )
     repository.writeAutosaveSync(current)
+    com.example.vanta.engine.exclusives.CreatorHealthSandboxEngine.saveWorkspaceSession(
+      context = getApplication(),
+      projectId = current.id,
+      playheadTicks = current.playheadTicks,
+      activeProTabName = _uiState.value.pro.activeProTab.name,
+      pixelsPerSecond = _uiState.value.pixelsPerSecond,
+    )
   }
 
   private fun syncPlayerToCurrentPlayhead(forceSeek: Boolean, useExactSeek: Boolean = false) {

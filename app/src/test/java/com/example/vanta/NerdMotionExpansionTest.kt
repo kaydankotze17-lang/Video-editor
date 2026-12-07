@@ -227,4 +227,49 @@ class NerdMotionExpansionTest {
     assertEquals(ColorScopeMode.WAVEFORM, decodedClip.colorExt.scopeMode)
     assertEquals(1, decoded.sandboxBranches.size)
   }
+
+  @Test
+  fun `export pipeline detects nerd motion visual comp, anime, color and physics configs`() {
+    val emptyGraph = com.example.vanta.core.model.NodeCompositorGraph(nodes = emptyList(), connections = emptyList())
+    val base = sampleClip("c1", "a1", "Plain").copy(nodeGraph = emptyGraph)
+    assertTrue(!com.example.vanta.engine.gl.VantaMedia3EffectPipeline.hasDynamicTransform(base))
+    assertTrue(com.example.vanta.engine.gl.VantaGlFrameEffect(base).isNoOp(1920, 1080))
+
+    val animated = base.copy(visualComp = VisualCompositionExtConfig(filmGateWeaveEnabled = true))
+    assertTrue(com.example.vanta.engine.gl.VantaMedia3EffectPipeline.hasDynamicTransform(animated))
+
+    val stylized = base.copy(
+      animeExt = AnimeStudioExtConfig(celShadingEnabled = true),
+      colorExt = ColorFinishingExtConfig(filmGrainIntensity = 0.25f, broadcastSafeRec709 = true),
+    )
+    assertTrue(!com.example.vanta.engine.gl.VantaGlFrameEffect(stylized).isNoOp(1920, 1080))
+  }
+
+  @Test
+  fun `workspace session save and restore round-trip persists playhead, tab and zoom`() {
+    val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+    CreatorHealthSandboxEngine.saveWorkspaceSession(
+      context = ctx,
+      projectId = "proj_roundtrip_1",
+      playheadTicks = 1_250_000L,
+      activeProTabName = "CREATOR_LAB",
+      pixelsPerSecond = 142.5f,
+    )
+    val restored = CreatorHealthSandboxEngine.restoreWorkspaceSession(ctx, "proj_roundtrip_1")
+    assertNotNull(restored)
+    assertEquals(1_250_000L, restored!!.first)
+    assertEquals("CREATOR_LAB", restored.second)
+    assertEquals(142.5f, restored.third, 0.01f)
+  }
+
+  @Test
+  fun `4x4 mesh warp lattice deformation propagates into composition frame evaluation`() {
+    val grid = List(16) { 0.24f }
+    val clip = sampleClip("c1", "a1", "Warp Shot").copy(
+      physics = PhysicsSimConfig(meshWarpEnabled = true, meshWarpOffsetNorm = grid),
+    )
+    val eval = VisualCompositionEngine.evaluateFrame(clip, 250_000L)
+    assertEquals(0.24f, eval.physics.meshWarpMeanDisp, 0.001f)
+    assertTrue(eval.physics.offsetYNorm > 0.05f)
+  }
 }

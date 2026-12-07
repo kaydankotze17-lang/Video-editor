@@ -60,7 +60,11 @@ object VantaMedia3EffectPipeline {
     val hasAnimeMotion = anime.introTransition != AnimeTransitionStyle.NONE ||
       anime.beatPulseStrength > 0.01f
     val hasCreativeMotion = cfx.zoom3d.enabled || cfx.autoShake.enabled ||
-      cfx.autoParallax.enabled || cfx.impactStudio.enabled || clip.perspectiveWarp.enabled
+      cfx.autoParallax.enabled || cfx.impactStudio.enabled || clip.perspectiveWarp.enabled ||
+      clip.visualComp.filmGateWeaveEnabled ||
+      clip.physics.rigidBodyEnabled || clip.physics.springEnabled ||
+      clip.physics.pathDeformEnabled || clip.physics.meshWarpEnabled ||
+      clip.physics.liquidMorphEnabled || clip.physics.preset != com.example.vanta.core.model.PhysicsPreset.NONE
     return hasMotionKeyframes ||
       tr.positionX != 0f || tr.positionY != 0f ||
       tr.scale != 1f || tr.rotationDeg != 0f ||
@@ -84,17 +88,22 @@ object VantaMedia3EffectPipeline {
     val animeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, t)
     val creativeFrame = CreativeFxEngine.evaluate(clip, t)
     val fxStack = VantaFxStackEvaluator.evaluate(clip, t)
+    val nmComp = com.example.vanta.engine.fx.VisualCompositionEngine.evaluateFrame(clip, timelineTick)
+    val phys = nmComp.physics
 
     val totalScaleX = (kfScale * cam.scale * nodeFrame.scaleX * nodeFrame.perspectiveScale *
-      animeFrame.scaleMult * creativeFrame.scaleX * fxStack.scaleMult).coerceIn(0.2f, 4.5f)
+      animeFrame.scaleMult * creativeFrame.scaleX * fxStack.scaleMult * phys.scaleX).coerceIn(0.2f, 4.5f)
     val totalScaleY = (kfScale * cam.scale * nodeFrame.scaleY * nodeFrame.perspectiveScale *
-      animeFrame.scaleMult * creativeFrame.scaleY * fxStack.scaleMult).coerceIn(0.2f, 4.5f)
+      animeFrame.scaleMult * creativeFrame.scaleY * fxStack.scaleMult * phys.scaleY).coerceIn(0.2f, 4.5f)
     val totalRot = kfRot + cam.rollDeg + nodeFrame.rollZDeg +
-      animeFrame.rotationDeltaDeg + creativeFrame.rotationDeg + fxStack.rotationDeg
+      animeFrame.rotationDeltaDeg + creativeFrame.rotationDeg + fxStack.rotationDeg +
+      nmComp.gateWeaveRollDeg + phys.rotationDeg
     val totalTx = kfPosX + cam.translateX + nodeFrame.translateX +
-      animeFrame.translateX + creativeFrame.translateX + fxStack.translateX
+      animeFrame.translateX + creativeFrame.translateX + fxStack.translateX +
+      nmComp.gateWeaveOffsetX + phys.offsetXNorm * 540f
     val totalTy = kfPosY + cam.translateY + nodeFrame.translateY +
-      animeFrame.translateY + creativeFrame.translateY + fxStack.translateY
+      animeFrame.translateY + creativeFrame.translateY + fxStack.translateY +
+      nmComp.gateWeaveOffsetY + phys.offsetYNorm * 540f
 
     return ExportTransformSample(
       translateX = totalTx,
@@ -153,7 +162,9 @@ object VantaMedia3EffectPipeline {
       )
     } || clip.effects.any {
       it.isEnabled && (it.fxId.startsWith("cc_") || it.fxId == "lit_flicker" || it.fxId == "lit_neon_glow")
-    }
+    } || clip.animeExt.celShadingEnabled || clip.animeExt.silhouetteModeEnabled ||
+      clip.animeExt.realtimeStyliserEnabled || clip.colorExt.broadcastSafeRec709 ||
+      clip.colorExt.selectiveColorEnabled
 
     if (!hasDynamicColor) {
       val midAnimeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, 0.08f)

@@ -274,6 +274,27 @@ fun AudioProPanel(
         }
       }
 
+      // 66. Phase Correlation Gauge (-1.0 .. 0 .. +1.0)
+      Canvas(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(14.dp)
+          .clip(RoundedCornerShape(6.dp))
+          .background(VantaColors.StudioCanvas)
+          .border(0.5.dp, VantaColors.HairlineBorder, RoundedCornerShape(6.dp)),
+      ) {
+        val midX = size.width * 0.5f
+        drawLine(VantaColors.HairlineBorder, Offset(midX, 0f), Offset(midX, size.height), strokeWidth = 1.5f)
+        val norm = ((dsp.phaseCorrelation + 1f) * 0.5f).coerceIn(0.02f, 0.98f)
+        val markerX = size.width * norm
+        val col = if (dsp.phaseCorrelation >= 0f) VantaColors.AudioClipBorder else VantaColors.WarningRed
+        drawRect(
+          color = col,
+          topLeft = Offset(minOf(midX, markerX), 2.dp.toPx()),
+          size = Size(kotlin.math.abs(markerX - midX).coerceAtLeast(3.dp.toPx()), size.height - 4.dp.toPx()),
+        )
+      }
+
       if (clip != null) {
         ProToggleRow("62. Dialogue / Vocal Center Isolation", ext.vocalIsolationEnabled, tag = "nm_vocal_iso_toggle") { on ->
           proCtrl.suite.updateAudioProExt { it.copy(vocalIsolationEnabled = on) }
@@ -285,8 +306,45 @@ fun AudioProPanel(
         ProSliderRow("64. Transient Attack", ext.transientAttack, -1f..1f, "${"%+.0f".format(ext.transientAttack * 100)}%") { v ->
           proCtrl.suite.updateAudioProExt { it.copy(transientAttack = v) }
         }
+        ProSliderRow("64. Transient Sustain", ext.transientSustain, -1f..1f, "${"%+.0f".format(ext.transientSustain * 100)}%") { v ->
+          proCtrl.suite.updateAudioProExt { it.copy(transientSustain = v) }
+        }
         ProSliderRow("65 & 66. Stereo Width (M/S)", ext.stereoWidth, 0f..2f, "${(ext.stereoWidth * 100).toInt()}%") { v ->
           proCtrl.suite.updateAudioProExt { it.copy(stereoWidth = v) }
+        }
+        // 67. 24-Band EQ Response Curve Preview
+        Canvas(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(VantaColors.MonitorBackdrop)
+            .border(0.5.dp, VantaColors.HairlineBorder, RoundedCornerShape(8.dp))
+            .padding(6.dp),
+        ) {
+          val w = size.width
+          val h = size.height
+          val zeroY = h * 0.5f
+          drawLine(VantaColors.HairlineBorder, Offset(0f, zeroY), Offset(w, zeroY), strokeWidth = 1f)
+          val eqPath = Path()
+          for (i in 0 until 24) {
+            val xNorm = i.toFloat() / 23f
+            val gainDb = when {
+              xNorm < 0.25f -> ext.eqLowDb
+              xNorm < 0.65f -> {
+                val blend = (xNorm - 0.25f) / 0.4f
+                ext.eqLowDb * (1f - blend) + ext.eqMidDb * blend
+              }
+              else -> {
+                val blend = (xNorm - 0.65f) / 0.35f
+                ext.eqMidDb * (1f - blend) + ext.eqHighDb * blend
+              }
+            }
+            val px = xNorm * w
+            val py = (zeroY - (gainDb / 14f) * (h * 0.45f)).coerceIn(2f, h - 2f)
+            if (i == 0) eqPath.moveTo(px, py) else eqPath.lineTo(px, py)
+          }
+          drawPath(eqPath, color = VantaColors.AccentBlue, style = Stroke(2.2.dp.toPx()))
         }
         ProSliderRow("67. EQ Low (120Hz)", ext.eqLowDb, -12f..12f, "${"%+.1f".format(ext.eqLowDb)} dB") { v ->
           proCtrl.suite.updateAudioProExt { it.copy(eqLowDb = v) }

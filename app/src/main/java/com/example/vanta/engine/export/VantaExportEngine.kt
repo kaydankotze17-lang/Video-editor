@@ -171,7 +171,7 @@ class VantaExportEngine(private val context: Context) {
       sequences += EditedMediaItemSequence.withAudioFrom(audioItems)
     }
 
-    val safeName = project.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "vanta_edit" }
+    val safeName = project.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "nerd_motion_edit" }
     val outFile = File(exportDir, "${safeName}_${System.currentTimeMillis()}.mp4")
     val videoMime = if (config.codec == ExportCodec.H265) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
 

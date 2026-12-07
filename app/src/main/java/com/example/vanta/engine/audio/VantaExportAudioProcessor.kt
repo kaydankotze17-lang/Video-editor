@@ -48,6 +48,10 @@ class VantaExportAudioProcessor(
     val bytesPerFrame = channels * 2
     val frames = remaining / bytesPerFrame
 
+    val ext = clip.audioProExt
+    val eqLinear = Math.pow(10.0, ((ext.eqLowDb * 0.35f + ext.eqMidDb * 0.4f + ext.eqHighDb * 0.25f) / 20.0)).toFloat().coerceIn(0.35f, 2.5f)
+    val drive = if (ext.beatDistortionAmount > 0.02f) 1.0 + ext.beatDistortionAmount * 3.5 else 1.0
+
     for (f in 0 until frames) {
       val currentMs = ((processedFrames + f) * 1000L) / sampleRate
       val relTick = Timebase.millisToTicks(currentMs)
@@ -57,15 +61,28 @@ class VantaExportAudioProcessor(
         relTick = relTick,
         timelineMs = timelineMs,
         speechSegments = speechSegments,
-      )
-      for (c in 0 until channels) {
-        val sample = inputBuffer.getShort()
-        val scaled = (sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-        out.putShort(scaled.toShort())
+      ) * eqLinear
+      if (channels == 2) {
+        val rawL = inputBuffer.getShort().toFloat()
+        val rawR = inputBuffer.getShort().toFloat()
+        val mid = 0.5f * (rawL + rawR)
+        val side = 0.5f * (rawL - rawR) * ext.stereoWidth.coerceIn(0f, 2f)
+        val lPre = if (ext.vocalIsolationEnabled) mid * (1f + ext.vocalIsolationMix * 0.25f) + side * (1f - ext.vocalIsolationMix * 0.7f) else (mid + side)
+        val rPre = if (ext.vocalIsolationEnabled) mid * (1f + ext.vocalIsolationMix * 0.25f) - side * (1f - ext.vocalIsolationMix * 0.7f) else (mid - side)
+        val lOut = if (drive > 1.01) (kotlin.math.tanh((lPre / 32768.0) * drive) / kotlin.math.tanh(drive) * 32768.0).toFloat() else lPre
+        val rOut = if (drive > 1.01) (kotlin.math.tanh((rPre / 32768.0) * drive) / kotlin.math.tanh(drive) * 32768.0).toFloat() else rPre
+        out.putShort((lOut * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+        out.putShort((rOut * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
+      } else {
+        for (c in 0 until channels) {
+          val sample = inputBuffer.getShort().toFloat()
+          val driven = if (drive > 1.01) (kotlin.math.tanh((sample / 32768.0) * drive) / kotlin.math.tanh(drive) * 32768.0).toFloat() else sample
+          val scaled = (driven * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+          out.putShort(scaled.toShort())
+        }
       }
     }
     processedFrames += frames
-    // Copy any trailing partial bytes safely
     while (inputBuffer.hasRemaining()) {
       out.put(inputBuffer.get())
     }

@@ -170,7 +170,10 @@ fun NerdMotionTypePhysicsPanel(
       ProToggleRow("41 & 44. Rigid Body Bounce & Floor Collision", phys.rigidBodyEnabled, tag = "nm_rigid_toggle") { on ->
         suite.updatePhysics { it.copy(rigidBodyEnabled = on, collisionDetectionEnabled = on) }
       }
-      if (phys.rigidBodyEnabled) {
+      ProToggleRow("44. Collision & Floor Boundary Detection", phys.collisionDetectionEnabled) { on ->
+        suite.updatePhysics { it.copy(collisionDetectionEnabled = on) }
+      }
+      if (phys.rigidBodyEnabled || phys.collisionDetectionEnabled) {
         ProSliderRow("Bounce Restitution", phys.restitutionBounce, 0.1f..0.9f, "${(phys.restitutionBounce * 100).toInt()}%") { v ->
           suite.updatePhysics { it.copy(restitutionBounce = v) }
         }
@@ -210,6 +213,7 @@ fun NerdMotionTypePhysicsPanel(
               cur.copy(meshWarpEnabled = nextEnable, meshWarpOffsetNorm = nextGrid)
             }
           },
+          tag = "nm_mesh_warp_toggle_btn",
           modifier = Modifier.weight(1f),
         )
         ProActionChip(
@@ -224,6 +228,48 @@ fun NerdMotionTypePhysicsPanel(
           onClick = { suite.updatePhysics { it.copy(fractureEnabled = !it.fractureEnabled) } },
           modifier = Modifier.weight(1f),
         )
+      }
+      if (phys.meshWarpEnabled) {
+        val grid = if (phys.meshWarpOffsetNorm.size == 16) phys.meshWarpOffsetNorm else List(16) { 0f }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text("4x4 Lattice Nodes (tap to deform)", style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverSecondary)
+          ProActionChip(
+            label = "Reset Grid",
+            onClick = { suite.updatePhysics { it.copy(meshWarpOffsetNorm = List(16) { 0f }) } },
+            tag = "nm_mesh_warp_reset_btn",
+          )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          for (rowIdx in 0 until 4) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+              for (colIdx in 0 until 4) {
+                val cellIdx = rowIdx * 4 + colIdx
+                val curVal = grid[cellIdx]
+                val nextVal = when {
+                  curVal < 0.05f && curVal > -0.05f -> 0.18f
+                  curVal >= 0.05f -> -0.18f
+                  else -> 0f
+                }
+                ProActionChip(
+                  label = "${"%+.2f".format(curVal)}",
+                  active = kotlin.math.abs(curVal) > 0.02f,
+                  onClick = {
+                    suite.updatePhysics { cur ->
+                      val mutable = (if (cur.meshWarpOffsetNorm.size == 16) cur.meshWarpOffsetNorm else List(16) { 0f }).toMutableList()
+                      mutable[cellIdx] = nextVal
+                      cur.copy(meshWarpEnabled = true, meshWarpOffsetNorm = mutable)
+                    }
+                  },
+                  tag = "nm_mesh_node_$cellIdx",
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+          }
+        }
       }
       Text(
         text = "Physics active: rigid=${phys.rigidBodyEnabled}, spring=${phys.springEnabled}, cloth=${phys.clothSimEnabled}, warp=${phys.meshWarpEnabled}",

@@ -222,6 +222,76 @@ fun NerdMotionCreatorLabPanel(
       }
     }
 
+    // 92, 93, 94 & 96. Nerd Motion Exclusives: Reference Comparison, Style DNA, Smart Scene Builder & Extraction Lab
+    ProSectionCard(
+      title = "92-94 & 96. Reference Lab, Style DNA & Asset Extraction",
+      subtitle = "Compare A/B · Fingerprint Style DNA · Smart Build · Extract PNG",
+    ) {
+      // 92. Reference Comparison Lab
+      Text(
+        text = "92. Compare Mode (${pro.compareMode.label}) · Beat Grid ${project.activeSequence.beatGrid.estimatedBpm} BPM",
+        style = VantaMonoSmallStyle,
+        color = VantaColors.SilverSecondary,
+      )
+      ProChoiceStrip(
+        com.example.vanta.core.model.BeforeAfterMode.entries,
+        pro.compareMode,
+        { it.label },
+      ) { mode ->
+        proCtrl.setCompareMode(mode)
+      }
+      if (pro.compareMode == com.example.vanta.core.model.BeforeAfterMode.SPLIT_SCREEN) {
+        ProSliderRow("Split Ratio", pro.compareSplitRatio, 0.1f..0.9f, "${(pro.compareSplitRatio * 100).toInt()}%") { r ->
+          proCtrl.setCompareMode(pro.compareMode, r)
+        }
+      }
+
+      // 93. Extended Style DNA Fingerprinting
+      val dna = project.motionDna
+      Text(
+        text = dna?.let {
+          "93. DNA '${it.name}': ${it.bpm} BPM · ${it.averageCutDurationMs}ms avg · Con ${"%.2f".format(it.contrastBias)}"
+        } ?: "93. Style DNA: Not extracted yet",
+        style = VantaMonoSmallStyle,
+        color = VantaColors.AccentBlue,
+      )
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ProActionChip(
+          label = "Extract Style DNA",
+          onClick = { proCtrl.extractMotionDnaFromProject("${project.name} DNA") },
+          tag = "nm_extract_dna_btn",
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = "Apply DNA All",
+          onClick = { suite.applyStyleDnaToTimeline() },
+          tag = "nm_apply_dna_all_btn",
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      // 94 & 96. Smart Scene Builder + Asset Extraction Lab
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ProActionChip(
+          label = "94. Smart Scene Build",
+          enabled = project.mediaPool.isNotEmpty(),
+          onClick = { suite.smartBuildSceneFromShots() },
+          tag = "nm_smart_scene_build_btn",
+          modifier = Modifier.weight(1f),
+        )
+        ProActionChip(
+          label = "96. Extract PNG Frame",
+          enabled = clip != null,
+          onClick = { suite.extractSelectedClipStillFrame() },
+          tag = "nm_extract_png_btn",
+          modifier = Modifier.weight(1f),
+        )
+      }
+      pro.extractedAssetMessage?.let { msg ->
+        Text("Extraction: $msg", style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+      }
+    }
+
     // 95 & 97. Render Pass Inspector & Workflow Macros
     val passes = CreatorHealthSandboxEngine.inspectRenderPasses(clip)
     ProSectionCard(
