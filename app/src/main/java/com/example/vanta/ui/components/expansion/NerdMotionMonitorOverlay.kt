@@ -74,6 +74,7 @@ fun NerdMotionMonitorOverlay(
     Canvas(modifier = Modifier.fillMaxSize()) {
       val w = size.width
       val h = size.height
+      if (w <= 1f || h <= 1f) return@Canvas
 
       // 11. Screen Space Reflections sweep
       if (vc.ssrEnabled) {
@@ -160,7 +161,7 @@ fun NerdMotionMonitorOverlay(
           brush = Brush.radialGradient(
             colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f)),
             center = Offset(cx, cy),
-            radius = minOf(w, h) * ax.spotlightRadius.coerceIn(0.2f, 0.7f),
+            radius = (minOf(w, h) * ax.spotlightRadius.coerceIn(0.2f, 0.7f)).coerceAtLeast(1f),
           ),
         )
       }
@@ -242,7 +243,7 @@ fun NerdMotionMonitorOverlay(
           brush = Brush.radialGradient(
             colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent),
             center = Offset(w * (0.25f + hueCenter * 0.5f), h * (1f - ce.hslMinLuma).coerceIn(0.25f, 0.75f)),
-            radius = minOf(w, h) * 0.42f,
+            radius = (minOf(w, h) * 0.42f).coerceAtLeast(1f),
           ),
         )
       }

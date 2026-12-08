@@ -201,6 +201,14 @@ data class VantaStudioUiState(
     get() = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
 }
 
+private data class LaunchMeta(
+  val showWhatsNew: Boolean,
+  val releaseBullets: List<String>,
+  val releaseHighlights: List<WhatsNewHighlight>,
+  val cachedLockout: AppUpdateInfo?,
+  val currentBuild: Int,
+)
+
 class VantaStudioViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository = ProjectRepository(application)
@@ -238,55 +246,85 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   init {
     viewModelScope.launch {
-      _uiState.update { it.copy(loadingProgress = 0.25f, loadingStage = "Initializing video engine...") }
-      val caps = DeviceCapabilityDetector.detect(application)
-      _uiState.update { it.copy(loadingProgress = 0.55f, loadingStage = "Loading unified effects & nodes...") }
-      val initial = repository.loadInitialProject()
-      val savedList = repository.listSavedProjects()
-      val customNodePresets = nodePresetRepo.loadCustomPresets()
-      val configuredRepo = updateChecker.getConfiguredRepo()
-      val firstClip = initial.project.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
-      _uiState.update { it.copy(loadingProgress = 0.88f, loadingStage = "Restoring workspace...") }
-      delay(480L)
-      val showWhatsNew = updateChecker.shouldShowWhatsNewOnLaunch()
-      val releaseBullets = updateChecker.getWhatsNewNotes()
-      val releaseHighlights = updateChecker.getWhatsNewHighlights(releaseBullets)
-      val cachedLockout = updateChecker.getCachedLockoutInfoIfOutdated()
-      _livePlayheadTicks.value = initial.project.playheadTicks
-      _uiState.update {
-        it.copy(
-          isLoading = false,
-          loadingProgress = 1f,
-          loadingStage = "Ready",
-          project = initial.project,
-          playheadTicks = initial.project.playheadTicks,
-          previewResolution = caps.maxRecommendedPreviewResolution,
-          saveStatus = if (initial.recoveredFromAutosave) SaveStatus.RECOVERED else SaveStatus.SAVED,
-          savedProjects = savedList,
-          nodePresets = NodePresetRepository.builtInPresets + customNodePresets,
-          deviceCapabilities = caps,
-          updateRepoSlug = configuredRepo,
-          selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
-          bottomPane = BottomDockPane.TIMELINE,
-          showWhatsNewPopup = showWhatsNew && cachedLockout == null,
-          whatsNewTitle = "Welcome to Nerd Motion Build #${updateChecker.currentVersionCode()}",
-          whatsNewBullets = releaseBullets,
-          whatsNewHighlights = releaseHighlights,
-          isVersionTooOutdated = cachedLockout != null,
-          outdatedLockoutInfo = cachedLockout,
-          statusMessage = if (initial.recoveredFromAutosave && cachedLockout == null) {
-            "Recovered unsaved session from autosave"
-          } else {
-            null
-          },
-        )
-      }
-      if (cachedLockout == null) {
-        playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
-      }
-      refreshMissingMediaAssets(initial.project)
-      if (configuredRepo.isNotBlank()) {
-        checkForAppUpdate(silent = true)
+      try {
+        _uiState.update { it.copy(loadingProgress = 0.25f, loadingStage = "Initializing video engine...") }
+        val caps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          DeviceCapabilityDetector.detect(application)
+        }
+        _uiState.update { it.copy(loadingProgress = 0.55f, loadingStage = "Loading unified effects & nodes...") }
+        val initial = runCatching { repository.loadInitialProject() }
+          .getOrElse { com.example.vanta.data.project.InitialLoadResult(VantaProject.createNew(), false) }
+        val savedList = runCatching { repository.listSavedProjects() }.getOrDefault(emptyList())
+        val customNodePresets = runCatching { nodePresetRepo.loadCustomPresets() }.getOrDefault(emptyList())
+        val configuredRepo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          runCatching { updateChecker.getConfiguredRepo() }.getOrDefault("")
+        }
+        val firstClip = initial.project.activeSequence.tracks.flatMap { it.clips }.firstOrNull()
+        _uiState.update { it.copy(loadingProgress = 0.88f, loadingStage = "Restoring workspace...") }
+        delay(320L)
+        val (showWhatsNew, releaseBullets, releaseHighlights, cachedLockout, currentBuild) =
+          kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val swn = runCatching { updateChecker.shouldShowWhatsNewOnLaunch() }.getOrDefault(false)
+            val rb = runCatching { updateChecker.getWhatsNewNotes() }
+              .getOrElse { GitHubUpdateChecker.defaultChangelogBullets() }
+            val rh = runCatching { updateChecker.getWhatsNewHighlights(rb) }
+              .getOrElse { GitHubUpdateChecker.defaultWhatsNewHighlights() }
+            val cl = runCatching { updateChecker.getCachedLockoutInfoIfOutdated() }.getOrNull()
+            val cb = runCatching { updateChecker.currentVersionCode() }.getOrDefault(1)
+            LaunchMeta(swn, rb, rh, cl, cb)
+          }
+        _livePlayheadTicks.value = initial.project.playheadTicks
+        _uiState.update {
+          it.copy(
+            isLoading = false,
+            loadingProgress = 1f,
+            loadingStage = "Ready",
+            project = initial.project,
+            playheadTicks = initial.project.playheadTicks,
+            previewResolution = caps.maxRecommendedPreviewResolution,
+            saveStatus = if (initial.recoveredFromAutosave) SaveStatus.RECOVERED else SaveStatus.SAVED,
+            savedProjects = savedList,
+            nodePresets = NodePresetRepository.builtInPresets + customNodePresets,
+            deviceCapabilities = caps,
+            updateRepoSlug = configuredRepo,
+            selectedClipIds = if (firstClip != null) setOf(firstClip.id) else emptySet(),
+            bottomPane = BottomDockPane.TIMELINE,
+            showWhatsNewPopup = showWhatsNew && cachedLockout == null,
+            whatsNewTitle = "Welcome to Nerd Motion Build #$currentBuild",
+            whatsNewBullets = releaseBullets,
+            whatsNewHighlights = releaseHighlights,
+            isVersionTooOutdated = cachedLockout != null,
+            outdatedLockoutInfo = cachedLockout,
+            statusMessage = if (initial.recoveredFromAutosave && cachedLockout == null) {
+              "Recovered unsaved session from autosave"
+            } else {
+              null
+            },
+          )
+        }
+        if (cachedLockout == null) {
+          runCatching {
+            playbackController.syncState(initial.project, initial.project.playheadTicks, isPlaying = false, forceSeek = true, useExactSeek = true)
+          }
+        }
+        refreshMissingMediaAssets(initial.project)
+        if (configuredRepo.isNotBlank()) {
+          checkForAppUpdate(silent = true)
+        }
+      } catch (t: Throwable) {
+        val fallbackProject = VantaProject.createNew()
+        _livePlayheadTicks.value = 0L
+        _uiState.update {
+          it.copy(
+            isLoading = false,
+            loadingProgress = 1f,
+            loadingStage = "Ready",
+            project = fallbackProject,
+            playheadTicks = 0L,
+            previewResolution = PreviewResolution.QUARTER,
+            statusMessage = "Started in safe recovery mode",
+          )
+        }
       }
     }
   }
@@ -2459,18 +2497,20 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   }
 
   fun flushAutosaveSync() {
-    val current = _uiState.value.project.copy(
-      playheadTicks = _livePlayheadTicks.value,
-      updatedAtEpochMs = System.currentTimeMillis(),
-    )
-    repository.writeAutosaveSync(current)
-    com.example.vanta.engine.exclusives.CreatorHealthSandboxEngine.saveWorkspaceSession(
-      context = getApplication(),
-      projectId = current.id,
-      playheadTicks = current.playheadTicks,
-      activeProTabName = _uiState.value.pro.activeProTab.name,
-      pixelsPerSecond = _uiState.value.pixelsPerSecond,
-    )
+    runCatching {
+      val current = _uiState.value.project.copy(
+        playheadTicks = _livePlayheadTicks.value,
+        updatedAtEpochMs = System.currentTimeMillis(),
+      )
+      repository.writeAutosaveSync(current)
+      com.example.vanta.engine.exclusives.CreatorHealthSandboxEngine.saveWorkspaceSession(
+        context = getApplication(),
+        projectId = current.id,
+        playheadTicks = current.playheadTicks,
+        activeProTabName = _uiState.value.pro.activeProTab.name,
+        pixelsPerSecond = _uiState.value.pixelsPerSecond,
+      )
+    }
   }
 
   private fun syncPlayerToCurrentPlayhead(forceSeek: Boolean, useExactSeek: Boolean = false) {

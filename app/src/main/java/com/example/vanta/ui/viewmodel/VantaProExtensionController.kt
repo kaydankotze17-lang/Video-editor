@@ -101,28 +101,39 @@ class VantaProExtensionController(
   private var collabCommentsJob: kotlinx.coroutines.Job? = null
 
   init {
-    val savedLayouts = VantaWorkflowEngine.loadSavedLayouts(app)
-    val initialBackups = VantaWorkflowEngine.listBackupSnapshots(app)
-    updatePro {
-      it.copy(
-        workspaceLayouts = savedLayouts,
-        activeLayout = savedLayouts.firstOrNull() ?: VantaWorkflowEngine.builtInLayouts.first(),
-        backups = initialBackups,
-      )
+    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+      runCatching {
+        val savedLayouts = VantaWorkflowEngine.loadSavedLayouts(app)
+        val initialBackups = VantaWorkflowEngine.listBackupSnapshots(app)
+        updatePro {
+          it.copy(
+            workspaceLayouts = savedLayouts,
+            activeLayout = savedLayouts.firstOrNull() ?: VantaWorkflowEngine.builtInLayouts.first(),
+            backups = initialBackups,
+          )
+        }
+      }
     }
 
     scope.launch {
-      exportQueueManager.jobs.collect { jobs ->
-        updatePro { it.copy(exportQueueJobs = jobs) }
+      runCatching {
+        exportQueueManager.jobs.collect { jobs ->
+          updatePro { it.copy(exportQueueJobs = jobs) }
+        }
       }
     }
     scope.launch {
-      authManager.authState.collect { auth ->
-        updatePro { it.copy(authState = auth) }
-        if (auth.uid != null) {
-          val profile = firestoreRepo.fetchCreatorProfile(auth.uid)
-          updatePro { it.copy(creatorProfile = profile) }
-          startCloudObservers(auth.uid)
+      runCatching {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          authManager.initializeIfAvailable()
+        }
+        authManager.authState.collect { auth ->
+          updatePro { it.copy(authState = auth) }
+          if (auth.uid != null) {
+            val profile = firestoreRepo.fetchCreatorProfile(auth.uid)
+            updatePro { it.copy(creatorProfile = profile) }
+            startCloudObservers(auth.uid)
+          }
         }
       }
     }
@@ -132,35 +143,43 @@ class VantaProExtensionController(
     if (cloudListenersStarted) return
     cloudListenersStarted = true
     scope.launch {
-      firestoreRepo.observeCommunityPresets().collect { list ->
-        updatePro { it.copy(communityPresets = list) }
-      }
-    }
-    scope.launch {
-      firestoreRepo.observePublicCollections().collect { list ->
-        updatePro { it.copy(publicCollections = list) }
-      }
-    }
-    scope.launch {
-      firestoreRepo.observeUserCollaborations(uid).collect { list ->
-        val firstCollab = list.firstOrNull()
-        val chosenId = stateFlow.value.pro.activeCollabId ?: firstCollab?.documentId
-        val matched = list.firstOrNull { it.documentId == chosenId }
-        updatePro {
-          it.copy(
-            collaborations = list,
-            activeCollabId = chosenId,
-            activeCollabExpectedVersion = matched?.version ?: it.activeCollabExpectedVersion,
-          )
-        }
-        if (chosenId != null && collabCommentsJob == null) {
-          observeCommentsForCollab(chosenId)
+      runCatching {
+        firestoreRepo.observeCommunityPresets().collect { list ->
+          updatePro { it.copy(communityPresets = list) }
         }
       }
     }
     scope.launch {
-      firestoreRepo.observeChallenges().collect { list ->
-        updatePro { it.copy(challenges = list) }
+      runCatching {
+        firestoreRepo.observePublicCollections().collect { list ->
+          updatePro { it.copy(publicCollections = list) }
+        }
+      }
+    }
+    scope.launch {
+      runCatching {
+        firestoreRepo.observeUserCollaborations(uid).collect { list ->
+          val firstCollab = list.firstOrNull()
+          val chosenId = stateFlow.value.pro.activeCollabId ?: firstCollab?.documentId
+          val matched = list.firstOrNull { it.documentId == chosenId }
+          updatePro {
+            it.copy(
+              collaborations = list,
+              activeCollabId = chosenId,
+              activeCollabExpectedVersion = matched?.version ?: it.activeCollabExpectedVersion,
+            )
+          }
+          if (chosenId != null && collabCommentsJob == null) {
+            observeCommentsForCollab(chosenId)
+          }
+        }
+      }
+    }
+    scope.launch {
+      runCatching {
+        firestoreRepo.observeChallenges().collect { list ->
+          updatePro { it.copy(challenges = list) }
+        }
       }
     }
   }

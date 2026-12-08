@@ -2,24 +2,40 @@ package com.example.vanta.data.device
 
 import android.app.ActivityManager
 import android.content.Context
-import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
+import android.os.Process
 import com.example.vanta.core.model.DeviceCapabilities
 import com.example.vanta.core.model.PreviewResolution
 
 /**
  * Detects real hardware video codec, OpenGL ES, CPU, and RAM capabilities
- * so VANTA adapts preview scaling and future render targets safely on low-end devices.
+ * so Nerd Motion adapts preview scaling and render targets safely on 32-bit & low-RAM devices.
  */
 object DeviceCapabilityDetector {
 
+  fun is32BitOrLowRam(context: Context): Boolean {
+    val is32Bit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      runCatching { !Process.is64Bit() }.getOrDefault(Build.SUPPORTED_64_BIT_ABIS.isEmpty())
+    } else {
+      Build.SUPPORTED_64_BIT_ABIS.isEmpty()
+    }
+    val am = runCatching { context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager }.getOrNull()
+    val lowRamFlag = runCatching { am?.isLowRamDevice == true }.getOrDefault(false)
+    val totalRamMb = runCatching {
+      val info = ActivityManager.MemoryInfo()
+      am?.getMemoryInfo(info)
+      info.totalMem / (1024L * 1024L)
+    }.getOrDefault(0L)
+    return is32Bit || lowRamFlag || (totalRamMb in 1L..3072L)
+  }
+
   fun detect(context: Context): DeviceCapabilities {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val am = runCatching { context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager }.getOrNull()
     val memInfo = ActivityManager.MemoryInfo()
-    am?.getMemoryInfo(memInfo)
-    val totalRamMb = memInfo.totalMem / (1024L * 1024L)
-    val glEsVersion = am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0x20000
+    runCatching { am?.getMemoryInfo(memInfo) }
+    val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(0L)
+    val glEsVersion = runCatching { am?.deviceConfigurationInfo?.reqGlEsVersion }.getOrNull() ?: 0x20000
     val supportsGl3 = glEsVersion >= 0x30000
 
     val decoders = mutableListOf<String>()
@@ -51,8 +67,9 @@ object DeviceCapabilityDetector {
       }
     }
 
+    val lowMemOr32Bit = is32BitOrLowRam(context)
     val recommended = when {
-      totalRamMb <= 3072L -> PreviewResolution.QUARTER
+      lowMemOr32Bit || totalRamMb <= 3072L -> PreviewResolution.QUARTER
       totalRamMb <= 6144L -> PreviewResolution.HALF
       else -> PreviewResolution.FULL
     }
@@ -60,7 +77,7 @@ object DeviceCapabilityDetector {
     return DeviceCapabilities(
       deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
       androidApiLevel = Build.VERSION.SDK_INT,
-      cpuCores = Runtime.getRuntime().availableProcessors(),
+      cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
       totalRamMb = totalRamMb,
       supportsOpenGlEs3 = supportsGl3,
       hardwareVideoDecoders = decoders.take(6),

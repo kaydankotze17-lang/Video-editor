@@ -73,6 +73,7 @@ fun NerdMotionMonogramMark(
   ) {
     val w = this.size.width
     val h = this.size.height
+    if (w <= 1f || h <= 1f) return@Canvas
 
     if (surfaceTone == LogoSurfaceTone.DARK) {
       drawRoundRect(

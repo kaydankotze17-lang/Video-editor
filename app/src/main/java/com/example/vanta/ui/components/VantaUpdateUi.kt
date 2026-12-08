@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -126,7 +127,7 @@ fun WhatsNewDialog(
   LaunchedEffect(Unit) { revealed = true }
 
   val infinite = rememberInfiniteTransition(label = "whats_new_celebration")
-  val drift by infinite.animateFloat(
+  val driftState = infinite.animateFloat(
     initialValue = 0f,
     targetValue = 1f,
     animationSpec = infiniteRepeatable(
@@ -135,7 +136,7 @@ fun WhatsNewDialog(
     ),
     label = "confetti_drift",
   )
-  val pulse by infinite.animateFloat(
+  val pulseState = infinite.animateFloat(
     initialValue = 0.96f,
     targetValue = 1.06f,
     animationSpec = infiniteRepeatable(
@@ -202,10 +203,13 @@ fun WhatsNewDialog(
             .padding(horizontal = 20.dp, vertical = 20.dp),
         ) {
           Canvas(modifier = Modifier.matchParentSize()) {
+            if (size.width <= 1f || size.height <= 1f) return@Canvas
+            val drift = driftState.value
+            val safeBandH = (size.height * 0.95f).coerceAtLeast(1f)
             particles.forEach { p ->
               val angle = (drift * 2f * PI.toFloat() * p.speed) + p.phase
               val cx = size.width * p.xFraction + cos(angle) * 8.dp.toPx()
-              val cy = ((size.height * p.yBase + drift * size.height * 0.45f) % (size.height * 0.95f))
+              val cy = ((size.height * p.yBase + drift * size.height * 0.45f) % safeBandH)
               val r = p.radiusDp.dp.toPx()
               if (p.isRibbon) {
                 rotate(degrees = (drift * 360f * p.speed + p.phase * 40f), pivot = Offset(cx, cy)) {
@@ -241,7 +245,11 @@ fun WhatsNewDialog(
             Box(
               modifier = Modifier
                 .size(60.dp)
-                .scale(pulse)
+                .graphicsLayer {
+                  val s = pulseState.value
+                  scaleX = s
+                  scaleY = s
+                }
                 .clip(RoundedCornerShape(18.dp))
                 .background(
                   Brush.linearGradient(
@@ -510,7 +518,7 @@ fun NewUpdateAvailableDialog(
   onLater: () -> Unit,
 ) {
   val infinite = rememberInfiniteTransition(label = "update_popup_pulse")
-  val badgeScale by infinite.animateFloat(
+  val badgeScaleState = infinite.animateFloat(
     initialValue = 0.96f,
     targetValue = 1.07f,
     animationSpec = infiniteRepeatable(
@@ -554,7 +562,11 @@ fun NewUpdateAvailableDialog(
           Box(
             modifier = Modifier
               .size(48.dp)
-              .scale(badgeScale)
+              .graphicsLayer {
+                val s = badgeScaleState.value
+                scaleX = s
+                scaleY = s
+              }
               .clip(RoundedCornerShape(14.dp))
               .background(VantaColors.SavedGreen.copy(alpha = 0.2f))
               .border(1.2.dp, VantaColors.SavedGreen, RoundedCornerShape(14.dp)),

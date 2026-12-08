@@ -17,11 +17,13 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    configureAppCheck(this, intent)
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-    )
+    runCatching { configureAppCheck(this, intent) }
+    runCatching {
+      enableEdgeToEdge(
+        statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+      )
+    }
     setContent {
       VantaTheme {
         VantaWorkspaceScreen(viewModel = studioViewModel)
@@ -30,8 +32,10 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onPause() {
-    studioViewModel.pausePlayback()
-    studioViewModel.flushAutosaveSync()
+    runCatching {
+      studioViewModel.pausePlayback()
+      studioViewModel.flushAutosaveSync()
+    }
     super.onPause()
   }
 }

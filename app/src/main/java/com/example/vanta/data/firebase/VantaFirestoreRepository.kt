@@ -24,9 +24,17 @@ sealed interface CollabSaveResult {
  */
 class VantaFirestoreRepository(context: Context) {
 
-  private val db: FirebaseFirestore by lazy {
-    FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
-  }
+  private val appContext = context.applicationContext
+
+  private val db: FirebaseFirestore
+    get() = dbOrNull() ?: throw IllegalStateException("Cloud Firestore unavailable")
+
+  private fun dbOrNull(): FirebaseFirestore? = runCatching {
+    if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
+      com.google.firebase.FirebaseApp.initializeApp(appContext)
+    }
+    FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+  }.getOrNull()
 
   // --- 29, 34, 55: CREATOR PROFILES & ANALYTICS ---
 
@@ -56,18 +64,27 @@ class VantaFirestoreRepository(context: Context) {
   // --- 30, 33: COMMUNITY PRESETS, REMIXING & VERSION HISTORY ---
 
   fun observeCommunityPresets(): Flow<List<CommunityPresetDoc>> = callbackFlow {
-    val sub = db.collection("presets")
-      .orderBy("updatedAt", Query.Direction.DESCENDING)
-      .limit(40)
-      .addSnapshotListener { snap, err ->
-        if (err != null) {
-          trySend(emptyList())
-          return@addSnapshotListener
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val sub = runCatching {
+      firestore.collection("presets")
+        .orderBy("updatedAt", Query.Direction.DESCENDING)
+        .limit(40)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          val list = snap?.documents?.mapNotNull { it.toObject(CommunityPresetDoc::class.java) } ?: emptyList()
+          trySend(list)
         }
-        val list = snap?.documents?.mapNotNull { it.toObject(CommunityPresetDoc::class.java) } ?: emptyList()
-        trySend(list)
-      }
-    awaitClose { sub.remove() }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
   }
 
   suspend fun publishPreset(
@@ -241,32 +258,50 @@ class VantaFirestoreRepository(context: Context) {
   }
 
   fun observePublicCollections(): Flow<List<CreatorCollectionDoc>> = callbackFlow {
-    val sub = db.collection("collections")
-      .whereEqualTo("isPublic", true)
-      .limit(25)
-      .addSnapshotListener { snap, err ->
-        if (err != null) {
-          trySend(emptyList())
-          return@addSnapshotListener
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val sub = runCatching {
+      firestore.collection("collections")
+        .whereEqualTo("isPublic", true)
+        .limit(25)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(CreatorCollectionDoc::class.java) } ?: emptyList())
         }
-        trySend(snap?.documents?.mapNotNull { it.toObject(CreatorCollectionDoc::class.java) } ?: emptyList())
-      }
-    awaitClose { sub.remove() }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
   }
 
   // --- 32: COLLABORATION WITH OPTIMISTIC CONCURRENCY CONFLICT RESOLUTION ---
 
   fun observeUserCollaborations(uid: String): Flow<List<CollaborationProjectDoc>> = callbackFlow {
-    val sub = db.collection("collaborations")
-      .whereArrayContains("memberUids", uid)
-      .addSnapshotListener { snap, err ->
-        if (err != null) {
-          trySend(emptyList())
-          return@addSnapshotListener
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val sub = runCatching {
+      firestore.collection("collaborations")
+        .whereArrayContains("memberUids", uid)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(CollaborationProjectDoc::class.java) } ?: emptyList())
         }
-        trySend(snap?.documents?.mapNotNull { it.toObject(CollaborationProjectDoc::class.java) } ?: emptyList())
-      }
-    awaitClose { sub.remove() }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
   }
 
   suspend fun createCollaborationSession(
@@ -365,17 +400,26 @@ class VantaFirestoreRepository(context: Context) {
   }
 
   fun observeCollaborationComments(collabId: String): Flow<List<CollaborationCommentDoc>> = callbackFlow {
-    val sub = db.collection("collaborations").document(collabId).collection("comments")
-      .orderBy("timelineTick", Query.Direction.ASCENDING)
-      .limit(50)
-      .addSnapshotListener { snap, err ->
-        if (err != null) {
-          trySend(emptyList())
-          return@addSnapshotListener
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val sub = runCatching {
+      firestore.collection("collaborations").document(collabId).collection("comments")
+        .orderBy("timelineTick", Query.Direction.ASCENDING)
+        .limit(50)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(CollaborationCommentDoc::class.java) } ?: emptyList())
         }
-        trySend(snap?.documents?.mapNotNull { it.toObject(CollaborationCommentDoc::class.java) } ?: emptyList())
-      }
-    awaitClose { sub.remove() }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
   }
 
   suspend fun addCollaborationComment(
@@ -421,17 +465,26 @@ class VantaFirestoreRepository(context: Context) {
   }
 
   fun observeChallenges(): Flow<List<CommunityChallengeDoc>> = callbackFlow {
-    val sub = db.collection("challenges")
-      .orderBy("createdAt", Query.Direction.DESCENDING)
-      .limit(20)
-      .addSnapshotListener { snap, err ->
-        if (err != null) {
-          trySend(emptyList())
-          return@addSnapshotListener
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val sub = runCatching {
+      firestore.collection("challenges")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(20)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(CommunityChallengeDoc::class.java) } ?: emptyList())
         }
-        trySend(snap?.documents?.mapNotNull { it.toObject(CommunityChallengeDoc::class.java) } ?: emptyList())
-      }
-    awaitClose { sub.remove() }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
   }
 
   suspend fun submitChallengeEntry(

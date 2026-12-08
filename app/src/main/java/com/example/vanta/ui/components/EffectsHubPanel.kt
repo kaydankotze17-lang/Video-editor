@@ -961,6 +961,7 @@ private fun FxVisualPreviewSwatch(
   ) {
     val w = size.width
     val h = size.height
+    if (w <= 1f || h <= 1f) return@Canvas
     val cx = w / 2f
     val cy = h / 2f
     when {
@@ -969,7 +970,7 @@ private fun FxVisualPreviewSwatch(
           brush = Brush.radialGradient(
             colors = listOf(Color.White.copy(alpha = 0.9f), accentColor.copy(alpha = 0.45f), Color.Transparent),
             center = Offset(cx, cy),
-            radius = w * 0.6f,
+            radius = (w * 0.6f).coerceAtLeast(1f),
           ),
         )
       }
@@ -1000,7 +1001,7 @@ private fun FxVisualPreviewSwatch(
           brush = Brush.radialGradient(
             colors = listOf(accentColor.copy(alpha = 0.35f), Color.Black),
             center = Offset(cx, cy),
-            radius = w * 0.65f,
+            radius = (w * 0.65f).coerceAtLeast(1f),
           ),
         )
       }

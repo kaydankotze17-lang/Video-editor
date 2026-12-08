@@ -84,6 +84,7 @@ fun CreativeFxAndCompareOverlay(
         val cfg = clip.creativeFx
         val w = size.width
         val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
 
         // Motion Trails Ghost Frames
         if (fx.motionTrailCount > 0 && fx.motionTrailOpacity > 0.02f) {
@@ -110,7 +111,7 @@ fun CreativeFxAndCompareOverlay(
             brush = Brush.radialGradient(
               colors = listOf(leakColor.copy(alpha = (fx.lightLeakAlpha * 0.72f).coerceIn(0f, 0.85f)), Color.Transparent),
               center = Offset(lx, ly),
-              radius = maxOf(w, h) * 0.75f,
+              radius = (maxOf(w, h) * 0.75f).coerceAtLeast(1f),
             ),
           )
         }
@@ -201,7 +202,7 @@ fun CreativeFxAndCompareOverlay(
             brush = Brush.radialGradient(
               colors = listOf(keyCol.copy(alpha = (clip.relighting.keyLightIntensity * 0.34f).coerceIn(0f, 0.45f)), Color.Transparent),
               center = Offset(lx, ly),
-              radius = maxOf(w, h) * 0.7f,
+              radius = (maxOf(w, h) * 0.7f).coerceAtLeast(1f),
             ),
           )
         }

@@ -1,8 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/nerd_motion_icon_fg_1796631811126"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp Nerd Motion NM monogram centered cleanly within the 66dp safe zone (21..87) -->
+    <!-- Geometric "N" left half -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31.5,73.5 L31.5,35.5 L49.5,69.0 L49.5,35.5"
+        android:strokeColor="#F4F6FA"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="6.8" />
+    <!-- Geometric "M" right half -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M58.5,73.0 L58.5,36.0 L67.5,54.0 L76.5,36.0 L76.5,73.5"
+        android:strokeColor="#F4F6FA"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="6.8" />
+    <!-- Precision diagonal motion blade -->
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M42.5,80.0 L64.5,28.0 L69.5,28.0 L47.5,80.0 Z" />
+    <!-- Keyframe diamond spark at blade apex -->
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M71.0,26.0 L74.2,29.2 L71.0,32.4 L67.8,29.2 Z" />
+</vector>

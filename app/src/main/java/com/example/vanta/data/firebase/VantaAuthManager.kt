@@ -33,23 +33,59 @@ data class VantaAuthState(
  * Manages optional Google Sign-In via Jetpack CredentialManager (no anonymous auth).
  * Local editing works 100% offline; Google Sign-In unlocks cloud Community Sync & Collaboration.
  */
-class VantaAuthManager(private val context: Context) {
+class VantaAuthManager(context: Context) {
 
-  private val auth: FirebaseAuth = Firebase.auth
-  private val credentialManager: CredentialManager = CredentialManager.create(context)
+  private val appContext: Context = context.applicationContext
 
-  private val _authState = MutableStateFlow(fromFirebaseUser(auth.currentUser))
-  val authState: StateFlow<VantaAuthState> = _authState.asStateFlow()
-
-  private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-    _authState.value = fromFirebaseUser(firebaseAuth.currentUser)
+  private val authOrNull: FirebaseAuth? by lazy {
+    runCatching {
+      if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
+        com.google.firebase.FirebaseApp.initializeApp(appContext)
+      }
+      Firebase.auth
+    }.onFailure { t ->
+      Log.w("VantaAuth", "FirebaseAuth unavailable; running offline", t)
+    }.getOrNull()
   }
 
-  init {
-    auth.addAuthStateListener(authListener)
+  private val credentialManagerOrNull: CredentialManager? by lazy {
+    runCatching { CredentialManager.create(appContext) }
+      .onFailure { t -> Log.w("VantaAuth", "CredentialManager unavailable", t) }
+      .getOrNull()
+  }
+
+  private val _authState = MutableStateFlow(VantaAuthState())
+  val authState: StateFlow<VantaAuthState> = _authState.asStateFlow()
+
+  @Volatile
+  private var listenerRegistered = false
+
+  private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+    runCatching { _authState.value = fromFirebaseUser(firebaseAuth.currentUser) }
+  }
+
+  fun initializeIfAvailable() {
+    if (listenerRegistered) return
+    runCatching {
+      val auth = authOrNull ?: return@runCatching
+      _authState.value = fromFirebaseUser(auth.currentUser)
+      if (!listenerRegistered) {
+        listenerRegistered = true
+        auth.addAuthStateListener(authListener)
+      }
+    }.onFailure { t ->
+      Log.w("VantaAuth", "Auth listener registration skipped; offline mode active", t)
+    }
   }
 
   suspend fun signInWithGoogle(activityContext: Context): Result<VantaAuthState> {
+    val auth = authOrNull
+    val credentialManager = credentialManagerOrNull
+    if (auth == null || credentialManager == null) {
+      val err = IllegalStateException("Cloud sign-in is unavailable on this device. Local editing remains available offline.")
+      _authState.value = _authState.value.copy(isSigningIn = false, errorMessage = err.message)
+      return Result.failure(err)
+    }
     _authState.value = _authState.value.copy(isSigningIn = true, errorMessage = null)
     return try {
       val webClientId = resolveDefaultWebClientId(activityContext)
@@ -104,8 +140,8 @@ class VantaAuthManager(private val context: Context) {
   }
 
   suspend fun signOut() {
-    runCatching { auth.signOut() }
-    runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+    runCatching { authOrNull?.signOut() }
+    runCatching { credentialManagerOrNull?.clearCredentialState(ClearCredentialStateRequest()) }
     _authState.value = VantaAuthState()
   }
 

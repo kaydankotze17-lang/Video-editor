@@ -1,69 +1,120 @@
 package com.example.vanta.engine.playback
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import com.example.vanta.core.model.EvaluatedClipState
 import com.example.vanta.core.model.MediaType
 import com.example.vanta.core.model.VantaProject
 import com.example.vanta.core.model.VelocityPreset
 import com.example.vanta.core.time.Timebase
+import com.example.vanta.data.device.DeviceCapabilityDetector
 import com.example.vanta.engine.timeline.TimelineEngine
 import com.example.vanta.engine.velocity.VelocityEngine
+import java.lang.reflect.Proxy
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
 /**
  * Coordinates Media3 ExoPlayer instances for smooth hardware-accelerated timeline playback.
- * Uses ExoPlayer's hardware clock as master during linear playback, low-latency buffering,
- * and adaptive SeekParameters so scrubbing feels instant while playback remains uninterrupted.
+ * Initializes players lazily with bounded buffer allocations for 32-bit & low-RAM devices
+ * and guards every player operation so codec/HAL failures never crash startup.
  */
 @OptIn(UnstableApi::class)
 class VantaPlaybackController(context: Context) {
 
   private val appContext = context.applicationContext
+  private val constrainedMemory: Boolean by lazy { DeviceCapabilityDetector.is32BitOrLowRam(appContext) }
 
-  private fun buildSmoothLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
-    .setBufferDurationsMs(
-      /* minBufferMs = */ 750,
-      /* maxBufferMs = */ 3000,
-      /* bufferForPlaybackMs = */ 80,
-      /* bufferForPlaybackAfterRebufferMs = */ 200,
-    )
-    .setBackBuffer(400, false)
-    .setPrioritizeTimeOverSizeThresholds(true)
-    .build()
+  private var videoPlayerInstance: ExoPlayer? = null
+  private var audioPlayerInstance: ExoPlayer? = null
+  private var videoInitAttempted = false
+  private var audioInitAttempted = false
 
-  val videoPlayer: ExoPlayer = ExoPlayer.Builder(
-    appContext,
-    DefaultRenderersFactory(appContext).setEnableDecoderFallback(true),
-  )
-    .setLoadControl(buildSmoothLoadControl())
-    .build()
-    .apply {
-      repeatMode = Player.REPEAT_MODE_OFF
-      videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+  private val fallbackPlayer: Player by lazy { createNoOpFallbackPlayer() }
+
+  private fun buildSmoothLoadControl(isAudioOnly: Boolean): DefaultLoadControl {
+    val segmentBytes = if (constrainedMemory) 32 * 1024 else C.DEFAULT_BUFFER_SEGMENT_SIZE
+    val targetBytes = when {
+      isAudioOnly && constrainedMemory -> 2 * 1024 * 1024
+      isAudioOnly -> 4 * 1024 * 1024
+      constrainedMemory -> 8 * 1024 * 1024
+      else -> 24 * 1024 * 1024
     }
+    val minBufferMs = if (constrainedMemory) 500 else 750
+    val maxBufferMs = if (constrainedMemory) 1800 else 3000
+    return DefaultLoadControl.Builder()
+      .setAllocator(DefaultAllocator(true, segmentBytes))
+      .setBufferDurationsMs(
+        /* minBufferMs = */ minBufferMs,
+        /* maxBufferMs = */ maxBufferMs,
+        /* bufferForPlaybackMs = */ 80,
+        /* bufferForPlaybackAfterRebufferMs = */ 200,
+      )
+      .setTargetBufferBytes(targetBytes)
+      .setBackBuffer(if (constrainedMemory) 200 else 400, false)
+      .setPrioritizeTimeOverSizeThresholds(true)
+      .build()
+  }
 
-  val audioPlayer: ExoPlayer = ExoPlayer.Builder(
-    appContext,
-    DefaultRenderersFactory(appContext).setEnableDecoderFallback(true),
-  )
-    .setLoadControl(buildSmoothLoadControl())
-    .build()
-    .apply {
-      repeatMode = Player.REPEAT_MODE_OFF
+  private fun createExoPlayerSafe(isAudioOnly: Boolean): ExoPlayer? {
+    return runCatching {
+      ExoPlayer.Builder(
+        appContext,
+        DefaultRenderersFactory(appContext).setEnableDecoderFallback(true),
+      )
+        .setLoadControl(buildSmoothLoadControl(isAudioOnly))
+        .setUsePlatformDiagnostics(false)
+        .build()
+        .apply {
+          repeatMode = Player.REPEAT_MODE_OFF
+          if (!isAudioOnly) {
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+          }
+          addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+              Log.w("VantaPlayback", "Media3 playback error recovered safely: ${error.errorCodeName}", error)
+            }
+          })
+        }
+    }.onFailure { t ->
+      Log.e("VantaPlayback", "ExoPlayer init failed; using safe fallback", t)
+    }.getOrNull()
+  }
+
+  private fun ensureVideoPlayer(): ExoPlayer? {
+    if (!videoInitAttempted) {
+      videoInitAttempted = true
+      videoPlayerInstance = createExoPlayerSafe(isAudioOnly = false)
     }
+    return videoPlayerInstance
+  }
+
+  private fun ensureAudioPlayer(): ExoPlayer? {
+    if (!audioInitAttempted) {
+      audioInitAttempted = true
+      audioPlayerInstance = createExoPlayerSafe(isAudioOnly = true)
+    }
+    return audioPlayerInstance
+  }
+
+  val videoPlayer: Player
+    get() = ensureVideoPlayer() ?: fallbackPlayer
 
   private var loadedVideoUri: String? = null
   private var loadedAudioUri: String? = null
@@ -82,22 +133,30 @@ class VantaPlaybackController(context: Context) {
     forceSeek: Boolean = false,
     useExactSeek: Boolean = false,
   ) {
-    val wantClosest = !useExactSeek
-    if (lastUseClosestSync != wantClosest) {
-      lastUseClosestSync = wantClosest
-      val params = if (wantClosest) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
-      videoPlayer.setSeekParameters(params)
-      audioPlayer.setSeekParameters(params)
+    runCatching {
+      val visualState = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
+      val audioStates = TimelineEngine.evaluateActiveAudioClips(project, playheadTicks)
+      if (visualState == null && audioStates.isEmpty() && videoPlayerInstance == null && audioPlayerInstance == null) {
+        return
+      }
+
+      val wantClosest = !useExactSeek
+      if (lastUseClosestSync != wantClosest) {
+        lastUseClosestSync = wantClosest
+        val params = if (wantClosest) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
+        videoPlayerInstance?.setSeekParameters(params)
+        audioPlayerInstance?.setSeekParameters(params)
+      }
+
+      val speechSegments = project.activeSequence.tracks
+        .flatMap { it.clips }
+        .flatMap { it.audioPro.speechSegments }
+
+      syncVideoPlayer(visualState, audioStates, isPlaying, forceSeek)
+      syncAudioPlayer(audioStates, speechSegments, playheadTicks, isPlaying, forceSeek)
+    }.onFailure { t ->
+      Log.w("VantaPlayback", "syncState recovered from error", t)
     }
-
-    val visualState = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
-    val audioStates = TimelineEngine.evaluateActiveAudioClips(project, playheadTicks)
-    val speechSegments = project.activeSequence.tracks
-      .flatMap { it.clips }
-      .flatMap { it.audioPro.speechSegments }
-
-    syncVideoPlayer(visualState, audioStates, isPlaying, forceSeek)
-    syncAudioPlayer(audioStates, speechSegments, playheadTicks, isPlaying, forceSeek)
   }
 
   /**
@@ -106,80 +165,84 @@ class VantaPlaybackController(context: Context) {
    * gaps, velocity curves, reverse, or freeze frames).
    */
   fun readMasterTimelineTicks(project: VantaProject, currentPlayheadTicks: Long): Long? {
-    val activeVisual = TimelineEngine.findActiveVisualClip(project, currentPlayheadTicks)
-    if (activeVisual != null) {
-      val clip = activeVisual.second
-      val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
-      if (asset?.type == MediaType.VIDEO) {
-        if (activeVideoClipId != clip.id) return currentPlayheadTicks
-        if (clip.velocity.preset != VelocityPreset.NORMAL ||
-          clip.velocity.isReversed ||
-          clip.velocity.isTimeFreeze ||
-          clip.velocity.points.size > 2
-        ) {
-          return null
-        }
-        return when (videoPlayer.playbackState) {
-          Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
-          Player.STATE_ENDED -> clip.timelineEndTicks + 1L
-          Player.STATE_READY -> {
-            if (!videoPlayer.isPlaying) return currentPlayheadTicks
-            val posMs = videoPlayer.currentPosition.coerceAtLeast(0L)
-            val srcTicks = Timebase.millisToTicks(posMs)
-            val speed = clip.speed.coerceIn(0.1f, 8.0f)
-            val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
-            val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
-            if (srcTicks >= clip.sourceOutTicks) {
-              clip.timelineEndTicks + 1L
-            } else {
-              computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
-            }
+    return runCatching {
+      val activeVisual = TimelineEngine.findActiveVisualClip(project, currentPlayheadTicks)
+      if (activeVisual != null) {
+        val clip = activeVisual.second
+        val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+        if (asset?.type == MediaType.VIDEO) {
+          if (activeVideoClipId != clip.id) return@runCatching currentPlayheadTicks
+          if (clip.velocity.preset != VelocityPreset.NORMAL ||
+            clip.velocity.isReversed ||
+            clip.velocity.isTimeFreeze ||
+            clip.velocity.points.size > 2
+          ) {
+            return@runCatching null
           }
-          else -> currentPlayheadTicks
-        }
-      }
-    }
-
-    val activeAudio = TimelineEngine.findActiveAudioClip(project, currentPlayheadTicks)
-    if (activeAudio != null) {
-      val clip = activeAudio.second
-      val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
-      if (asset != null) {
-        if (activeAudioClipId != clip.id) return currentPlayheadTicks
-        if (clip.audioPro.isAudioReversed) {
-          // Reversed WAV plays from 0..duration matching timeline ticks directly
-          return when (audioPlayer.playbackState) {
-            Player.STATE_READY -> {
-              if (!audioPlayer.isPlaying) currentPlayheadTicks
-              else (clip.timelineStartTicks + Timebase.millisToTicks(audioPlayer.currentPosition.coerceAtLeast(0L)))
-                .coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
-            }
+          val vp = videoPlayerInstance ?: return@runCatching currentPlayheadTicks
+          return@runCatching when (vp.playbackState) {
+            Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
             Player.STATE_ENDED -> clip.timelineEndTicks + 1L
+            Player.STATE_READY -> {
+              if (!vp.isPlaying) return@runCatching currentPlayheadTicks
+              val posMs = vp.currentPosition.coerceAtLeast(0L)
+              val srcTicks = Timebase.millisToTicks(posMs)
+              val speed = clip.speed.coerceIn(0.1f, 8.0f)
+              val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
+              val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
+              if (srcTicks >= clip.sourceOutTicks) {
+                clip.timelineEndTicks + 1L
+              } else {
+                computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+              }
+            }
             else -> currentPlayheadTicks
           }
         }
-        return when (audioPlayer.playbackState) {
-          Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
-          Player.STATE_ENDED -> clip.timelineEndTicks + 1L
-          Player.STATE_READY -> {
-            if (!audioPlayer.isPlaying) return currentPlayheadTicks
-            val posMs = audioPlayer.currentPosition.coerceAtLeast(0L)
-            val srcTicks = Timebase.millisToTicks(posMs)
-            val speed = clip.speed.coerceIn(0.1f, 8.0f)
-            val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
-            val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
-            if (srcTicks >= clip.sourceOutTicks) {
-              clip.timelineEndTicks + 1L
-            } else {
-              computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+      }
+
+      val activeAudio = TimelineEngine.findActiveAudioClip(project, currentPlayheadTicks)
+      if (activeAudio != null) {
+        val clip = activeAudio.second
+        val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
+        if (asset != null) {
+          if (activeAudioClipId != clip.id) return@runCatching currentPlayheadTicks
+          val ap = audioPlayerInstance ?: return@runCatching currentPlayheadTicks
+          if (clip.audioPro.isAudioReversed) {
+            // Reversed WAV plays from 0..duration matching timeline ticks directly
+            return@runCatching when (ap.playbackState) {
+              Player.STATE_READY -> {
+                if (!ap.isPlaying) currentPlayheadTicks
+                else (clip.timelineStartTicks + Timebase.millisToTicks(ap.currentPosition.coerceAtLeast(0L)))
+                  .coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+              }
+              Player.STATE_ENDED -> clip.timelineEndTicks + 1L
+              else -> currentPlayheadTicks
             }
           }
-          else -> currentPlayheadTicks
+          return@runCatching when (ap.playbackState) {
+            Player.STATE_BUFFERING, Player.STATE_IDLE -> currentPlayheadTicks
+            Player.STATE_ENDED -> clip.timelineEndTicks + 1L
+            Player.STATE_READY -> {
+              if (!ap.isPlaying) return@runCatching currentPlayheadTicks
+              val posMs = ap.currentPosition.coerceAtLeast(0L)
+              val srcTicks = Timebase.millisToTicks(posMs)
+              val speed = clip.speed.coerceIn(0.1f, 8.0f)
+              val relSrc = (srcTicks - clip.sourceInTicks).coerceAtLeast(0L)
+              val computed = clip.timelineStartTicks + (relSrc.toDouble() / speed.toDouble()).roundToLong()
+              if (srcTicks >= clip.sourceOutTicks) {
+                clip.timelineEndTicks + 1L
+              } else {
+                computed.coerceIn(clip.timelineStartTicks, clip.timelineEndTicks)
+              }
+            }
+            else -> currentPlayheadTicks
+          }
         }
       }
-    }
 
-    return null
+      null
+    }.getOrNull()
   }
 
   private fun syncVideoPlayer(
@@ -191,17 +254,18 @@ class VantaPlaybackController(context: Context) {
     val asset = visualState?.asset
     if (visualState == null || asset == null || asset.type != MediaType.VIDEO) {
       activeVideoClipId = null
-      if (videoPlayer.isPlaying) videoPlayer.pause()
+      videoPlayerInstance?.let { if (it.isPlaying) it.pause() }
       return
     }
+    val vp = ensureVideoPlayer() ?: return
 
     val clipChanged = activeVideoClipId != visualState.clip.id
     activeVideoClipId = visualState.clip.id
 
     if (loadedVideoUri != asset.uriString) {
       loadedVideoUri = asset.uriString
-      videoPlayer.setMediaItem(MediaItem.fromUri(asset.uriString.toUri()))
-      videoPlayer.prepare()
+      vp.setMediaItem(MediaItem.fromUri(asset.uriString.toUri()))
+      vp.prepare()
     }
 
     val isFrameSteppedMode = visualState.clip.velocity.isReversed || visualState.clip.velocity.isTimeFreeze
@@ -213,7 +277,7 @@ class VantaPlaybackController(context: Context) {
     if (!isFrameSteppedMode && (abs(lastVideoSpeed - speed) > 0.04f || abs(lastVideoPitch - pitch) > 0.04f)) {
       lastVideoSpeed = speed
       lastVideoPitch = pitch
-      videoPlayer.playbackParameters = PlaybackParameters(speed, pitch)
+      vp.playbackParameters = PlaybackParameters(speed, pitch)
     }
 
     val managedByAudioTrack = visualState.clip.groupId != null &&
@@ -226,12 +290,12 @@ class VantaPlaybackController(context: Context) {
     } else {
       dbToLinear(visualState.audio.volumeDb)
     }
-    if (abs(videoPlayer.volume - targetVolume) > 0.015f) {
-      videoPlayer.volume = targetVolume
+    if (abs(vp.volume - targetVolume) > 0.015f) {
+      vp.volume = targetVolume
     }
 
     val targetMs = Timebase.ticksToMillis(visualState.sourcePositionTicks)
-    val curPosMs = videoPlayer.currentPosition
+    val curPosMs = vp.currentPosition
     val shouldSeek = when {
       forceSeek || clipChanged -> true
       !isPlaying -> abs(curPosMs - targetMs) > 35L
@@ -239,14 +303,14 @@ class VantaPlaybackController(context: Context) {
       else -> false
     }
     if (shouldSeek) {
-      videoPlayer.seekTo(targetMs)
+      vp.seekTo(targetMs)
     }
 
     val shouldPlayForward = isPlaying && !isFrameSteppedMode
-    if (shouldPlayForward && !videoPlayer.isPlaying && videoPlayer.playbackState != Player.STATE_ENDED) {
-      videoPlayer.play()
-    } else if (!shouldPlayForward && videoPlayer.isPlaying) {
-      videoPlayer.pause()
+    if (shouldPlayForward && !vp.isPlaying && vp.playbackState != Player.STATE_ENDED) {
+      vp.play()
+    } else if (!shouldPlayForward && vp.isPlaying) {
+      vp.pause()
     }
   }
 
@@ -261,9 +325,10 @@ class VantaPlaybackController(context: Context) {
     val asset = activeAudio?.asset
     if (activeAudio == null || asset == null) {
       activeAudioClipId = null
-      if (audioPlayer.isPlaying) audioPlayer.pause()
+      audioPlayerInstance?.let { if (it.isPlaying) it.pause() }
       return
     }
+    val ap = ensureAudioPlayer() ?: return
 
     val clipChanged = activeAudioClipId != activeAudio.clip.id
     activeAudioClipId = activeAudio.clip.id
@@ -274,8 +339,8 @@ class VantaPlaybackController(context: Context) {
 
     if (loadedAudioUri != effectiveUri) {
       loadedAudioUri = effectiveUri
-      audioPlayer.setMediaItem(MediaItem.fromUri(effectiveUri.toUri()))
-      audioPlayer.prepare()
+      ap.setMediaItem(MediaItem.fromUri(effectiveUri.toUri()))
+      ap.prepare()
     }
 
     val relTick = (playheadTicks - activeAudio.clip.timelineStartTicks)
@@ -290,7 +355,7 @@ class VantaPlaybackController(context: Context) {
     if (abs(lastAudioSpeed - speed) > 0.04f || abs(lastAudioPitch - pitch) > 0.03f) {
       lastAudioSpeed = speed
       lastAudioPitch = pitch
-      audioPlayer.playbackParameters = PlaybackParameters(speed, pitch)
+      ap.playbackParameters = PlaybackParameters(speed, pitch)
     }
 
     val timelineMs = Timebase.ticksToMillis(playheadTicks)
@@ -300,8 +365,8 @@ class VantaPlaybackController(context: Context) {
       timelineMs = timelineMs,
       speechSegments = speechSegments,
     ).coerceIn(0f, 1.5f)
-    if (abs(audioPlayer.volume - targetGain) > 0.015f) {
-      audioPlayer.volume = targetGain
+    if (abs(ap.volume - targetGain) > 0.015f) {
+      ap.volume = targetGain
     }
 
     val targetMs = if (useReversed) {
@@ -309,26 +374,28 @@ class VantaPlaybackController(context: Context) {
     } else {
       Timebase.ticksToMillis(activeAudio.sourcePositionTicks)
     }
-    val shouldSeek = forceSeek || clipChanged || (!isPlaying && abs(audioPlayer.currentPosition - targetMs) > 35L)
+    val shouldSeek = forceSeek || clipChanged || (!isPlaying && abs(ap.currentPosition - targetMs) > 35L)
     if (shouldSeek) {
-      audioPlayer.seekTo(targetMs)
+      ap.seekTo(targetMs)
     }
 
-    if (isPlaying && !audioPlayer.isPlaying && audioPlayer.playbackState != Player.STATE_ENDED) {
-      audioPlayer.play()
-    } else if (!isPlaying && audioPlayer.isPlaying) {
-      audioPlayer.pause()
+    if (isPlaying && !ap.isPlaying && ap.playbackState != Player.STATE_ENDED) {
+      ap.play()
+    } else if (!isPlaying && ap.isPlaying) {
+      ap.pause()
     }
   }
 
   fun pauseAll() {
-    if (videoPlayer.isPlaying) videoPlayer.pause()
-    if (audioPlayer.isPlaying) audioPlayer.pause()
+    runCatching { videoPlayerInstance?.let { if (it.isPlaying) it.pause() } }
+    runCatching { audioPlayerInstance?.let { if (it.isPlaying) it.pause() } }
   }
 
   fun release() {
-    videoPlayer.release()
-    audioPlayer.release()
+    runCatching { videoPlayerInstance?.release() }
+    runCatching { audioPlayerInstance?.release() }
+    videoPlayerInstance = null
+    audioPlayerInstance = null
   }
 
   private fun projectHasGroupAudio(groupId: String?, audioStates: List<EvaluatedClipState>): Boolean {
@@ -341,17 +408,27 @@ class VantaPlaybackController(context: Context) {
     return 10f.pow(db / 20f).coerceIn(0f, 1.5f)
   }
 
-  private fun computeFadeGain(state: EvaluatedClipState): Float {
-    val clip = state.clip
-    val relTick = (state.sourcePositionTicks - clip.sourceInTicks).coerceAtLeast(0L)
-    val totalSource = clip.sourceDurationTicks.coerceAtLeast(1L)
-    var gain = 1f
-    if (clip.audio.fadeInTicks > 0L && relTick < clip.audio.fadeInTicks) {
-      gain *= (relTick.toFloat() / clip.audio.fadeInTicks.toFloat()).coerceIn(0f, 1f)
-    }
-    if (clip.audio.fadeOutTicks > 0L && (totalSource - relTick) < clip.audio.fadeOutTicks) {
-      gain *= ((totalSource - relTick).toFloat() / clip.audio.fadeOutTicks.toFloat()).coerceIn(0f, 1f)
-    }
-    return gain
+  private fun createNoOpFallbackPlayer(): Player {
+    return Proxy.newProxyInstance(
+      Player::class.java.classLoader,
+      arrayOf(Player::class.java),
+    ) { _, method, _ ->
+      when (method.name) {
+        "getPlaybackState" -> Player.STATE_IDLE
+        "getCurrentTimeline" -> Timeline.EMPTY
+        "getVideoSize" -> VideoSize.UNKNOWN
+        "getPlaybackParameters" -> PlaybackParameters.DEFAULT
+        "getAvailableCommands" -> Player.Commands.EMPTY
+        "getApplicationLooper" -> android.os.Looper.getMainLooper()
+        else -> when (method.returnType) {
+          java.lang.Boolean.TYPE -> false
+          java.lang.Integer.TYPE -> 0
+          java.lang.Long.TYPE -> 0L
+          java.lang.Float.TYPE -> 0f
+          java.lang.Double.TYPE -> 0.0
+          else -> null
+        }
+      }
+    } as Player
   }
 }

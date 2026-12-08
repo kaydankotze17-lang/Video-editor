@@ -459,6 +459,7 @@ fun ProgramMonitorPanel(
           Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
             // 90% Action Safe & 80% Title Safe
             drawRect(
               color = Color.White.copy(alpha = 0.25f),
@@ -1104,6 +1105,7 @@ private fun VantaPreviewFxOverlay(
 
     val w = size.width
     val h = size.height
+    if (w <= 1f || h <= 1f) return@Canvas
     val cx = w / 2f
     val cy = h / 2f
 
@@ -1120,7 +1122,7 @@ private fun VantaPreviewFxOverlay(
         brush = Brush.radialGradient(
           colors = listOf(Color.Transparent, auraColor.copy(alpha = auraAlpha)),
           center = Offset(cx, cy),
-          radius = maxOf(w, h) * 0.62f,
+          radius = (maxOf(w, h) * 0.62f).coerceAtLeast(1f),
         ),
       )
       drawRect(
@@ -1304,7 +1306,7 @@ private fun VantaPreviewFxOverlay(
         brush = Brush.radialGradient(
           colors = listOf(Color.White.copy(alpha = (glowStrength * 0.28f).coerceIn(0f, 0.4f)), Color.Transparent),
           center = Offset(cx, cy),
-          radius = maxOf(w, h) * 0.68f,
+          radius = (maxOf(w, h) * 0.68f).coerceAtLeast(1f),
         ),
       )
     }
@@ -1388,7 +1390,7 @@ private fun VantaPreviewFxOverlay(
         brush = Brush.radialGradient(
           colors = listOf(Color.Transparent, Color.Black.copy(alpha = (vigStrength * 0.78f).coerceIn(0f, 0.88f))),
           center = Offset(cx, cy),
-          radius = maxOf(w, h) * 0.68f,
+          radius = (maxOf(w, h) * 0.68f).coerceAtLeast(1f),
         ),
       )
     }

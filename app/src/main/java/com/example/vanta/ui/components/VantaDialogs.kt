@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -477,7 +478,7 @@ fun VantaLoadingScreen(
     label = "vanta_splash_progress",
   )
   val pulseTransition = rememberInfiniteTransition(label = "vanta_splash_pulse")
-  val pulseScale by pulseTransition.animateFloat(
+  val pulseScaleState = pulseTransition.animateFloat(
     initialValue = 0.96f,
     targetValue = 1.05f,
     animationSpec = infiniteRepeatable(
@@ -485,15 +486,6 @@ fun VantaLoadingScreen(
       repeatMode = RepeatMode.Reverse,
     ),
     label = "pulse_scale",
-  )
-  val glowAlpha by pulseTransition.animateFloat(
-    initialValue = 0.25f,
-    targetValue = 0.55f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(1100, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "pulse_alpha",
   )
 
   Box(
@@ -519,8 +511,12 @@ fun VantaLoadingScreen(
       NerdMotionAppBadge(
         size = 82.dp,
         cornerRadius = 22.dp,
-        borderGlowColor = VantaColors.AccentBlue.copy(alpha = glowAlpha),
-        modifier = Modifier.scale(pulseScale),
+        borderGlowColor = VantaColors.AccentBlue.copy(alpha = 0.45f),
+        modifier = Modifier.graphicsLayer {
+          val s = pulseScaleState.value
+          scaleX = s
+          scaleY = s
+        },
       )
 
       Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
