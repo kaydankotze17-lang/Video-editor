@@ -1,11 +1,13 @@
 package com.example.vanta.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import com.example.ui.theme.AppThemeMode
 import com.example.vanta.core.model.AnimeStyleConfig
 import com.example.vanta.core.model.BlendMode
 import com.example.vanta.core.model.CameraMovementPreset
@@ -15,6 +17,7 @@ import com.example.vanta.core.model.ColorAdjustments
 import com.example.vanta.core.model.CompositorNode
 import com.example.vanta.core.model.CompositorNodeType
 import com.example.vanta.core.model.DeviceCapabilities
+import com.example.vanta.core.model.EffectTargetScope
 import com.example.vanta.core.model.EvaluatedClipState
 import com.example.vanta.core.model.ExportConfig
 import com.example.vanta.core.model.FrameInterpolationMode
@@ -32,6 +35,7 @@ import com.example.vanta.core.model.QualityEnhancementSettings
 import com.example.vanta.core.model.RippleSettings
 import com.example.vanta.core.model.RippleStyle
 import com.example.vanta.core.model.SaveStatus
+import com.example.vanta.core.model.StudioDifficultyMode
 import com.example.vanta.core.model.TimelineClip
 import com.example.vanta.core.model.TrackType
 import com.example.vanta.core.model.VantaProject
@@ -68,6 +72,7 @@ import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.engine.playback.VantaPlaybackController
 import com.example.vanta.engine.timeline.TimelineEngine
 import com.example.vanta.engine.velocity.VelocityEngine
+import com.example.vanta.engine.video.ReverseVideoCacheEngine
 import kotlin.math.roundToLong
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -113,6 +118,8 @@ enum class EffectsSubTab(val label: String) {
 
 enum class LeftPanelTab(val label: String) {
   MEDIA("Files"),
+  OVERLAYS("Overlays"),
+  CLIPS("Clips"),
   AUDIO("Audio"),
   MARKERS("Markers"),
   AI("AI"),
@@ -122,14 +129,30 @@ enum class LeftPanelTab(val label: String) {
 enum class InspectorTab(val label: String) {
   TRANSFORM("Transform"),
   COLOR("Color"),
+  MASK("Mask"),
   AUDIO("Audio"),
+  CURVES("Curves"),
   CLIP("Clip"),
 }
+
+data class StudioProjectTemplate(
+  val id: String,
+  val title: String,
+  val subtitle: String,
+  val category: String,
+  val width: Int,
+  val height: Int,
+  val frameRate: RationalRate,
+  val extraVideoTracks: Int = 1,
+  val bpmHint: Int = 128,
+)
 
 data class VantaStudioUiState(
   val isLoading: Boolean = true,
   val loadingProgress: Float = 0.15f,
   val loadingStage: String = "Starting Nerd Motion...",
+  val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+  val joinedCommunityIds: Set<String> = setOf("grp_anime", "grp_amv"),
   val destination: VantaDestination = VantaDestination.HOME,
   val project: VantaProject = VantaProject.createNew(),
   val playheadTicks: Long = 0L,
@@ -141,6 +164,7 @@ data class VantaStudioUiState(
   val showSafeGuides: Boolean = false,
   val previewResolution: PreviewResolution = PreviewResolution.HALF,
   val workspaceMode: WorkspaceMode = WorkspaceMode.EDITING,
+  val difficultyMode: StudioDifficultyMode = StudioDifficultyMode.NORMAL,
   val bottomPane: BottomDockPane = BottomDockPane.TIMELINE,
   val activeEffectsTab: EffectsSubTab = EffectsSubTab.LIBRARY,
   val showRightInspectorOnWide: Boolean = true,
@@ -187,6 +211,13 @@ data class VantaStudioUiState(
   val isNodeWorkspaceExpanded: Boolean = false,
   val exportConfig: ExportConfig = ExportConfig(),
   val exportProgress: ExportUiProgress = ExportUiProgress(),
+  val selectedKeyframeId: String? = null,
+  val isBuildingReverseVideo: Boolean = false,
+  val reverseBuildProgress: Float = 0f,
+  val reverseBuildClipId: String? = null,
+  val audioStudioIsRecording: Boolean = false,
+  val audioStudioMicLevel: Float = 0f,
+  val favoriteStockClipIds: Set<String> = emptySet(),
   val pro: VantaProState = VantaProState(),
 ) {
   val primarySelectedClip: TimelineClip?
@@ -199,6 +230,9 @@ data class VantaStudioUiState(
 
   val activeVisualState: EvaluatedClipState?
     get() = TimelineEngine.evaluateActiveVisualClip(project, playheadTicks)
+
+  val activeVisualStack: List<EvaluatedClipState>
+    get() = TimelineEngine.evaluateActiveVisualStack(project, playheadTicks)
 }
 
 private data class LaunchMeta(
@@ -216,8 +250,13 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   private val mediaInspector = MediaInspector(application)
   private val audioLibrary = VantaAudioLibrary(application)
   private val exportEngine = VantaExportEngine(application)
+  private val reverseVideoCache = ReverseVideoCacheEngine(application)
   private val updateChecker = GitHubUpdateChecker(application)
   private val undoRedo = UndoRedoManager()
+  private val studioPrefs by lazy {
+    application.getSharedPreferences("vanta_studio_prefs", Context.MODE_PRIVATE)
+  }
+  val audioStudioEngine = com.example.vanta.engine.audio.VantaAudioStudioEngine(application)
   val playbackController = VantaPlaybackController(application)
 
   private val _uiState = MutableStateFlow(
@@ -230,6 +269,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   private var playbackJob: Job? = null
   private var autosaveJob: Job? = null
+  private var reverseBuildJob: Job? = null
 
   val proController: VantaProExtensionController = VantaProExtensionController(
     app = application,
@@ -274,11 +314,26 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
             LaunchMeta(swn, rb, rh, cl, cb)
           }
         _livePlayheadTicks.value = initial.project.playheadTicks
+        val savedThemeMode = runCatching {
+          AppThemeMode.valueOf(studioPrefs.getString("nerd_motion_theme_mode", AppThemeMode.SYSTEM.name) ?: AppThemeMode.SYSTEM.name)
+        }.getOrDefault(AppThemeMode.SYSTEM)
+        val savedDifficultyMode = runCatching {
+          StudioDifficultyMode.valueOf(
+            studioPrefs.getString("nerd_motion_difficulty_mode", StudioDifficultyMode.NORMAL.name)
+              ?: StudioDifficultyMode.NORMAL.name,
+          )
+        }.getOrDefault(StudioDifficultyMode.NORMAL)
+        val savedCommunities = runCatching {
+          studioPrefs.getStringSet("nerd_motion_joined_communities", setOf("grp_anime", "grp_amv"))?.toSet()
+        }.getOrNull() ?: setOf("grp_anime", "grp_amv")
         _uiState.update {
           it.copy(
             isLoading = false,
             loadingProgress = 1f,
             loadingStage = "Ready",
+            themeMode = savedThemeMode,
+            difficultyMode = savedDifficultyMode,
+            joinedCommunityIds = savedCommunities,
             project = initial.project,
             playheadTicks = initial.project.playheadTicks,
             previewResolution = caps.maxRecommendedPreviewResolution,
@@ -325,6 +380,17 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
             statusMessage = "Started in safe recovery mode",
           )
         }
+      }
+    }
+
+    viewModelScope.launch {
+      audioStudioEngine.isRecording.collect { rec ->
+        _uiState.update { it.copy(audioStudioIsRecording = rec) }
+      }
+    }
+    viewModelScope.launch {
+      audioStudioEngine.micLevel.collect { lvl ->
+        _uiState.update { it.copy(audioStudioMicLevel = lvl) }
       }
     }
   }
@@ -1033,6 +1099,62 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     scheduleAutosave()
   }
 
+  fun moveTrackLayer(trackId: String, delta: Int) {
+    mutateProject("Reorder Layer Track") { TimelineEngine.moveTrackByDelta(it, trackId, delta) }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun bringTrackToFront(trackId: String) {
+    mutateProject("Bring Track to Front") { TimelineEngine.bringTrackToFront(it, trackId) }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun sendTrackToBack(trackId: String) {
+    mutateProject("Send Track to Back") { TimelineEngine.sendTrackToBack(it, trackId) }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun removeTrack(trackId: String) {
+    mutateProject("Remove Track") { TimelineEngine.removeTrack(it, trackId) }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun renameTrack(trackId: String, newName: String) {
+    mutateProject("Rename Track") { TimelineEngine.renameTrack(it, trackId, newName) }
+  }
+
+  fun setTrackFolder(trackId: String, folderName: String?) {
+    mutateProject("Set Track Folder") { TimelineEngine.setTrackFolder(it, trackId, folderName) }
+  }
+
+  fun toggleTrackFolderCollapsed(trackId: String) {
+    mutateProject("Toggle Track Folder") { TimelineEngine.toggleTrackFolderCollapsed(it, trackId) }
+  }
+
+  fun setClipParent(clipId: String, parentClipId: String?) {
+    mutateProject(if (parentClipId == null) "Unparent Layer" else "Parent Layer") {
+      TimelineEngine.setClipParent(it, clipId, parentClipId)
+    }
+  }
+
+  fun toggleClipAdjustmentLayer(clipId: String, isAdjustment: Boolean) {
+    mutateProject(if (isAdjustment) "Set Adjustment Layer" else "Clear Adjustment Layer") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { clip ->
+        clip.copy(
+          clipRole = if (isAdjustment) com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER else com.example.vanta.core.model.ClipRole.STANDARD,
+        )
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun copyPropertiesToClip(sourceClipId: String, targetClipId: String) {
+    mutateProject("Copy Clip Properties") {
+      TimelineEngine.copyClipPropertiesToTarget(it, sourceClipId, targetClipId)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
   fun addMarkerAtPlayhead(label: String = "") {
     val tick = _uiState.value.playheadTicks
     mutateProject("Add Marker") { TimelineEngine.addMarker(it, tick, label) }
@@ -1067,8 +1189,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     blendMode: BlendMode? = null,
   ) {
     val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
     mutateProject("Adjust Transform") { proj ->
-      TimelineEngine.updateClip(proj, clipId) { clip ->
+      var next = TimelineEngine.updateClip(proj, clipId) { clip ->
         val t = clip.transform
         clip.copy(
           transform = t.copy(
@@ -1081,15 +1204,55 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           ),
         )
       }
+      val updatedClip = next.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+      if (updatedClip != null) {
+        if (positionX != null && updatedClip.keyframes.any { it.property == KeyframedProperty.POSITION_X }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.POSITION_X, tick, positionX)
+        }
+        if (positionY != null && updatedClip.keyframes.any { it.property == KeyframedProperty.POSITION_Y }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.POSITION_Y, tick, positionY)
+        }
+        if (scale != null && updatedClip.keyframes.any { it.property == KeyframedProperty.SCALE }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.SCALE, tick, scale)
+        }
+        if (rotationDeg != null && updatedClip.keyframes.any { it.property == KeyframedProperty.ROTATION }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.ROTATION, tick, rotationDeg)
+        }
+        if (opacity != null && updatedClip.keyframes.any { it.property == KeyframedProperty.OPACITY }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.OPACITY, tick, opacity)
+        }
+      }
+      next
     }
   }
 
   fun updateSelectedColor(transformColor: (ColorAdjustments) -> ColorAdjustments) {
     val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
     mutateProject("Adjust CC") { proj ->
-      TimelineEngine.updateClip(proj, clipId) { clip ->
+      var next = TimelineEngine.updateClip(proj, clipId) { clip ->
         clip.copy(color = transformColor(clip.color))
       }
+      val beforeClip = proj.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+      val afterClip = next.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+      if (beforeClip != null && afterClip != null) {
+        if (beforeClip.color.exposure != afterClip.color.exposure &&
+          afterClip.keyframes.any { it.property == KeyframedProperty.EXPOSURE }
+        ) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.EXPOSURE, tick, afterClip.color.exposure)
+        }
+        if (beforeClip.color.contrast != afterClip.color.contrast &&
+          afterClip.keyframes.any { it.property == KeyframedProperty.CONTRAST }
+        ) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CONTRAST, tick, afterClip.color.contrast)
+        }
+        if (beforeClip.color.saturation != afterClip.color.saturation &&
+          afterClip.keyframes.any { it.property == KeyframedProperty.SATURATION }
+        ) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.SATURATION, tick, afterClip.color.saturation)
+        }
+      }
+      next
     }
   }
 
@@ -1142,8 +1305,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     isMuted: Boolean? = null,
   ) {
     val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
     mutateProject("Adjust Audio") { proj ->
-      TimelineEngine.updateClip(proj, clipId) { clip ->
+      var next = TimelineEngine.updateClip(proj, clipId) { clip ->
         val a = clip.audio
         clip.copy(
           audio = a.copy(
@@ -1156,6 +1320,13 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
           ),
         )
       }
+      if (volumeDb != null) {
+        val after = next.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+        if (after != null && after.keyframes.any { it.property == KeyframedProperty.AUDIO_VOLUME }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.AUDIO_VOLUME, tick, volumeDb)
+        }
+      }
+      next
     }
     syncPlayerToCurrentPlayhead(forceSeek = false)
   }
@@ -1255,6 +1426,85 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     seekToTicks(targetTick)
   }
 
+  fun toggleKeyframeAtTick(property: KeyframedProperty, timelineTick: Long, currentValue: Float) {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    mutateProject("Keyframe ${property.label}") { proj ->
+      TimelineEngine.toggleKeyframe(proj, clipId, property, timelineTick, currentValue)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun selectKeyframe(keyframeId: String?) {
+    _uiState.update { it.copy(selectedKeyframeId = keyframeId) }
+  }
+
+  fun deleteKeyframe(clipId: String, keyframeId: String) {
+    mutateProject("Delete Keyframe") { TimelineEngine.deleteKeyframe(it, clipId, keyframeId) }
+    _uiState.update { s ->
+      if (s.selectedKeyframeId == keyframeId) s.copy(selectedKeyframeId = null) else s
+    }
+  }
+
+  fun duplicateKeyframe(clipId: String, keyframeId: String) {
+    mutateProject("Duplicate Keyframe") { TimelineEngine.duplicateKeyframe(it, clipId, keyframeId) }
+  }
+
+  fun moveKeyframe(clipId: String, keyframeId: String, newRelativeTick: Long, newValue: Float? = null) {
+    mutateProject("Move Keyframe") {
+      TimelineEngine.moveKeyframe(it, clipId, keyframeId, newRelativeTick, newValue)
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = false)
+  }
+
+  fun updateKeyframeCurve(
+    clipId: String,
+    keyframeId: String,
+    interpolation: InterpolationMode? = null,
+    handleInX: Float? = null,
+    handleInY: Float? = null,
+    handleOutX: Float? = null,
+    handleOutY: Float? = null,
+  ) {
+    mutateProject("Edit Keyframe Curve") {
+      TimelineEngine.updateKeyframeCurve(
+        project = it,
+        clipId = clipId,
+        keyframeId = keyframeId,
+        interpolation = interpolation,
+        handleInX = handleInX,
+        handleInY = handleInY,
+        handleOutX = handleOutX,
+        handleOutY = handleOutY,
+      )
+    }
+  }
+
+  fun copyOrMoveKeyframeProperty(
+    clipId: String,
+    keyframeId: String,
+    targetProperty: KeyframedProperty,
+    keepOriginal: Boolean,
+  ) {
+    mutateProject(if (keepOriginal) "Copy Keyframe Property" else "Move Keyframe Property") {
+      TimelineEngine.copyOrMoveKeyframeToProperty(it, clipId, keyframeId, targetProperty, keepOriginal)
+    }
+  }
+
+  fun toggleEffectIntensityKeyframe(effectId: String, currentValue: Float) {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
+    mutateProject("Keyframe Effect Intensity") {
+      TimelineEngine.toggleKeyframe(
+        project = it,
+        clipId = clipId,
+        property = KeyframedProperty.EFFECT_INTENSITY,
+        timelineTick = tick,
+        currentValue = currentValue,
+        targetEffectId = effectId,
+      )
+    }
+  }
+
   fun setImageClipDuration(clipId: String, targetDurationTicks: Long) {
     mutateProject("Set Image Duration") { proj ->
       TimelineEngine.setImageClipDuration(proj, clipId, targetDurationTicks)
@@ -1282,8 +1532,32 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   fun updateSelectedCamera(transformRig: (CameraRigSettings) -> CameraRigSettings) {
     val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
     mutateProject("Adjust Camera Rig") { proj ->
-      TimelineEngine.updateClip(proj, clipId) { it.copy(camera = transformRig(it.camera)) }
+      var next = TimelineEngine.updateClip(proj, clipId) { it.copy(camera = transformRig(it.camera)) }
+      val before = proj.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+      val after = next.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+      if (before != null && after != null) {
+        if (before.camera.panX != after.camera.panX && after.keyframes.any { it.property == KeyframedProperty.CAMERA_PAN_X }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CAMERA_PAN_X, tick, after.camera.panX)
+        }
+        if (before.camera.panY != after.camera.panY && after.keyframes.any { it.property == KeyframedProperty.CAMERA_PAN_Y }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CAMERA_PAN_Y, tick, after.camera.panY)
+        }
+        if (before.camera.zoom != after.camera.zoom && after.keyframes.any { it.property == KeyframedProperty.CAMERA_ZOOM }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CAMERA_ZOOM, tick, after.camera.zoom)
+        }
+        if (before.camera.rollDeg != after.camera.rollDeg && after.keyframes.any { it.property == KeyframedProperty.CAMERA_ROLL }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CAMERA_ROLL, tick, after.camera.rollDeg)
+        }
+        if (before.camera.pitchXDeg != after.camera.pitchXDeg && after.keyframes.any { it.property == KeyframedProperty.CAMERA_PITCH }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CAMERA_PITCH, tick, after.camera.pitchXDeg)
+        }
+        if (before.camera.yawYDeg != after.camera.yawYDeg && after.keyframes.any { it.property == KeyframedProperty.CAMERA_YAW }) {
+          next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.CAMERA_YAW, tick, after.camera.yawYDeg)
+        }
+      }
+      next
     }
   }
 
@@ -1296,7 +1570,11 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     mutateProject("Velocity: ${preset.label}") { proj ->
       TimelineEngine.updateClip(proj, clipId) { it.copy(velocity = profile, speed = avg) }
     }
-    syncPlayerToCurrentPlayhead(forceSeek = true)
+    if (profile.isReversed) {
+      buildReverseProxyForClip(clipId)
+    } else {
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+    }
   }
 
   fun updateSelectedVelocity(transformVel: (VelocityProfile) -> VelocityProfile) {
@@ -1329,6 +1607,299 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     val pasted = VelocityEngine.pasteGraph() ?: return
     updateSelectedVelocity { pasted }
     _uiState.update { it.copy(statusMessage = "Pasted velocity graph") }
+  }
+
+  // --- Phase 5: Overlays, Character Impact, Mask Keyframes, Audio Voice Studio & Clips Studio ---
+
+  fun addAnimatedOverlayClip(preset: com.example.vanta.engine.fx.OverlayPresetDefinition) {
+    val tick = _livePlayheadTicks.value
+    val durTicks = Timebase.secondsToTicks(preset.defaultDurationSec)
+    val assetId = "ov_asset_${preset.id}"
+    val syntheticAsset = MediaAsset(
+      id = assetId,
+      displayName = preset.name,
+      uriString = "",
+      mimeType = "image/png",
+      type = MediaType.IMAGE,
+      durationTicks = durTicks,
+      width = 1080,
+      height = 1920,
+      hasAudio = false,
+    )
+    var createdId: String? = null
+    mutateProject("Add Overlay: ${preset.name}") { proj ->
+      var acc = if (proj.mediaPool.any { it.id == assetId }) proj else proj.copy(mediaPool = proj.mediaPool + syntheticAsset)
+      if (acc.activeSequence.tracks.count { it.type == TrackType.VIDEO } < 2) {
+        acc = TimelineEngine.addTrack(acc, TrackType.VIDEO)
+      }
+      val overlayTrackId = acc.activeSequence.tracks.lastOrNull { it.type == TrackType.VIDEO && !it.isLocked }?.id
+      val (withClip, clip) = TimelineEngine.addAssetToTimeline(
+        project = acc,
+        asset = syntheticAsset,
+        preferredTrackId = overlayTrackId,
+        atTick = tick,
+      )
+      if (clip != null) {
+        createdId = clip.id
+        TimelineEngine.updateClip(withClip, clip.id) { c ->
+          c.copy(
+            label = preset.name,
+            overlayPresetId = preset.id,
+            overlayTintArgb = preset.defaultTintArgb,
+            transform = c.transform.copy(blendMode = preset.defaultBlend),
+          )
+        }
+      } else {
+        withClip
+      }
+    }
+    createdId?.let { id ->
+      _uiState.update {
+        it.copy(
+          selectedClipIds = setOf(id),
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Added animated overlay '${preset.name}'",
+        )
+      }
+    }
+  }
+
+  fun updateSelectedOverlayStyle(tintArgb: Long?, blendMode: BlendMode?) {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    mutateProject("Style Overlay Clip") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { c ->
+        c.copy(
+          overlayTintArgb = tintArgb ?: c.overlayTintArgb,
+          transform = if (blendMode != null) c.transform.copy(blendMode = blendMode) else c.transform,
+        )
+      }
+    }
+  }
+
+  fun updateSelectedCharacterImpact(
+    transform: (com.example.vanta.core.model.CharacterImpactTransitionConfig) -> com.example.vanta.core.model.CharacterImpactTransitionConfig,
+  ) {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    mutateProject("Character Impact Transition") { proj ->
+      TimelineEngine.updateClip(proj, clipId) { c ->
+        c.copy(characterImpact = transform(c.characterImpact))
+      }
+    }
+  }
+
+  fun applyCharacterImpactPreset(presetName: String) {
+    val cfg = when (presetName) {
+      "Shonen Flash Cut" -> com.example.vanta.core.model.CharacterImpactTransitionConfig(
+        enabled = true, presetName = presetName, durationMs = 340L, strength = 0.85f,
+        scaleBoost = 0.28f, rotationDeg = 8f, slideAngleDeg = 0f, slideDistance = 0.14f,
+        shockwave = 0.72f, ripple = 0.25f, flash = 0.92f, glow = 0.7f, particles = 0.55f,
+        cameraShake = 0.62f, motionBlur = 0.55f,
+      )
+      "Phonk Zoom Snap" -> com.example.vanta.core.model.CharacterImpactTransitionConfig(
+        enabled = true, presetName = presetName, durationMs = 380L, strength = 0.9f,
+        scaleBoost = 0.52f, rotationDeg = -10f, slideAngleDeg = 90f, slideDistance = 0.12f,
+        shockwave = 0.55f, ripple = 0.45f, flash = 0.55f, glow = 0.5f, particles = 0.35f,
+        cameraShake = 0.75f, motionBlur = 0.68f,
+      )
+      "Dimension Warp Entry" -> com.example.vanta.core.model.CharacterImpactTransitionConfig(
+        enabled = true, presetName = presetName, durationMs = 520L, strength = 0.82f,
+        scaleBoost = 0.42f, rotationDeg = 14f, slideAngleDeg = 270f, slideDistance = 0.24f,
+        shockwave = 0.88f, ripple = 0.72f, flash = 0.6f, glow = 0.82f, particles = 0.85f,
+        cameraShake = 0.4f, motionBlur = 0.5f,
+      )
+      else -> com.example.vanta.core.model.CharacterImpactTransitionConfig(enabled = true, presetName = presetName)
+    }
+    updateSelectedCharacterImpact { cfg }
+  }
+
+  fun addKeyframeForSelectedMask() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val relTick = (_livePlayheadTicks.value - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
+    val pts = clip.maskPolygon.points
+    val newKf = com.example.vanta.core.model.MaskKeyframe(
+      relativeTick = relTick,
+      points = pts,
+      expansion = clip.maskPolygon.expansion,
+      feather = clip.maskPolygon.feather,
+    )
+    proController.updateSelectedMaskPolygon { cur ->
+      val filtered = cur.keyframes.filterNot { abs(it.relativeTick - relTick) < 10_000L }
+      cur.copy(enabled = true, keyframes = (filtered + newKf).sortedBy { it.relativeTick })
+    }
+    _uiState.update { it.copy(statusMessage = "Keyframed mask at ${Timebase.formatCompactDuration(relTick)}") }
+  }
+
+  fun clearKeyframesForSelectedMask() {
+    proController.updateSelectedMaskPolygon { it.copy(keyframes = emptyList()) }
+  }
+
+  fun trackMotionForSelectedMask() {
+    val clip = _uiState.value.primarySelectedClip ?: return
+    val kfs = com.example.vanta.engine.fx.MaskEvaluator.generateOfflineMotionTrackedKeyframes(
+      cfg = clip.maskPolygon,
+      clipDurationTicks = clip.timelineDurationTicks,
+      sampleCount = 6,
+    )
+    proController.updateSelectedMaskPolygon {
+      it.copy(enabled = true, motionTrackingEnabled = true, keyframes = kfs)
+    }
+    _uiState.update { it.copy(statusMessage = "Tracked ${kfs.size} offline motion keyframes across clip") }
+  }
+
+  fun startVoiceRecording() {
+    val res = audioStudioEngine.startMicRecording()
+    if (res.isFailure) {
+      _uiState.update { it.copy(statusMessage = res.exceptionOrNull()?.message ?: "Unable to access microphone") }
+    } else {
+      _uiState.update { it.copy(statusMessage = "Recording voiceover...") }
+    }
+  }
+
+  fun stopVoiceRecordingAndAdd() {
+    viewModelScope.launch {
+      val result = audioStudioEngine.stopMicRecording()
+      if (result == null) {
+        _uiState.update { it.copy(statusMessage = "No recorded audio captured") }
+        return@launch
+      }
+      addSynthesizedAudioResultToTimeline(result, "Voiceover")
+    }
+  }
+
+  fun synthesizeTtsVoiceToTimeline(text: String, speechRate: Float, pitch: Float) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Synthesizing narration audio...") }
+      val res = audioStudioEngine.synthesizeTtsToWav(text, speechRate, pitch)
+      _uiState.update { it.copy(isRunningAiTask = false) }
+      res.fold(
+        onSuccess = { out -> addSynthesizedAudioResultToTimeline(out, "TTS: ${text.take(18)}") },
+        onFailure = { err -> _uiState.update { it.copy(statusMessage = err.message ?: "TTS unavailable") } },
+      )
+    }
+  }
+
+  fun extractAudioFromSelectedVideo() {
+    val s = _uiState.value
+    val clip = s.primarySelectedClip
+    val asset = clip?.let { c -> s.project.mediaPool.firstOrNull { it.id == c.mediaAssetId } }
+    if (clip == null || asset == null || asset.uriString.isBlank()) {
+      _uiState.update { it.copy(statusMessage = "Select an imported video clip to extract audio") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Extracting audio track from '${clip.label}'...") }
+      val res = audioStudioEngine.extractVideoAudioToWav(asset.uriString, clip.label)
+      _uiState.update { it.copy(isRunningAiTask = false) }
+      res.fold(
+        onSuccess = { out -> addSynthesizedAudioResultToTimeline(out, "Audio (${clip.label.take(14)})") },
+        onFailure = { err -> _uiState.update { it.copy(statusMessage = err.message ?: "Could not extract audio") } },
+      )
+    }
+  }
+
+  fun applyDspFilterToSelectedAudio(
+    filter: com.example.vanta.engine.audio.AudioStudioFilter,
+    strength: Float,
+  ) {
+    val s = _uiState.value
+    val clip = s.primarySelectedClip
+    val asset = clip?.let { c -> s.project.mediaPool.firstOrNull { it.id == c.mediaAssetId } }
+    val path = asset?.uriString?.let { android.net.Uri.parse(it).path }
+    if (clip == null || asset?.type != MediaType.AUDIO || path.isNullOrBlank() || !java.io.File(path).exists()) {
+      _uiState.update { it.copy(statusMessage = "Select a recorded, TTS, extracted, or stock WAV audio clip first") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isRunningAiTask = true, statusMessage = "Applying ${filter.label}...") }
+      val res = audioStudioEngine.applyOfflineDspFilterToFile(path, filter, strength)
+      _uiState.update { it.copy(isRunningAiTask = false) }
+      res.fold(
+        onSuccess = { out ->
+          val newUri = android.net.Uri.fromFile(java.io.File(out.filePath)).toString()
+          val newAsset = asset.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            displayName = "${asset.displayName} (${filter.label})",
+            uriString = newUri,
+            waveformPeaks = out.waveformPeaks,
+            sampleRateHz = out.sampleRateHz,
+          )
+          mutateProject("Audio DSP: ${filter.label}") { proj ->
+            val p2 = proj.copy(mediaPool = proj.mediaPool + newAsset)
+            TimelineEngine.updateClip(p2, clip.id) { c ->
+              c.copy(mediaAssetId = newAsset.id, label = "${c.label} · ${filter.label}")
+            }
+          }
+          syncPlayerToCurrentPlayhead(forceSeek = true)
+          _uiState.update { it.copy(statusMessage = "Applied ${filter.label} offline DSP filter") }
+        },
+        onFailure = { err -> _uiState.update { it.copy(statusMessage = err.message ?: "DSP failed") } },
+      )
+    }
+  }
+
+  private fun addSynthesizedAudioResultToTimeline(
+    out: com.example.vanta.engine.audio.AudioSynthesisResult,
+    title: String,
+  ) {
+    val durTicks = Timebase.millisToTicks(out.durationMs)
+    val newAsset = MediaAsset(
+      id = java.util.UUID.randomUUID().toString(),
+      displayName = title,
+      uriString = android.net.Uri.fromFile(java.io.File(out.filePath)).toString(),
+      mimeType = "audio/wav",
+      type = MediaType.AUDIO,
+      durationTicks = durTicks,
+      sampleRateHz = out.sampleRateHz,
+      hasAudio = true,
+      waveformPeaks = out.waveformPeaks,
+    )
+    var createdId: String? = null
+    mutateProject("Add $title") { proj ->
+      val p2 = proj.copy(mediaPool = proj.mediaPool + newAsset)
+      val (updated, clip) = TimelineEngine.addAssetToTimeline(p2, newAsset, atTick = _livePlayheadTicks.value)
+      createdId = clip?.id
+      updated
+    }
+    createdId?.let { id ->
+      _uiState.update {
+        it.copy(
+          selectedClipIds = setOf(id),
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Added '$title' to audio track",
+        )
+      }
+    }
+    syncPlayerToCurrentPlayhead(forceSeek = true)
+  }
+
+  fun toggleFavoriteStockClip(itemId: String) {
+    _uiState.update { s ->
+      val next = if (itemId in s.favoriteStockClipIds) s.favoriteStockClipIds - itemId else s.favoriteStockClipIds + itemId
+      s.copy(favoriteStockClipIds = next)
+    }
+  }
+
+  fun addStockClipToTimeline(item: com.example.vanta.data.media.StockClipCatalogItem) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isImportingMedia = true, statusMessage = "Preparing '${item.title}'...") }
+      val asset = com.example.vanta.data.media.VantaClipsStudioCatalog.materializeStockAsset(getApplication(), item)
+      var createdId: String? = null
+      mutateProject("Add Stock: ${item.title}") { proj ->
+        val p2 = proj.copy(mediaPool = proj.mediaPool + asset)
+        val (updated, clip) = TimelineEngine.addAssetToTimeline(p2, asset, atTick = _livePlayheadTicks.value)
+        createdId = clip?.id
+        updated
+      }
+      _uiState.update { s ->
+        s.copy(
+          isImportingMedia = false,
+          selectedClipIds = createdId?.let { setOf(it) } ?: s.selectedClipIds,
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Added '${item.title}' (${item.licenseNotice})",
+        )
+      }
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+    }
   }
 
   // --- Ripple Engine Controls ---
@@ -1547,10 +2118,79 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         clip.copy(velocity = nextVel)
       }
     }
-    syncPlayerToCurrentPlayhead(forceSeek = true)
+    if (enabledRev) {
+      buildReverseProxyForClip(clipId)
+    } else {
+      cancelReverseBuild()
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+      _uiState.update { it.copy(statusMessage = "Forward playback restored") }
+    }
+  }
+
+  fun buildReverseProxyForClip(clipId: String) {
+    val state = _uiState.value
+    val clip = state.project.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId } ?: return
+    val asset = state.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId } ?: return
+    if (asset.type != MediaType.VIDEO) {
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+      return
+    }
+    if (ReverseVideoCacheEngine.hasValidProxy(clip)) {
+      syncPlayerToCurrentPlayhead(forceSeek = true)
+      _uiState.update { it.copy(statusMessage = "Smooth Reverse ready") }
+      return
+    }
+
+    reverseBuildJob?.cancel()
+    reverseBuildJob = viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isBuildingReverseVideo = true,
+          reverseBuildProgress = 0.04f,
+          reverseBuildClipId = clipId,
+          statusMessage = "Building smooth reverse cache...",
+        )
+      }
+      val uri = reverseVideoCache.getOrBuildReversedVideo(asset, clip) { prog ->
+        _uiState.update { s -> s.copy(reverseBuildProgress = prog) }
+      }
+      if (uri != null) {
+        _uiState.update { cur ->
+          val updatedProj = TimelineEngine.updateClip(cur.project, clipId) { c ->
+            c.copy(reversedVideoProxyUri = uri)
+          }
+          cur.copy(
+            project = updatedProj,
+            isBuildingReverseVideo = false,
+            reverseBuildProgress = 1f,
+            reverseBuildClipId = null,
+            statusMessage = "Smooth Reverse ready for 60fps playback",
+          )
+        }
+        scheduleAutosave()
+        syncPlayerToCurrentPlayhead(forceSeek = true)
+      } else {
+        _uiState.update {
+          it.copy(
+            isBuildingReverseVideo = false,
+            reverseBuildProgress = 0f,
+            reverseBuildClipId = null,
+            statusMessage = "Using throttled keyframe reverse scrubbing",
+          )
+        }
+        syncPlayerToCurrentPlayhead(forceSeek = true)
+      }
+    }
+  }
+
+  fun cancelReverseBuild() {
+    reverseBuildJob?.cancel()
+    reverseBuildJob = null
     _uiState.update {
       it.copy(
-        statusMessage = if (enabledRev) "Smooth Optical-Flow Reverse ON" else "Forward playback restored",
+        isBuildingReverseVideo = false,
+        reverseBuildProgress = 0f,
+        reverseBuildClipId = null,
       )
     }
   }
@@ -1692,10 +2332,46 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
 
   fun updateEffectItem(effectId: String, transformItem: (ClipEffectItem) -> ClipEffectItem) {
     val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
     mutateProject("Update Effect") { proj ->
-      TimelineEngine.updateClip(proj, clipId) { clip ->
+      var next = TimelineEngine.updateClip(proj, clipId) { clip ->
         clip.copy(effects = clip.effects.map { if (it.id == effectId) transformItem(it) else it })
       }
+      val before = proj.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+        ?.effects?.firstOrNull { it.id == effectId }
+      val after = next.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+        ?.effects?.firstOrNull { it.id == effectId }
+      val hasKf = next.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId }
+        ?.keyframes?.any {
+          it.property == KeyframedProperty.EFFECT_INTENSITY &&
+            (it.targetEffectId == null || it.targetEffectId == effectId)
+        } == true
+      if (hasKf && before != null && after != null && before.intensity != after.intensity) {
+        next = TimelineEngine.upsertKeyframe(
+          project = next,
+          clipId = clipId,
+          property = KeyframedProperty.EFFECT_INTENSITY,
+          timelineTick = tick,
+          value = after.intensity,
+          targetEffectId = effectId,
+        )
+      }
+      next
+    }
+  }
+
+  fun updateEffectTargetScope(
+    effectId: String,
+    scope: EffectTargetScope,
+    targetClipIds: Set<String> = _uiState.value.selectedClipIds,
+    targetGroupId: String? = _uiState.value.primarySelectedClip?.groupId,
+  ) {
+    updateEffectItem(effectId) { fx ->
+      fx.copy(
+        targetScope = scope,
+        targetClipIds = if (scope == EffectTargetScope.MULTI_SELECTED) targetClipIds.toList() else emptyList(),
+        targetGroupId = if (scope == EffectTargetScope.GROUP) targetGroupId else null,
+      )
     }
   }
 
@@ -2353,6 +3029,64 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     }
   }
 
+  fun setThemeMode(mode: AppThemeMode) {
+    runCatching { studioPrefs.edit().putString("nerd_motion_theme_mode", mode.name).apply() }
+    _uiState.update { it.copy(themeMode = mode) }
+  }
+
+  fun setDifficultyMode(mode: StudioDifficultyMode) {
+    runCatching { studioPrefs.edit().putString("nerd_motion_difficulty_mode", mode.name).apply() }
+    _uiState.update { it.copy(difficultyMode = mode, statusMessage = "${mode.label} workspace active") }
+  }
+
+  fun toggleJoinCommunityGroup(groupId: String) {
+    _uiState.update { state ->
+      val next = if (groupId in state.joinedCommunityIds) {
+        state.joinedCommunityIds - groupId
+      } else {
+        state.joinedCommunityIds + groupId
+      }
+      runCatching { studioPrefs.edit().putStringSet("nerd_motion_joined_communities", next).apply() }
+      state.copy(joinedCommunityIds = next)
+    }
+  }
+
+  fun createProjectFromTemplate(template: StudioProjectTemplate) {
+    pausePlayback()
+    viewModelScope.launch {
+      var fresh = VantaProject.createNew(template.title, template.width, template.height, template.frameRate)
+      repeat(template.extraVideoTracks) {
+        fresh = TimelineEngine.addTrack(fresh, TrackType.VIDEO)
+      }
+      fresh = fresh.updateActiveSequence { seq ->
+        seq.copy(
+          beatGrid = seq.beatGrid.copy(estimatedBpm = template.bpmHint),
+        )
+      }
+      repository.saveProject(fresh)
+      undoRedo.clear()
+      val list = repository.listSavedProjects()
+      _livePlayheadTicks.value = 0L
+      _uiState.update {
+        it.copy(
+          destination = VantaDestination.EDITOR,
+          project = fresh,
+          playheadTicks = 0L,
+          selectedClipIds = emptySet(),
+          selectedMediaId = null,
+          missingMediaAssetIds = emptySet(),
+          canUndo = false,
+          canRedo = false,
+          saveStatus = SaveStatus.SAVED,
+          savedProjects = list,
+          bottomPane = BottomDockPane.TIMELINE,
+          statusMessage = "Started '${template.title}' (${template.width}x${template.height} · ${template.frameRate.label})",
+        )
+      }
+      playbackController.syncState(fresh, 0L, isPlaying = false, forceSeek = true, useExactSeek = true)
+    }
+  }
+
   fun openSavedProject(projectId: String, targetPane: BottomDockPane = BottomDockPane.TIMELINE) {
     pausePlayback()
     viewModelScope.launch {
@@ -2552,7 +3286,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   override fun onCleared() {
     playbackJob?.cancel()
     autosaveJob?.cancel()
+    reverseBuildJob?.cancel()
     exportEngine.cancelExport()
+    audioStudioEngine.shutdown()
     playbackController.release()
     super.onCleared()
   }

@@ -42,6 +42,13 @@ data class EvaluatedFxStackFrame(
   val exposureDelta: Float = 0f,
   val contrastMult: Float = 1f,
   val saturationMult: Float = 1f,
+  val particles: Float = 0f,
+  val smokeFog: Float = 0f,
+  val fireSparks: Float = 0f,
+  val lightningBolts: Float = 0f,
+  val speedLines: Float = 0f,
+  val blurAmount: Float = 0f,
+  val lensFlareRing: Float = 0f,
 )
 
 /**
@@ -59,7 +66,31 @@ object VantaFxStackEvaluator {
     val t = normT.coerceIn(0f, 1f)
     val enabledManual = compiledEffects.filter { it.isEnabled && it.sourceNodeId == null }
     val enabledAll = compiledEffects.filter { it.isEnabled }
-    if (enabledAll.isEmpty()) return EvaluatedFxStackFrame()
+    val relTick = (t * clip.timelineDurationTicks.coerceAtLeast(1L).toFloat()).toLong()
+    val impact = MaskEvaluator.evaluateCharacterImpact(clip.characterImpact, relTick, clip.timelineDurationTicks)
+    val hasOverlay = !clip.overlayPresetId.isNullOrBlank()
+    if (enabledAll.isEmpty() && !impact.isActive && !hasOverlay) return EvaluatedFxStackFrame()
+    val hasEffectKeyframes = clip.keyframes.any {
+      it.property == com.example.vanta.core.model.KeyframedProperty.EFFECT_INTENSITY
+    }
+    val timelineTick = clip.timelineStartTicks + relTick
+
+    fun effectiveIntensity(fx: ClipEffectItem): Float {
+      if (!hasEffectKeyframes) return fx.intensity
+      val hasForFx = clip.keyframes.any {
+        it.property == com.example.vanta.core.model.KeyframedProperty.EFFECT_INTENSITY &&
+          (it.targetEffectId == null || it.targetEffectId == fx.id)
+      }
+      if (!hasForFx) return fx.intensity
+      return com.example.vanta.engine.timeline.TimelineEngine
+        .evaluateBaseKeyframedValue(
+          clip = clip,
+          property = com.example.vanta.core.model.KeyframedProperty.EFFECT_INTENSITY,
+          timelineTick = timelineTick,
+          targetEffectId = fx.id,
+        )
+        .coerceIn(0f, 1.5f)
+    }
 
     var tx = 0f
     var ty = 0f
@@ -92,12 +123,19 @@ object VantaFxStackEvaluator {
     var exposureDelta = 0f
     var contrastMult = 1f
     var saturationMult = 1f
+    var particles = 0f
+    var smokeFog = 0f
+    var fireSparks = 0f
+    var lightningBolts = 0f
+    var speedLines = 0f
+    var blurAmount = 0f
+    var lensFlareRing = 0f
 
     // Note: Node-sourced FX already contribute through NodeMotionEvaluator for node effects;
     // manual clip.effects are evaluated in full here so adding any FX Explorer item immediately
     // drives transform, color, and GL/Canvas overlays in both Preview and Export.
     for (fx in enabledManual) {
-      val s = (fx.intensity * fx.opacity).coerceIn(0f, 1.5f)
+      val s = (effectiveIntensity(fx) * fx.opacity).coerceIn(0f, 1.5f)
       if (s <= 0.005f) continue
       when (fx.fxId) {
         // 1. Camera & Movement
@@ -185,6 +223,10 @@ object VantaFxStackEvaluator {
         "lit_white_flash", "lit_energy_burst" -> {
           val decay = exp(-t * 5.2f)
           whiteFlash = max(whiteFlash, (s * decay).coerceIn(0f, 1f))
+        }
+        "lit_black_flash" -> {
+          val decay = exp(-t * 6.0f)
+          exposureDelta -= s * decay * 1.4f
         }
         "lit_rgb_flash" -> {
           val decay = exp(-t * 4.8f)
@@ -302,6 +344,31 @@ object VantaFxStackEvaluator {
           ripple = max(ripple, prog * s)
           waveWarp = max(waveWarp, prog * s * 0.8f)
         }
+        "fx_gaussian_blur", "fx_radial_blur", "fx_tilt_shift" -> {
+          blurAmount = max(blurAmount, s * (0.65f + fx.secondaryParam * 0.35f))
+          diffusion = max(diffusion, s * 0.35f)
+        }
+        "fx_anamorphic_lens", "fx_prism_lens" -> {
+          opticalFlare = max(opticalFlare, s)
+          lensFlareRing = max(lensFlareRing, s)
+          rgbSplit = max(rgbSplit, if (fx.fxId == "fx_prism_lens") s * 0.65f else s * 0.25f)
+        }
+        "fx_teal_orange" -> {
+          contrastMult *= (1f + 0.18f * s)
+          saturationMult *= (1f + 0.22f * s)
+          vignette = max(vignette, s * 0.3f)
+        }
+        "fx_anime_speedlines" -> speedLines = max(speedLines, s)
+        "fx_sakura_particles", "fx_energy_particles" -> particles = max(particles, s)
+        "fx_smoke_drift", "fx_atmospheric_fog" -> smokeFog = max(smokeFog, s)
+        "fx_fire_embers", "fx_sparks_shower" -> {
+          fireSparks = max(fireSparks, s)
+          glow = max(glow, s * 0.45f)
+        }
+        "fx_lightning_arc", "fx_energy_static" -> {
+          lightningBolts = max(lightningBolts, s)
+          glow = max(glow, s * 0.4f)
+        }
       }
     }
 
@@ -324,6 +391,44 @@ object VantaFxStackEvaluator {
         "vel_motion_blur" -> motionBlur = max(motionBlur, s)
         "cc_diffusion" -> diffusion = max(diffusion, s)
         "cc_sharpen" -> sharpen = max(sharpen, s)
+      }
+    }
+
+    // Merge Unified Character Impact Entrance Transition channels
+    if (impact.isActive) {
+      tx += impact.translateX
+      ty += impact.translateY
+      scaleMult *= impact.scaleMult
+      rotDeg += impact.rotationDeg
+      shockwave = max(shockwave, impact.shockwave)
+      ripple = max(ripple, impact.ripple)
+      whiteFlash = max(whiteFlash, impact.flash)
+      glow = max(glow, impact.glow)
+      particles = max(particles, impact.particles)
+      motionBlur = max(motionBlur, impact.motionBlur)
+    }
+
+    // Merge Animated Overlay clip channels for unified export parity
+    if (hasOverlay) {
+      val ov = VantaOverlayLibraryCatalog.findById(clip.overlayPresetId)
+      when (ov?.category) {
+        OverlayLibraryCategory.SMOKE -> smokeFog = max(smokeFog, 0.85f)
+        OverlayLibraryCategory.FIRE, OverlayLibraryCategory.SPARKS -> fireSparks = max(fireSparks, 0.9f)
+        OverlayLibraryCategory.LIGHTNING -> lightningBolts = max(lightningBolts, 0.9f)
+        OverlayLibraryCategory.DUST, OverlayLibraryCategory.PARTICLES,
+        OverlayLibraryCategory.RAIN, OverlayLibraryCategory.SNOW -> particles = max(particles, 0.85f)
+        OverlayLibraryCategory.ENERGY_AURAS -> animeAura = max(animeAura, 0.85f)
+        OverlayLibraryCategory.LENS_FLARES, OverlayLibraryCategory.LIGHT_LEAKS -> {
+          opticalFlare = max(opticalFlare, 0.8f)
+          lensFlareRing = max(lensFlareRing, 0.8f)
+        }
+        OverlayLibraryCategory.GLITCHES -> {
+          rgbSplit = max(rgbSplit, 0.65f)
+          glitchTear = max(glitchTear, 0.7f)
+        }
+        OverlayLibraryCategory.FILM_GRAIN -> filmGrain = max(filmGrain, 0.85f)
+        OverlayLibraryCategory.ANIME_EFFECTS -> speedLines = max(speedLines, 0.9f)
+        null -> Unit
       }
     }
 
@@ -359,6 +464,13 @@ object VantaFxStackEvaluator {
       exposureDelta = exposureDelta.coerceIn(-1.5f, 1.5f),
       contrastMult = contrastMult.coerceIn(0.3f, 2.2f),
       saturationMult = saturationMult.coerceIn(0f, 2.2f),
+      particles = particles,
+      smokeFog = smokeFog,
+      fireSparks = fireSparks,
+      lightningBolts = lightningBolts,
+      speedLines = speedLines,
+      blurAmount = blurAmount,
+      lensFlareRing = lensFlareRing,
     )
   }
 }

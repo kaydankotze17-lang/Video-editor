@@ -62,12 +62,14 @@ object VantaProjectSerializer {
 
   private val knownClipKeys = setOf(
     "id", "mediaAssetId", "label", "trackType", "timelineStartTicks", "sourceInTicks",
-    "sourceOutTicks", "speed", "groupId", "nestedSequenceId", "isEnabled", "isLocked",
-    "clipRole", "isFreezeFrame", "freezeHoldSourceTick", "transform", "color", "audio",
+    "sourceOutTicks", "speed", "groupId", "parentClipId", "nestedSequenceId", "isEnabled", "isLocked",
+    "clipRole", "isFreezeFrame", "freezeHoldSourceTick", "reversedVideoProxyUri",
+    "transform", "color", "audio",
     "audioPro", "camera", "velocity", "ripple", "quality", "effects", "keyframes",
     "animeFx", "nodeGraph", "maskPolygon", "perspectiveWarp", "creativeFx",
     "relighting", "objectRemoval",
     "clipNote", "jlCut", "visualComp", "animeExt", "typography", "physics", "colorExt", "audioProExt",
+    "overlayPresetId", "overlayTintArgb", "characterImpact",
   )
 
   fun toJsonString(project: VantaProject, pretty: Boolean = true): String {
@@ -273,6 +275,8 @@ object VantaProjectSerializer {
     put("isSolo", track.isSolo)
     put("isLocked", track.isLocked)
     put("isVisible", track.isVisible)
+    if (track.folderName != null) put("folderName", track.folderName)
+    put("folderCollapsed", track.folderCollapsed)
     put("clips", JSONArray().apply { track.clips.forEach { put(clipToJson(it)) } })
   }
 
@@ -293,6 +297,8 @@ object VantaProjectSerializer {
       isSolo = obj.optBoolean("isSolo", false),
       isLocked = obj.optBoolean("isLocked", false),
       isVisible = obj.optBoolean("isVisible", true),
+      folderName = if (obj.has("folderName") && !obj.isNull("folderName")) obj.optString("folderName") else null,
+      folderCollapsed = obj.optBoolean("folderCollapsed", false),
       clips = clips,
     )
   }
@@ -307,12 +313,14 @@ object VantaProjectSerializer {
     put("sourceOutTicks", clip.sourceOutTicks)
     put("speed", clip.speed.toDouble())
     if (clip.groupId != null) put("groupId", clip.groupId)
+    if (clip.parentClipId != null) put("parentClipId", clip.parentClipId)
     if (clip.nestedSequenceId != null) put("nestedSequenceId", clip.nestedSequenceId)
     put("isEnabled", clip.isEnabled)
     put("isLocked", clip.isLocked)
     put("clipRole", clip.clipRole.name)
     put("isFreezeFrame", clip.isFreezeFrame)
     if (clip.freezeHoldSourceTick != null) put("freezeHoldSourceTick", clip.freezeHoldSourceTick)
+    if (clip.reversedVideoProxyUri != null) put("reversedVideoProxyUri", clip.reversedVideoProxyUri)
     put("transform", JSONObject().apply {
       put("positionX", clip.transform.positionX.toDouble())
       put("positionY", clip.transform.positionY.toDouble())
@@ -359,6 +367,14 @@ object VantaProjectSerializer {
       put("yawYDeg", clip.camera.yawYDeg.toDouble())
       put("focalLengthMm", clip.camera.focalLengthMm.toDouble())
       put("dofBlur", clip.camera.dofBlur.toDouble())
+      put("depthParallaxEnabled", clip.camera.depthParallaxEnabled)
+      put("depthParallaxStrength", clip.camera.depthParallaxStrength.toDouble())
+      put("depthForegroundLayer", clip.camera.depthForegroundLayer)
+      put("geometry3dEnabled", clip.camera.geometry3dEnabled)
+      put("shadowEnabled3d", clip.camera.shadowEnabled3d)
+      put("reflectionEnabled3d", clip.camera.reflectionEnabled3d)
+      put("reflectionOpacity3d", clip.camera.reflectionOpacity3d.toDouble())
+      put("text3dExtrude", clip.camera.text3dExtrude.toDouble())
     })
     put("velocity", JSONObject().apply {
       put("preset", clip.velocity.preset.name)
@@ -415,6 +431,13 @@ object VantaProjectSerializer {
           put("blendMode", fx.blendMode.name)
           put("isEnabled", fx.isEnabled)
           if (fx.sourceNodeId != null) put("sourceNodeId", fx.sourceNodeId)
+          put("targetScope", fx.targetScope.name)
+          put("targetClipIds", JSONArray(fx.targetClipIds))
+          if (fx.targetGroupId != null) put("targetGroupId", fx.targetGroupId)
+          put("maskEnabled", fx.maskEnabled)
+          put("maskInverted", fx.maskInverted)
+          put("maskFeather", fx.maskFeather.toDouble())
+          put("secondaryParam", fx.secondaryParam.toDouble())
         })
       }
     })
@@ -426,6 +449,11 @@ object VantaProjectSerializer {
           put("relativeTick", kf.relativeTick)
           put("value", kf.value.toDouble())
           put("interpolation", kf.interpolation.name)
+          put("handleInX", kf.handleInX.toDouble())
+          put("handleInY", kf.handleInY.toDouble())
+          put("handleOutX", kf.handleOutX.toDouble())
+          put("handleOutY", kf.handleOutY.toDouble())
+          if (kf.targetEffectId != null) put("targetEffectId", kf.targetEffectId)
         })
       }
     })
@@ -445,6 +473,9 @@ object VantaProjectSerializer {
     put("physics", NerdMotionSuiteJsonCodec.physicsToJson(clip.physics))
     put("colorExt", NerdMotionSuiteJsonCodec.colorExtToJson(clip.colorExt))
     put("audioProExt", NerdMotionSuiteJsonCodec.audioExtToJson(clip.audioProExt))
+    if (clip.overlayPresetId != null) put("overlayPresetId", clip.overlayPresetId)
+    if (clip.overlayTintArgb != 0xFFFFFFFFL) put("overlayTintArgb", clip.overlayTintArgb)
+    put("characterImpact", VantaExpansionJsonCodec.characterImpactToJson(clip.characterImpact))
     VantaExpansionJsonCodec.mergeUnknownFields(this, clip.unknownFieldsJson)
   }
 
@@ -517,6 +548,14 @@ object VantaProjectSerializer {
         yawYDeg = camObj.optDouble("yawYDeg", 0.0).toFloat(),
         focalLengthMm = camObj.optDouble("focalLengthMm", 35.0).toFloat(),
         dofBlur = camObj.optDouble("dofBlur", 0.0).toFloat(),
+        depthParallaxEnabled = camObj.optBoolean("depthParallaxEnabled", false),
+        depthParallaxStrength = camObj.optDouble("depthParallaxStrength", 0.45).toFloat(),
+        depthForegroundLayer = camObj.optBoolean("depthForegroundLayer", false),
+        geometry3dEnabled = camObj.optBoolean("geometry3dEnabled", false),
+        shadowEnabled3d = camObj.optBoolean("shadowEnabled3d", false),
+        reflectionEnabled3d = camObj.optBoolean("reflectionEnabled3d", false),
+        reflectionOpacity3d = camObj.optDouble("reflectionOpacity3d", 0.35).toFloat(),
+        text3dExtrude = camObj.optDouble("text3dExtrude", 0.0).toFloat(),
       )
     } else {
       CameraRigSettings()
@@ -597,6 +636,10 @@ object VantaProjectSerializer {
     val effects = buildList {
       for (i in 0 until fxArr.length()) {
         val fxObj = fxArr.getJSONObject(i)
+        val tIdsArr = fxObj.optJSONArray("targetClipIds") ?: JSONArray()
+        val tIds = buildList {
+          for (j in 0 until tIdsArr.length()) add(tIdsArr.getString(j))
+        }
         add(
           ClipEffectItem(
             id = fxObj.getString("id"),
@@ -614,6 +657,19 @@ object VantaProjectSerializer {
             } else {
               null
             },
+            targetScope = runCatching {
+              com.example.vanta.core.model.EffectTargetScope.valueOf(fxObj.optString("targetScope", "SINGLE_LAYER"))
+            }.getOrDefault(com.example.vanta.core.model.EffectTargetScope.SINGLE_LAYER),
+            targetClipIds = tIds,
+            targetGroupId = if (fxObj.has("targetGroupId") && !fxObj.isNull("targetGroupId")) {
+              fxObj.getString("targetGroupId")
+            } else {
+              null
+            },
+            maskEnabled = fxObj.optBoolean("maskEnabled", false),
+            maskInverted = fxObj.optBoolean("maskInverted", false),
+            maskFeather = fxObj.optDouble("maskFeather", 0.2).toFloat(),
+            secondaryParam = fxObj.optDouble("secondaryParam", 0.5).toFloat(),
           ),
         )
       }
@@ -634,6 +690,15 @@ object VantaProjectSerializer {
             relativeTick = kfObj.optLong("relativeTick", 0L),
             value = kfObj.optDouble("value", 0.0).toFloat(),
             interpolation = interp,
+            handleInX = kfObj.optDouble("handleInX", -0.25).toFloat(),
+            handleInY = kfObj.optDouble("handleInY", 0.0).toFloat(),
+            handleOutX = kfObj.optDouble("handleOutX", 0.25).toFloat(),
+            handleOutY = kfObj.optDouble("handleOutY", 0.0).toFloat(),
+            targetEffectId = if (kfObj.has("targetEffectId") && !kfObj.isNull("targetEffectId")) {
+              kfObj.optString("targetEffectId")
+            } else {
+              null
+            },
           ),
         )
       }
@@ -653,6 +718,7 @@ object VantaProjectSerializer {
       sourceOutTicks = obj.optLong("sourceOutTicks", 600_000L),
       speed = obj.optDouble("speed", 1.0).toFloat(),
       groupId = if (obj.has("groupId") && !obj.isNull("groupId")) obj.getString("groupId") else null,
+      parentClipId = if (obj.has("parentClipId") && !obj.isNull("parentClipId")) obj.getString("parentClipId") else null,
       nestedSequenceId = if (obj.has("nestedSequenceId") && !obj.isNull("nestedSequenceId")) {
         obj.getString("nestedSequenceId")
       } else {
@@ -666,6 +732,11 @@ object VantaProjectSerializer {
       isFreezeFrame = obj.optBoolean("isFreezeFrame", false),
       freezeHoldSourceTick = if (obj.has("freezeHoldSourceTick") && !obj.isNull("freezeHoldSourceTick")) {
         obj.optLong("freezeHoldSourceTick")
+      } else {
+        null
+      },
+      reversedVideoProxyUri = if (obj.has("reversedVideoProxyUri") && !obj.isNull("reversedVideoProxyUri")) {
+        obj.optString("reversedVideoProxyUri")
       } else {
         null
       },
@@ -706,6 +777,11 @@ object VantaProjectSerializer {
       physics = NerdMotionSuiteJsonCodec.physicsFromJson(obj.optJSONObject("physics")),
       colorExt = NerdMotionSuiteJsonCodec.colorExtFromJson(obj.optJSONObject("colorExt")),
       audioProExt = NerdMotionSuiteJsonCodec.audioExtFromJson(obj.optJSONObject("audioProExt")),
+      overlayPresetId = if (obj.has("overlayPresetId") && !obj.isNull("overlayPresetId")) obj.optString("overlayPresetId") else null,
+      overlayTintArgb = obj.optLong("overlayTintArgb", 0xFFFFFFFFL),
+      characterImpact = obj.optJSONObject("characterImpact")
+        ?.let { VantaExpansionJsonCodec.characterImpactFromJson(it) }
+        ?: com.example.vanta.core.model.CharacterImpactTransitionConfig(),
       unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(obj, knownClipKeys),
     )
   }

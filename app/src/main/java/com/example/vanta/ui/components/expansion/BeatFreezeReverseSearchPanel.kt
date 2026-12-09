@@ -84,7 +84,7 @@ fun BeatFreezeReverseSearchPanel(
       }
       if (pro.beatSuggestions.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          pro.beatSuggestions.take(6).forEach { s ->
+          pro.beatSuggestions.take(8).forEach { s ->
             Row(
               modifier = Modifier
                 .fillMaxWidth()
@@ -93,17 +93,31 @@ fun BeatFreezeReverseSearchPanel(
                 .clickable { proCtrl.toggleBeatSuggestion(s.id) }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Checkbox(
-                  checked = s.isAccepted,
-                  onCheckedChange = { proCtrl.toggleBeatSuggestion(s.id) },
-                  colors = CheckboxDefaults.colors(checkedColor = VantaColors.AccentBlue),
+              Checkbox(
+                checked = s.isAccepted,
+                onCheckedChange = { proCtrl.toggleBeatSuggestion(s.id) },
+                colors = CheckboxDefaults.colors(checkedColor = VantaColors.AccentBlue),
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "[${s.type.label}] ${s.label}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = VantaColors.SilverPrimary,
                 )
-                Text(s.label, style = MaterialTheme.typography.labelSmall, color = VantaColors.SilverPrimary)
+                Text(
+                  text = Timebase.formatCompactDuration(s.tick),
+                  style = VantaMonoSmallStyle,
+                  color = VantaColors.SilverMuted,
+                )
               }
-              Text(Timebase.formatCompactDuration(s.tick), style = VantaMonoSmallStyle, color = VantaColors.SilverMuted)
+              ProActionChip(
+                label = "Apply",
+                enabled = clip != null,
+                onClick = { proCtrl.applyBeatSuggestionAction(s) },
+                tag = "pro_apply_beat_${s.type.name.lowercase()}",
+              )
             }
           }
         }

@@ -474,97 +474,56 @@ fun VantaLoadingScreen(
 ) {
   val animatedProgress by animateFloatAsState(
     targetValue = progress.coerceIn(0f, 1f),
-    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
     label = "vanta_splash_progress",
-  )
-  val pulseTransition = rememberInfiniteTransition(label = "vanta_splash_pulse")
-  val pulseScaleState = pulseTransition.animateFloat(
-    initialValue = 0.96f,
-    targetValue = 1.05f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(1100, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "pulse_scale",
   )
 
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(
-        Brush.radialGradient(
-          colors = listOf(
-            VantaColors.AccentBlueMuted.copy(alpha = 0.65f),
-            VantaColors.StudioCanvas,
-            VantaColors.AppBackground,
-          ),
-        ),
-      )
+      .background(VantaColors.AppBackground)
       .testTag("vanta_loading_screen"),
     contentAlignment = Alignment.Center,
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(18.dp),
+      verticalArrangement = Arrangement.spacedBy(20.dp),
       modifier = Modifier.padding(32.dp),
     ) {
       NerdMotionAppBadge(
-        size = 82.dp,
-        cornerRadius = 22.dp,
-        borderGlowColor = VantaColors.AccentBlue.copy(alpha = 0.45f),
-        modifier = Modifier.graphicsLayer {
-          val s = pulseScaleState.value
-          scaleX = s
-          scaleY = s
-        },
+        size = 64.dp,
+        cornerRadius = 16.dp,
+        borderGlowColor = VantaColors.HairlineBorder,
       )
 
-      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
         Text(
           text = "NERD MOTION",
-          style = MaterialTheme.typography.headlineSmall.copy(
+          style = MaterialTheme.typography.titleLarge.copy(
             fontWeight = FontWeight.Bold,
-            letterSpacing = 4.sp,
+            letterSpacing = 3.5.sp,
           ),
           color = VantaColors.SilverPrimary,
         )
         Text(
-          text = "NM MOTION STUDIO · #${com.example.BuildConfig.VERSION_CODE}",
-          style = VantaMonoSmallStyle,
+          text = stageLabel,
+          style = MaterialTheme.typography.bodySmall,
           color = VantaColors.SilverMuted,
         )
       }
 
-      Column(
-        modifier = Modifier.width(220.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        LinearProgressIndicator(
-          progress = { animatedProgress },
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(4.dp)
-            .clip(CircleShape),
-          color = VantaColors.AccentBlue,
-          trackColor = VantaColors.ControlSurface,
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = stageLabel,
-            style = VantaMonoSmallStyle,
-            color = VantaColors.SilverSecondary,
-          )
-          Text(
-            text = "${(animatedProgress * 100).toInt()}%",
-            style = VantaMonoSmallStyle,
-            color = VantaColors.SilverPrimary,
-          )
-        }
-      }
+      LinearProgressIndicator(
+        progress = { animatedProgress },
+        modifier = Modifier
+          .width(180.dp)
+          .height(3.dp)
+          .clip(CircleShape),
+        color = VantaColors.AccentBlue,
+        trackColor = VantaColors.ControlSurface,
+      )
     }
   }
 }

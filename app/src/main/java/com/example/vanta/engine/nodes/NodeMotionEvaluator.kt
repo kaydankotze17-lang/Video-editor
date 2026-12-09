@@ -756,6 +756,7 @@ object NodeMotionEvaluator {
           com.example.vanta.core.model.InterpolationMode.EASE_IN -> raw.pow(2.2f)
           com.example.vanta.core.model.InterpolationMode.EASE_OUT -> 1f - (1f - raw).pow(2.2f)
           com.example.vanta.core.model.InterpolationMode.EASE_IN_OUT -> smoothStep(raw)
+          com.example.vanta.core.model.InterpolationMode.BEZIER -> smoothStep(raw)
           com.example.vanta.core.model.InterpolationMode.HOLD -> 0f
         }
         return a.value + (b.value - a.value) * shaped

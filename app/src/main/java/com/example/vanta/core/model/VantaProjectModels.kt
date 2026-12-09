@@ -35,6 +35,14 @@ enum class KeyframedProperty(val label: String) {
   EXPOSURE("Exposure"),
   CONTRAST("Contrast"),
   SATURATION("Saturation"),
+  EFFECT_INTENSITY("Effect Intensity"),
+  CAMERA_PAN_X("Camera Pan X"),
+  CAMERA_PAN_Y("Camera Pan Y"),
+  CAMERA_ZOOM("Camera Zoom"),
+  CAMERA_ROLL("Camera Roll"),
+  CAMERA_PITCH("Camera Pitch"),
+  CAMERA_YAW("Camera Yaw"),
+  AUDIO_VOLUME("Audio Volume"),
 }
 
 enum class InterpolationMode(val label: String) {
@@ -43,12 +51,19 @@ enum class InterpolationMode(val label: String) {
   EASE_OUT("Ease Out"),
   EASE_IN_OUT("Ease In/Out"),
   HOLD("Hold"),
+  BEZIER("Custom Bézier"),
 }
 
 enum class WorkspaceMode(val label: String) {
   EDITING("Editing"),
   COLOR("Color"),
   AUDIO("Audio"),
+}
+
+enum class StudioDifficultyMode(val label: String, val summary: String) {
+  EASY("Easy", "Simple trim, split, effects & presets"),
+  NORMAL("Normal", "Multitrack, keyframes, speed & blend"),
+  ADVANCED("Advanced", "Curve graph, node studio, masks & 3D"),
 }
 
 enum class PreviewResolution(val label: String, val scaleFactor: Float) {
@@ -125,6 +140,11 @@ data class PropertyKeyframe(
   val relativeTick: Long, // Relative to clip's timelineStartTicks
   val value: Float,
   val interpolation: InterpolationMode = InterpolationMode.LINEAR,
+  val handleInX: Float = -0.25f,
+  val handleInY: Float = 0f,
+  val handleOutX: Float = 0.25f,
+  val handleOutY: Float = 0f,
+  val targetEffectId: String? = null,
 )
 
 data class TimelineClip(
@@ -137,12 +157,14 @@ data class TimelineClip(
   val sourceOutTicks: Long,
   val speed: Float = 1.0f,
   val groupId: String? = null,
+  val parentClipId: String? = null,
   val nestedSequenceId: String? = null,
   val isEnabled: Boolean = true,
   val isLocked: Boolean = false,
   val clipRole: ClipRole = ClipRole.STANDARD,
   val isFreezeFrame: Boolean = false,
   val freezeHoldSourceTick: Long? = null,
+  val reversedVideoProxyUri: String? = null,
   val transform: ClipTransform = ClipTransform(),
   val color: ColorAdjustments = ColorAdjustments(),
   val audio: AudioAdjustments = AudioAdjustments(),
@@ -168,6 +190,9 @@ data class TimelineClip(
   val physics: PhysicsSimConfig = PhysicsSimConfig(),
   val colorExt: ColorFinishingExtConfig = ColorFinishingExtConfig(),
   val audioProExt: AudioProExtConfig = AudioProExtConfig(),
+  val overlayPresetId: String? = null,
+  val overlayTintArgb: Long = 0xFFFFFFFFL,
+  val characterImpact: CharacterImpactTransitionConfig = CharacterImpactTransitionConfig(),
   val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val sourceDurationTicks: Long
@@ -192,6 +217,8 @@ data class TimelineTrack(
   val isSolo: Boolean = false,
   val isLocked: Boolean = false,
   val isVisible: Boolean = true,
+  val folderName: String? = null,
+  val folderCollapsed: Boolean = false,
   val clips: List<TimelineClip> = emptyList(),
 )
 

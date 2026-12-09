@@ -276,7 +276,19 @@ object VantaAudioDspEngine {
     speechSegments: List<AudioTimeRange>,
   ): Float {
     if (clip.audio.isMuted) return 0f
-    val baseDbLinear = if (clip.audio.volumeDb <= -36f) 0f else 10f.pow(clip.audio.volumeDb / 20f).coerceIn(0f, 2f)
+    val hasVolumeKeyframes = clip.keyframes.any {
+      it.property == com.example.vanta.core.model.KeyframedProperty.AUDIO_VOLUME
+    }
+    val effectiveDb = if (hasVolumeKeyframes) {
+      com.example.vanta.engine.timeline.TimelineEngine.evaluateBaseKeyframedValue(
+        clip = clip,
+        property = com.example.vanta.core.model.KeyframedProperty.AUDIO_VOLUME,
+        timelineTick = clip.timelineStartTicks + relTick,
+      )
+    } else {
+      clip.audio.volumeDb
+    }
+    val baseDbLinear = if (effectiveDb <= -36f) 0f else 10f.pow(effectiveDb / 20f).coerceIn(0f, 2f)
     val autoMult = evaluateScalarKeyframes(clip.audioPro.volumeKeyframes, relTick, 1f).coerceIn(0f, 2f)
     val fade = evaluateFadeGain(
       relTick = relTick,

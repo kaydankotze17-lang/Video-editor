@@ -727,6 +727,141 @@ object TimelineEngine {
     }
   }
 
+  private fun normalizeTrackOrder(tracks: List<TimelineTrack>): List<TimelineTrack> {
+    val videoTracks = tracks.filter { it.type == TrackType.VIDEO }
+      .sortedBy { it.index }
+      .mapIndexed { idx, track -> track.copy(index = idx) }
+      .sortedByDescending { it.index }
+    val audioTracks = tracks.filter { it.type == TrackType.AUDIO }
+      .sortedBy { it.index }
+      .mapIndexed { idx, track -> track.copy(index = idx) }
+    return videoTracks + audioTracks
+  }
+
+  fun moveTrackByDelta(project: VantaProject, trackId: String, delta: Int): VantaProject {
+    return project.updateActiveSequence { seq ->
+      val target = seq.tracks.firstOrNull { it.id == trackId } ?: return@updateActiveSequence seq
+      val sameType = seq.tracks.filter { it.type == target.type }.sortedBy { it.index }.toMutableList()
+      val curIdx = sameType.indexOfFirst { it.id == trackId }
+      if (curIdx < 0) return@updateActiveSequence seq
+      val nextIdx = (curIdx + delta).coerceIn(0, sameType.lastIndex)
+      if (curIdx == nextIdx) return@updateActiveSequence seq
+      val moved = sameType.removeAt(curIdx)
+      sameType.add(nextIdx, moved)
+      val reindexed = sameType.mapIndexed { i, t -> t.copy(index = i) }
+      val others = seq.tracks.filter { it.type != target.type }
+      seq.copy(tracks = normalizeTrackOrder(reindexed + others))
+    }
+  }
+
+  fun bringTrackToFront(project: VantaProject, trackId: String): VantaProject {
+    return project.updateActiveSequence { seq ->
+      val target = seq.tracks.firstOrNull { it.id == trackId } ?: return@updateActiveSequence seq
+      val sameType = seq.tracks.filter { it.type == target.type }.sortedBy { it.index }.toMutableList()
+      val curIdx = sameType.indexOfFirst { it.id == trackId }
+      if (curIdx < 0 || curIdx == sameType.lastIndex) return@updateActiveSequence seq
+      val moved = sameType.removeAt(curIdx)
+      sameType.add(moved)
+      val reindexed = sameType.mapIndexed { i, t -> t.copy(index = i) }
+      val others = seq.tracks.filter { it.type != target.type }
+      seq.copy(tracks = normalizeTrackOrder(reindexed + others))
+    }
+  }
+
+  fun sendTrackToBack(project: VantaProject, trackId: String): VantaProject {
+    return project.updateActiveSequence { seq ->
+      val target = seq.tracks.firstOrNull { it.id == trackId } ?: return@updateActiveSequence seq
+      val sameType = seq.tracks.filter { it.type == target.type }.sortedBy { it.index }.toMutableList()
+      val curIdx = sameType.indexOfFirst { it.id == trackId }
+      if (curIdx <= 0) return@updateActiveSequence seq
+      val moved = sameType.removeAt(curIdx)
+      sameType.add(0, moved)
+      val reindexed = sameType.mapIndexed { i, t -> t.copy(index = i) }
+      val others = seq.tracks.filter { it.type != target.type }
+      seq.copy(tracks = normalizeTrackOrder(reindexed + others))
+    }
+  }
+
+  fun reorderTrack(project: VantaProject, trackId: String, targetOrderIndex: Int): VantaProject {
+    return project.updateActiveSequence { seq ->
+      val target = seq.tracks.firstOrNull { it.id == trackId } ?: return@updateActiveSequence seq
+      val sameType = seq.tracks.filter { it.type == target.type }.sortedBy { it.index }.toMutableList()
+      val curIdx = sameType.indexOfFirst { it.id == trackId }
+      if (curIdx < 0) return@updateActiveSequence seq
+      val clamped = targetOrderIndex.coerceIn(0, sameType.lastIndex)
+      val moved = sameType.removeAt(curIdx)
+      sameType.add(clamped, moved)
+      val reindexed = sameType.mapIndexed { i, t -> t.copy(index = i) }
+      val others = seq.tracks.filter { it.type != target.type }
+      seq.copy(tracks = normalizeTrackOrder(reindexed + others))
+    }
+  }
+
+  fun removeTrack(project: VantaProject, trackId: String): VantaProject {
+    return project.updateActiveSequence { seq ->
+      val target = seq.tracks.firstOrNull { it.id == trackId } ?: return@updateActiveSequence seq
+      val sameTypeCount = seq.tracks.count { it.type == target.type }
+      if (sameTypeCount <= 1) return@updateActiveSequence seq
+      seq.copy(tracks = normalizeTrackOrder(seq.tracks.filterNot { it.id == trackId }))
+    }
+  }
+
+  fun renameTrack(project: VantaProject, trackId: String, newName: String): VantaProject {
+    val clean = newName.trim().ifEmpty { return project }
+    return updateTrack(project, trackId) { it.copy(name = clean) }
+  }
+
+  fun setTrackFolder(project: VantaProject, trackId: String, folderName: String?): VantaProject {
+    val clean = folderName?.trim()?.takeIf { it.isNotEmpty() }
+    return updateTrack(project, trackId) { it.copy(folderName = clean) }
+  }
+
+  fun toggleTrackFolderCollapsed(project: VantaProject, trackId: String): VantaProject {
+    return updateTrack(project, trackId) { it.copy(folderCollapsed = !it.folderCollapsed) }
+  }
+
+  fun setClipParent(project: VantaProject, clipId: String, parentClipId: String?): VantaProject {
+    if (parentClipId == clipId) return project
+    val seq = project.activeSequence
+    val allClips = seq.tracks.flatMap { it.clips }.associateBy { it.id }
+    if (parentClipId != null) {
+      // Prevent parent-child cycles
+      var cur: String? = parentClipId
+      val visited = mutableSetOf(clipId)
+      while (cur != null) {
+        if (!visited.add(cur)) return project
+        cur = allClips[cur]?.parentClipId
+      }
+    }
+    return updateClip(project, clipId) { it.copy(parentClipId = parentClipId) }
+  }
+
+  fun copyClipPropertiesToTarget(
+    project: VantaProject,
+    sourceClipId: String,
+    targetClipId: String,
+  ): VantaProject {
+    if (sourceClipId == targetClipId) return project
+    val source = project.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == sourceClipId }
+      ?: return project
+    return updateClip(project, targetClipId) { target ->
+      if (target.isLocked) target else target.copy(
+        transform = source.transform,
+        color = source.color,
+        camera = source.camera,
+        ripple = source.ripple,
+        quality = source.quality,
+        effects = source.effects.map { it.copy(id = java.util.UUID.randomUUID().toString()) },
+        keyframes = source.keyframes.map {
+          it.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            relativeTick = it.relativeTick.coerceIn(0L, target.timelineDurationTicks),
+          )
+        },
+      )
+    }
+  }
+
   fun addMarker(project: VantaProject, tick: Long, label: String): VantaProject {
     val snapped = Timebase.snapTicksToFrame(tick, project.activeSequence.frameRate)
     val marker = TimelineMarker(
@@ -772,6 +907,14 @@ object TimelineEngine {
       KeyframedProperty.EXPOSURE -> clip.color.exposure
       KeyframedProperty.CONTRAST -> clip.color.contrast
       KeyframedProperty.SATURATION -> clip.color.saturation
+      KeyframedProperty.EFFECT_INTENSITY -> clip.effects.firstOrNull { it.isEnabled }?.intensity ?: 0.65f
+      KeyframedProperty.CAMERA_PAN_X -> clip.camera.panX
+      KeyframedProperty.CAMERA_PAN_Y -> clip.camera.panY
+      KeyframedProperty.CAMERA_ZOOM -> clip.camera.zoom
+      KeyframedProperty.CAMERA_ROLL -> clip.camera.rollDeg
+      KeyframedProperty.CAMERA_PITCH -> clip.camera.pitchXDeg
+      KeyframedProperty.CAMERA_YAW -> clip.camera.yawYDeg
+      KeyframedProperty.AUDIO_VOLUME -> clip.audio.volumeDb
     }
   }
 
@@ -779,9 +922,65 @@ object TimelineEngine {
     clip: TimelineClip,
     property: KeyframedProperty,
     timelineTick: Long,
+    targetEffectId: String? = null,
   ): Float {
     val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
-    return evaluateKeyframesAtRelativeTick(clip, property, basePropertyValue(clip, property), relTick)
+    val base = if (property == KeyframedProperty.EFFECT_INTENSITY && targetEffectId != null) {
+      clip.effects.firstOrNull { it.id == targetEffectId }?.intensity ?: 0.65f
+    } else {
+      basePropertyValue(clip, property)
+    }
+    return evaluateKeyframesAtRelativeTick(clip, property, base, relTick, targetEffectId)
+  }
+
+  fun evaluateCubicBezierProgress(
+    rawT: Float,
+    handleOutX: Float,
+    handleOutY: Float,
+    handleInX: Float,
+    handleInY: Float,
+  ): Float {
+    val xTarget = rawT.coerceIn(0f, 1f)
+    if (xTarget <= 0f) return 0f
+    if (xTarget >= 1f) return 1f
+    val p1x = handleOutX.coerceIn(0.01f, 0.99f)
+    val p1y = handleOutY
+    val p2x = (1f + handleInX).coerceIn(0.01f, 0.99f)
+    val p2y = 1f + handleInY
+
+    fun sampleX(u: Float): Float {
+      val inv = 1f - u
+      return 3f * inv * inv * u * p1x + 3f * inv * u * u * p2x + u * u * u
+    }
+
+    fun sampleDX(u: Float): Float {
+      val inv = 1f - u
+      return 3f * inv * inv * p1x + 6f * inv * u * (p2x - p1x) + 3f * u * u * (1f - p2x)
+    }
+
+    fun sampleY(u: Float): Float {
+      val inv = 1f - u
+      return 3f * inv * inv * u * p1y + 3f * inv * u * u * p2y + u * u * u
+    }
+
+    var u = xTarget
+    for (iter in 0 until 7) {
+      val err = sampleX(u) - xTarget
+      if (abs(err) < 1e-4f) return sampleY(u)
+      val dx = sampleDX(u)
+      if (abs(dx) < 1e-5f) break
+      u = (u - err / dx).coerceIn(0f, 1f)
+    }
+    var lo = 0f
+    var hi = 1f
+    u = xTarget
+    for (iter in 0 until 12) {
+      val x = sampleX(u)
+      if (abs(x - xTarget) < 1e-4f) break
+      if (x < xTarget) lo = u else hi = u
+      u = (lo + hi) * 0.5f
+    }
+    return sampleY(u)
   }
 
   private fun evaluateKeyframesAtRelativeTick(
@@ -789,8 +988,12 @@ object TimelineEngine {
     property: KeyframedProperty,
     base: Float,
     relTick: Long,
+    targetEffectId: String? = null,
   ): Float {
-    val kfs = clip.keyframes.filter { it.property == property }.sortedBy { it.relativeTick }
+    val kfs = clip.keyframes.filter {
+      it.property == property &&
+        (targetEffectId == null || it.targetEffectId == null || it.targetEffectId == targetEffectId)
+    }.sortedBy { it.relativeTick }
     if (kfs.isEmpty()) return base
     if (relTick <= kfs.first().relativeTick) return kfs.first().value
     if (relTick >= kfs.last().relativeTick) return kfs.last().value
@@ -807,6 +1010,14 @@ object TimelineEngine {
           InterpolationMode.EASE_IN_OUT ->
             if (rawT < 0.5f) 2f * rawT * rawT else 1f - (-2f * rawT + 2f).pow(2f) / 2f
           InterpolationMode.HOLD -> 0f
+          InterpolationMode.BEZIER ->
+            evaluateCubicBezierProgress(
+              rawT = rawT,
+              handleOutX = a.handleOutX,
+              handleOutY = a.handleOutY,
+              handleInX = b.handleInX,
+              handleInY = b.handleInY,
+            )
         }
         return a.value + (b.value - a.value) * t
       }
@@ -868,12 +1079,15 @@ object TimelineEngine {
     timelineTick: Long,
     value: Float,
     interpolation: InterpolationMode = InterpolationMode.LINEAR,
+    targetEffectId: String? = null,
   ): VantaProject {
     val frameTicks = Timebase.ticksPerFrame(project.activeSequence.frameRate)
     return updateClip(project, clipId) { clip ->
       val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
       val existing = clip.keyframes.firstOrNull {
-        it.property == property && abs(it.relativeTick - relTick) <= frameTicks / 2
+        it.property == property &&
+          it.targetEffectId == targetEffectId &&
+          abs(it.relativeTick - relTick) <= frameTicks / 2
       }
       val updatedList = if (existing != null) {
         clip.keyframes.map { if (it.id == existing.id) it.copy(value = value) else it }
@@ -883,9 +1097,116 @@ object TimelineEngine {
           relativeTick = relTick,
           value = value,
           interpolation = interpolation,
+          targetEffectId = targetEffectId,
         )).sortedBy { it.relativeTick }
       }
       clip.copy(keyframes = updatedList)
+    }
+  }
+
+  fun deleteKeyframe(
+    project: VantaProject,
+    clipId: String,
+    keyframeId: String,
+  ): VantaProject {
+    return updateClip(project, clipId) { clip ->
+      clip.copy(keyframes = clip.keyframes.filterNot { it.id == keyframeId })
+    }
+  }
+
+  fun duplicateKeyframe(
+    project: VantaProject,
+    clipId: String,
+    keyframeId: String,
+    offsetTicks: Long = Timebase.ticksPerFrame(project.activeSequence.frameRate) * 4L,
+  ): VantaProject {
+    val frameRate = project.activeSequence.frameRate
+    return updateClip(project, clipId) { clip ->
+      val src = clip.keyframes.firstOrNull { it.id == keyframeId } ?: return@updateClip clip
+      val rawTarget = (src.relativeTick + offsetTicks).coerceIn(0L, clip.timelineDurationTicks)
+      val snapped = Timebase.snapTicksToFrame(rawTarget, frameRate).coerceIn(0L, clip.timelineDurationTicks)
+      val clone = src.copy(
+        id = java.util.UUID.randomUUID().toString(),
+        relativeTick = snapped,
+      )
+      clip.copy(keyframes = (clip.keyframes + clone).sortedBy { it.relativeTick })
+    }
+  }
+
+  fun moveKeyframe(
+    project: VantaProject,
+    clipId: String,
+    keyframeId: String,
+    newRelativeTick: Long,
+    newValue: Float? = null,
+  ): VantaProject {
+    val frameRate = project.activeSequence.frameRate
+    return updateClip(project, clipId) { clip ->
+      val snappedRel = Timebase.snapTicksToFrame(
+        newRelativeTick.coerceIn(0L, clip.timelineDurationTicks),
+        frameRate,
+      ).coerceIn(0L, clip.timelineDurationTicks)
+      val nextKfs = clip.keyframes.map { kf ->
+        if (kf.id == keyframeId) {
+          kf.copy(
+            relativeTick = snappedRel,
+            value = newValue ?: kf.value,
+          )
+        } else {
+          kf
+        }
+      }.sortedBy { it.relativeTick }
+      clip.copy(keyframes = nextKfs)
+    }
+  }
+
+  fun updateKeyframeCurve(
+    project: VantaProject,
+    clipId: String,
+    keyframeId: String,
+    interpolation: InterpolationMode? = null,
+    handleInX: Float? = null,
+    handleInY: Float? = null,
+    handleOutX: Float? = null,
+    handleOutY: Float? = null,
+  ): VantaProject {
+    return updateClip(project, clipId) { clip ->
+      clip.copy(
+        keyframes = clip.keyframes.map { kf ->
+          if (kf.id == keyframeId) {
+            kf.copy(
+              interpolation = interpolation ?: kf.interpolation,
+              handleInX = (handleInX ?: kf.handleInX).coerceIn(-0.98f, -0.02f),
+              handleInY = (handleInY ?: kf.handleInY).coerceIn(-2.0f, 2.0f),
+              handleOutX = (handleOutX ?: kf.handleOutX).coerceIn(0.02f, 0.98f),
+              handleOutY = (handleOutY ?: kf.handleOutY).coerceIn(-2.0f, 2.0f),
+            )
+          } else {
+            kf
+          }
+        },
+      )
+    }
+  }
+
+  fun copyOrMoveKeyframeToProperty(
+    project: VantaProject,
+    clipId: String,
+    keyframeId: String,
+    targetProperty: KeyframedProperty,
+    keepOriginal: Boolean,
+  ): VantaProject {
+    return updateClip(project, clipId) { clip ->
+      val src = clip.keyframes.firstOrNull { it.id == keyframeId } ?: return@updateClip clip
+      val migrated = src.copy(
+        id = if (keepOriginal) java.util.UUID.randomUUID().toString() else src.id,
+        property = targetProperty,
+      )
+      val baseList = if (keepOriginal) clip.keyframes else clip.keyframes.filterNot { it.id == keyframeId }
+      val deduped = baseList.filterNot {
+        it.property == targetProperty && abs(it.relativeTick - migrated.relativeTick) <= 10L
+      }
+      clip.copy(keyframes = (deduped + migrated).sortedBy { it.relativeTick })
     }
   }
 
@@ -896,12 +1217,15 @@ object TimelineEngine {
     timelineTick: Long,
     currentValue: Float,
     interpolation: InterpolationMode = InterpolationMode.LINEAR,
+    targetEffectId: String? = null,
   ): VantaProject {
     val frameTicks = Timebase.ticksPerFrame(project.activeSequence.frameRate)
     return updateClip(project, clipId) { clip ->
       val relTick = (timelineTick - clip.timelineStartTicks).coerceIn(0L, clip.timelineDurationTicks)
       val existing = clip.keyframes.firstOrNull {
-        it.property == property && abs(it.relativeTick - relTick) <= frameTicks / 2
+        it.property == property &&
+          (targetEffectId == null || it.targetEffectId == targetEffectId) &&
+          abs(it.relativeTick - relTick) <= frameTicks / 2
       }
       val newKeyframes = if (existing != null) {
         clip.keyframes.filterNot { it.id == existing.id }
@@ -911,6 +1235,7 @@ object TimelineEngine {
           relativeTick = relTick,
           value = currentValue,
           interpolation = interpolation,
+          targetEffectId = targetEffectId,
         )).sortedBy { it.relativeTick }
       }
       clip.copy(keyframes = newKeyframes)
@@ -974,6 +1299,35 @@ object TimelineEngine {
   }
 
   /**
+   * Zero-allocation lookup for the topmost enabled VIDEO asset clip at [tick],
+   * skipping image overlays and adjustment layers so underlying video stays in sync.
+   */
+  fun findActiveVideoLayer(project: VantaProject, tick: Long): Pair<TimelineTrack, TimelineClip>? {
+    val tracks = project.activeSequence.tracks
+    val pool = project.mediaPool
+    var bestTrack: TimelineTrack? = null
+    var bestClip: TimelineClip? = null
+    for (i in tracks.indices) {
+      val track = tracks[i]
+      if (track.type != TrackType.VIDEO || !track.isVisible) continue
+      if (bestTrack != null && track.index <= bestTrack.index) continue
+      val clips = track.clips
+      for (cIdx in clips.indices) {
+        val clip = clips[cIdx]
+        if (!clip.isEnabled || tick < clip.timelineStartTicks || tick >= clip.timelineEndTicks) continue
+        if (clip.clipRole == com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER) continue
+        val isVideoAsset = pool.any { it.id == clip.mediaAssetId && it.type == MediaType.VIDEO }
+        if (isVideoAsset) {
+          bestTrack = track
+          bestClip = clip
+          break
+        }
+      }
+    }
+    return if (bestTrack != null && bestClip != null) bestTrack to bestClip else null
+  }
+
+  /**
    * Fast, allocation-light lookup of the primary active audible clip for 60fps playback loops.
    */
   fun findActiveAudioClip(project: VantaProject, tick: Long): Pair<TimelineTrack, TimelineClip>? {
@@ -1013,11 +1367,12 @@ object TimelineEngine {
   }
 
   /**
-   * Evaluates active visual clip(s) at the playhead, applying keyframe interpolation.
+   * Evaluates ALL visible overlapping visual layers sorted bottom-to-top by track.index
+   * (Z-order), applying adjustment layers, EffectTargetScope sharing, and parent-child inheritance.
    */
-  fun evaluateActiveVisualClip(project: VantaProject, tick: Long): EvaluatedClipState? {
+  fun evaluateActiveVisualStack(project: VantaProject, tick: Long): List<EvaluatedClipState> {
     val seq = project.activeSequence
-    val videoTracks = seq.tracks
+    val visibleTracksTopFirst = seq.tracks
       .filter { it.type == TrackType.VIDEO && it.isVisible }
       .sortedByDescending { it.index }
 
@@ -1028,34 +1383,83 @@ object TimelineEngine {
       ?.let { audioClip -> project.mediaPool.firstOrNull { it.id == audioClip.mediaAssetId }?.waveformPeaks }
       ?: emptyList()
 
-    // Collect adjustment layers active above base footage
-    val activeAdjustments = mutableListOf<TimelineClip>()
-    var baseClipAndTrack: Pair<TimelineTrack, TimelineClip>? = null
-
-    for (track in videoTracks) {
+    val activeClipsOnTracks = visibleTracksTopFirst.mapNotNull { track ->
       val clip = track.clips.firstOrNull {
         it.isEnabled && tick >= it.timelineStartTicks && tick < it.timelineEndTicks
-      } ?: continue
-      if (clip.clipRole == com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER) {
-        activeAdjustments += clip
+      }
+      if (clip != null) track to clip else null
+    }
+    if (activeClipsOnTracks.isEmpty()) return emptyList()
+
+    val sharedCompositionEffects = activeClipsOnTracks
+      .flatMap { (_, c) -> c.effects }
+      .filter {
+        it.isEnabled && (it.targetScope == com.example.vanta.core.model.EffectTargetScope.ENTIRE_COMPOSITION ||
+          it.targetScope == com.example.vanta.core.model.EffectTargetScope.MULTI_SELECTED ||
+          it.targetScope == com.example.vanta.core.model.EffectTargetScope.GROUP)
+      }
+
+    // Iterate top-to-bottom so adjustment layers cascade down only to underlying layers
+    val adjustmentStack = mutableListOf<TimelineClip>()
+    val evaluatedTopToBottom = mutableListOf<EvaluatedClipState>()
+    val allActiveById = activeClipsOnTracks.associate { it.second.id to it }
+
+    for ((track, rawClip) in activeClipsOnTracks) {
+      if (rawClip.clipRole == com.example.vanta.core.model.ClipRole.ADJUSTMENT_LAYER) {
+        adjustmentStack += rawClip
         continue
       }
-      baseClipAndTrack = track to clip
-      break
-    }
+      val targetedSharedFx = sharedCompositionEffects.filter { fx ->
+        when (fx.targetScope) {
+          com.example.vanta.core.model.EffectTargetScope.ENTIRE_COMPOSITION -> true
+          com.example.vanta.core.model.EffectTargetScope.MULTI_SELECTED -> rawClip.id in fx.targetClipIds
+          com.example.vanta.core.model.EffectTargetScope.GROUP ->
+            fx.targetGroupId != null && rawClip.groupId == fx.targetGroupId
+          else -> false
+        }
+      }
+      val effectiveClip = if (adjustmentStack.isEmpty() && targetedSharedFx.isEmpty()) {
+        rawClip
+      } else {
+        val topAdj = adjustmentStack.firstOrNull()
+        val combinedFx = (rawClip.effects + adjustmentStack.flatMap { it.effects } + targetedSharedFx)
+          .distinctBy { it.id }
+        rawClip.copy(
+          color = topAdj?.color ?: rawClip.color,
+          effects = combinedFx,
+        )
+      }
 
-    val (track, rawClip) = baseClipAndTrack ?: return null
-    val clip = if (activeAdjustments.isEmpty()) {
-      rawClip
-    } else {
-      val topAdj = activeAdjustments.first()
-      rawClip.copy(
-        color = topAdj.color,
-        effects = rawClip.effects + topAdj.effects,
+      val resolved = resolveSingleOrNestedState(
+        project = project,
+        clip = effectiveClip,
+        track = track,
+        tick = tick,
+        activeAudioPeaks = activeAudioPeaks,
+        markers = seq.markers,
+      )
+      evaluatedTopToBottom += applyParentInheritance(
+        state = resolved,
+        allActiveById = allActiveById,
+        tick = tick,
+        activeAudioPeaks = activeAudioPeaks,
+        markers = seq.markers,
+        mediaPool = project.mediaPool,
       )
     }
 
-    // Resolve nested compound sequence if clip references one
+    // Return back-to-front (lowest track index rendered first, topmost track last)
+    return evaluatedTopToBottom.reversed()
+  }
+
+  private fun resolveSingleOrNestedState(
+    project: VantaProject,
+    clip: TimelineClip,
+    track: TimelineTrack,
+    tick: Long,
+    activeAudioPeaks: List<Float>,
+    markers: List<TimelineMarker>,
+  ): EvaluatedClipState {
     val nestedId = clip.nestedSequenceId
     if (nestedId != null) {
       val nestedSeq = project.sequences.firstOrNull { it.id == nestedId }
@@ -1067,7 +1471,7 @@ object TimelineEngine {
             it.isEnabled && localTick >= it.timelineStartTicks && localTick < it.timelineEndTicks
           } ?: continue
           val innerAsset = project.mediaPool.firstOrNull { it.id == innerClip.mediaAssetId }
-          val evaluatedInner = evaluateClip(innerClip, innerAsset, innerTrack, localTick, activeAudioPeaks, seq.markers)
+          val evaluatedInner = evaluateClip(innerClip, innerAsset, innerTrack, localTick, activeAudioPeaks, markers)
           return evaluatedInner.copy(
             transform = evaluatedInner.transform.copy(
               positionX = evaluatedInner.transform.positionX + clip.transform.positionX,
@@ -1080,10 +1484,44 @@ object TimelineEngine {
         }
       }
     }
-
     val asset = project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
     val peaks = if (activeAudioPeaks.isNotEmpty()) activeAudioPeaks else (asset?.waveformPeaks ?: emptyList())
-    return evaluateClip(clip, asset, track, tick, peaks, seq.markers)
+    return evaluateClip(clip, asset, track, tick, peaks, markers)
+  }
+
+  private fun applyParentInheritance(
+    state: EvaluatedClipState,
+    allActiveById: Map<String, Pair<TimelineTrack, TimelineClip>>,
+    tick: Long,
+    activeAudioPeaks: List<Float>,
+    markers: List<TimelineMarker>,
+    mediaPool: List<MediaAsset>,
+  ): EvaluatedClipState {
+    var parentId: String? = state.clip.parentClipId ?: return state
+    val visited = mutableSetOf(state.clip.id)
+    var accTransform = state.transform
+    while (parentId != null && visited.add(parentId)) {
+      val pair = allActiveById[parentId] ?: break
+      val (pTrack, pClip) = pair
+      val pAsset = mediaPool.firstOrNull { it.id == pClip.mediaAssetId }
+      val pEval = evaluateClip(pClip, pAsset, pTrack, tick, activeAudioPeaks, markers)
+      accTransform = accTransform.copy(
+        positionX = accTransform.positionX + pEval.transform.positionX,
+        positionY = accTransform.positionY + pEval.transform.positionY,
+        scale = (accTransform.scale * pEval.transform.scale).coerceIn(0.1f, 5f),
+        rotationDeg = accTransform.rotationDeg + pEval.transform.rotationDeg,
+        opacity = (accTransform.opacity * pEval.transform.opacity).coerceIn(0f, 1f),
+      )
+      parentId = pClip.parentClipId
+    }
+    return state.copy(transform = accTransform)
+  }
+
+  /**
+   * Evaluates the primary active visual clip at the playhead, applying keyframe interpolation.
+   */
+  fun evaluateActiveVisualClip(project: VantaProject, tick: Long): EvaluatedClipState? {
+    return evaluateActiveVisualStack(project, tick).lastOrNull()
   }
 
   fun evaluateActiveAudioClips(project: VantaProject, tick: Long): List<EvaluatedClipState> {
@@ -1129,10 +1567,18 @@ object TimelineEngine {
       }
     }
 
-    val camFrame = CameraEngine.evaluate(clip.camera, normT, clip.speed)
+    fun eval(prop: KeyframedProperty, base: Float, fxId: String? = null): Float =
+      evaluateKeyframesAtRelativeTick(clip, prop, base, relTick, fxId)
 
-    fun eval(prop: KeyframedProperty, base: Float): Float =
-      evaluateKeyframesAtRelativeTick(clip, prop, base, relTick)
+    val effectiveCamera = clip.camera.copy(
+      panX = eval(KeyframedProperty.CAMERA_PAN_X, clip.camera.panX),
+      panY = eval(KeyframedProperty.CAMERA_PAN_Y, clip.camera.panY),
+      zoom = eval(KeyframedProperty.CAMERA_ZOOM, clip.camera.zoom),
+      rollDeg = eval(KeyframedProperty.CAMERA_ROLL, clip.camera.rollDeg),
+      pitchXDeg = eval(KeyframedProperty.CAMERA_PITCH, clip.camera.pitchXDeg),
+      yawYDeg = eval(KeyframedProperty.CAMERA_YAW, clip.camera.yawYDeg),
+    )
+    val camFrame = CameraEngine.evaluate(effectiveCamera, normT, clip.speed)
 
     val nodeFrame = NodeMotionEvaluator.evaluateCached(
       clip = clip,
@@ -1146,7 +1592,17 @@ object TimelineEngine {
       normT = normT,
       beatMarkers = markers,
     )
-    val compiledEffects = NodeCompositorEngine.compileGraphToEffects(clip)
+    val compiledEffects = NodeCompositorEngine.compileGraphToEffects(clip).map { fx ->
+      val hasFxKf = clip.keyframes.any {
+        it.property == KeyframedProperty.EFFECT_INTENSITY &&
+          (it.targetEffectId == null || it.targetEffectId == fx.id)
+      }
+      if (hasFxKf) {
+        fx.copy(intensity = eval(KeyframedProperty.EFFECT_INTENSITY, fx.intensity, fx.id).coerceIn(0f, 1.5f))
+      } else {
+        fx
+      }
+    }
     val fxStackFrame = VantaFxStackEvaluator.evaluate(clip, normT, compiledEffects)
 
     val evaluatedTransform = ClipTransform(
@@ -1186,13 +1642,17 @@ object TimelineEngine {
       presetName = clip.color.presetName,
     )
 
+    val evaluatedAudio = clip.audio.copy(
+      volumeDb = eval(KeyframedProperty.AUDIO_VOLUME, clip.audio.volumeDb).coerceIn(-48f, 18f),
+    )
+
     return EvaluatedClipState(
       clip = clip,
       asset = asset,
       track = track,
       transform = evaluatedTransform,
       color = evaluatedColor,
-      audio = clip.audio,
+      audio = evaluatedAudio,
       sourcePositionTicks = sourcePos,
       nodeFrame = nodeFrame,
       animeFrame = animeFrame,

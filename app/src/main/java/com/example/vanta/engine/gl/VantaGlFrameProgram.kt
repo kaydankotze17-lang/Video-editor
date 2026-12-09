@@ -16,6 +16,7 @@ import com.example.vanta.core.model.TimelineClip
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.engine.anime.TikTokAnimeEngine
 import com.example.vanta.engine.fx.CreativeFxEngine
+import com.example.vanta.engine.fx.MaskEvaluator
 import com.example.vanta.engine.fx.VantaFxStackEvaluator
 import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.engine.nodes.NodeMotionEvaluator
@@ -82,7 +83,11 @@ class VantaGlFrameEffect(
       clip.animeExt.edgeGlowEnabled ||
       clip.animeExt.characterOutlineEnabled ||
       clip.colorExt.filmGrainIntensity > 0.02f ||
-      clip.colorExt.broadcastSafeRec709
+      clip.colorExt.broadcastSafeRec709 ||
+      clip.maskPolygon.enabled ||
+      clip.maskPolygon.backgroundRemovalEnabled ||
+      clip.characterImpact.enabled ||
+      !clip.overlayPresetId.isNullOrBlank()
     return !anyActive
   }
 }
@@ -207,6 +212,7 @@ private class VantaGlFrameShaderProgram(
     val raysVal = maxOf(
       fxStack.lightRays,
       fxStack.opticalFlare,
+      fxStack.lensFlareRing * 0.7f,
       nodeFrame.lightRays,
       if (clip.visualComp.godRaysEnabled) clip.visualComp.godRayIntensity else 0f,
       if (clip.visualComp.anamorphicFlareEnabled) clip.visualComp.anamorphicIntensity * 0.75f else 0f,
@@ -228,7 +234,15 @@ private class VantaGlFrameShaderProgram(
     glProgram.setFloatUniform("uScanlines", scanlines)
     glProgram.setFloatUniform("uTear", tear)
     glProgram.setFloatUniform("uRipple", rippleVal)
-    glProgram.setFloatUniform("uLeakAlpha", maxOf(eval.lightLeakAlpha, if (clip.visualComp.lensFlareEnabled) clip.visualComp.lensFlareIntensity * 0.55f else 0f))
+    glProgram.setFloatUniform(
+      "uLeakAlpha",
+      maxOf(
+        eval.lightLeakAlpha,
+        fxStack.fireSparks * 0.45f,
+        fxStack.lightningBolts * 0.4f,
+        if (clip.visualComp.lensFlareEnabled) clip.visualComp.lensFlareIntensity * 0.55f else 0f,
+      ),
+    )
     glProgram.setFloatsUniform("uLeakOrigin", floatArrayOf(eval.lightLeakSourceX, eval.lightLeakSourceY))
     glProgram.setFloatUniform("uInvert", maxOf(eval.impactInvertAmount, clip.animeFx.impactInvert, animeFrame.invertPulse).coerceIn(0f, 1f))
     glProgram.setFloatUniform("uFlash", flashVal)
@@ -239,10 +253,23 @@ private class VantaGlFrameShaderProgram(
     glProgram.setFloatUniform("uLetterbox", (clip.animeFx.letterboxRatio * 0.16f).coerceIn(0f, 0.22f))
     glProgram.setFloatUniform("uBorder", borderVal)
     glProgram.setFloatUniform("uRelight", if (clip.relighting.enabled) clip.relighting.foregroundLightBoost else 0f)
-    glProgram.setFloatUniform("uGrain", clip.colorExt.filmGrainIntensity.coerceIn(0f, 1f))
+    glProgram.setFloatUniform("uGrain", maxOf(clip.colorExt.filmGrainIntensity, fxStack.particles * 0.35f).coerceIn(0f, 1f))
     glProgram.setFloatUniform("uCelBands", if (clip.animeExt.celShadingEnabled) clip.animeExt.celBands.toFloat().coerceIn(2f, 8f) else 0f)
-    glProgram.setFloatUniform("uFog", if (clip.visualComp.volumetricFogEnabled) clip.visualComp.fogDensity.coerceIn(0f, 1f) else 0f)
+    glProgram.setFloatUniform(
+      "uFog",
+      maxOf(if (clip.visualComp.volumetricFogEnabled) clip.visualComp.fogDensity else 0f, fxStack.smokeFog).coerceIn(0f, 1f),
+    )
     glProgram.setFloatUniform("uRec709Safe", if (clip.colorExt.broadcastSafeRec709) 1f else 0f)
+    val evalMask = MaskEvaluator.evaluateMask(clip.maskPolygon, relTick)
+    glProgram.setFloatUniform("uMaskEnabled", if (evalMask.enabled) 1f else 0f)
+    glProgram.setFloatUniform(
+      "uMaskEllipse",
+      if (evalMask.shapeMode == com.example.vanta.core.model.MaskShapeMode.ELLIPSE || evalMask.backgroundRemovalEnabled) 1f else 0f,
+    )
+    glProgram.setFloatsUniform("uMaskCenter", floatArrayOf(evalMask.centerX, evalMask.centerY))
+    glProgram.setFloatsUniform("uMaskHalfSize", floatArrayOf(evalMask.halfWidth, evalMask.halfHeight))
+    glProgram.setFloatUniform("uMaskFeather", evalMask.feather.coerceIn(0.005f, 0.35f))
+    glProgram.setFloatUniform("uMaskInvert", if (evalMask.inverted) 1f else 0f)
     glProgram.bindAttributesAndUniforms()
     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     GlUtil.checkGlError()
@@ -291,6 +318,12 @@ private class VantaGlFrameShaderProgram(
       uniform float uCelBands;
       uniform float uFog;
       uniform float uRec709Safe;
+      uniform float uMaskEnabled;
+      uniform float uMaskEllipse;
+      uniform vec2 uMaskCenter;
+      uniform vec2 uMaskHalfSize;
+      uniform float uMaskFeather;
+      uniform float uMaskInvert;
 
       void main() {
         vec2 uv = vTexSamplingCoord;
@@ -370,6 +403,13 @@ private class VantaGlFrameShaderProgram(
           col += (rnd - 0.5) * (uGrain * 0.14);
         }
         col *= uOpacity;
+        if (uMaskEnabled > 0.5) {
+          vec2 mNorm = (uv - uMaskCenter) / max(vec2(0.02), uMaskHalfSize);
+          float dist = (uMaskEllipse > 0.5) ? length(mNorm) : max(abs(mNorm.x), abs(mNorm.y));
+          float edge = 1.0 - smoothstep(1.0 - uMaskFeather, 1.0 + uMaskFeather, dist);
+          float maskAlpha = (uMaskInvert > 0.5) ? (1.0 - edge) : edge;
+          col *= maskAlpha;
+        }
         vec3 clamped = clamp(col, 0.0, 1.0);
         if (uRec709Safe > 0.5) {
           clamped = clamp(clamped, vec3(16.0 / 255.0), vec3(235.0 / 255.0));

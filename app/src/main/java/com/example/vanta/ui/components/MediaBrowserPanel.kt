@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,11 +53,15 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
+import com.example.vanta.core.model.BlendMode
 import com.example.vanta.core.model.DeviceCapabilities
 import com.example.vanta.core.model.MediaAsset
 import com.example.vanta.core.model.MediaType
 import com.example.vanta.core.model.TimelineMarker
 import com.example.vanta.core.time.Timebase
+import com.example.vanta.data.media.StockClipCatalogItem
+import com.example.vanta.engine.audio.AudioStudioFilter
+import com.example.vanta.engine.fx.OverlayPresetDefinition
 import com.example.vanta.ui.viewmodel.LeftPanelTab
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
 import java.io.File
@@ -83,6 +89,15 @@ fun MediaBrowserPanel(
   onAudioCleanup: () -> Unit = {},
   onUpdateQuality: ((com.example.vanta.core.model.QualityEnhancementSettings) -> com.example.vanta.core.model.QualityEnhancementSettings) -> Unit = {},
   onRelinkAsset: (String) -> Unit = {},
+  onAddOverlayClip: (OverlayPresetDefinition) -> Unit = {},
+  onUpdateOverlayStyle: (Long?, BlendMode?) -> Unit = { _, _ -> },
+  onStartRecording: () -> Unit = {},
+  onStopRecordingAndAdd: () -> Unit = {},
+  onSynthesizeTts: (String, Float, Float) -> Unit = { _, _, _ -> },
+  onExtractVideoAudio: () -> Unit = {},
+  onApplyDspFilter: (AudioStudioFilter, Float) -> Unit = { _, _ -> },
+  onToggleFavoriteStock: (String) -> Unit = {},
+  onAddStockClip: (StockClipCatalogItem) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -95,6 +110,7 @@ fun MediaBrowserPanel(
         .fillMaxWidth()
         .height(38.dp)
         .background(VantaColors.PanelHeader)
+        .horizontalScroll(rememberScrollState())
         .padding(horizontal = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -151,12 +167,29 @@ fun MediaBrowserPanel(
           onAppendAssetToTimeline = onAppendAssetToTimeline,
           onRelinkAsset = onRelinkAsset,
         )
+        LeftPanelTab.OVERLAYS -> OverlayLibrarySheetPanel(
+          selectedClip = state.primarySelectedClip,
+          onAddOverlayClip = onAddOverlayClip,
+          onUpdateOverlayStyle = onUpdateOverlayStyle,
+          modifier = Modifier.fillMaxSize(),
+        )
+        LeftPanelTab.CLIPS -> ClipsStudioBrowserPanel(
+          favoriteStockIds = state.favoriteStockClipIds,
+          onToggleFavoriteStock = onToggleFavoriteStock,
+          onAddStockClip = onAddStockClip,
+          modifier = Modifier.fillMaxSize(),
+        )
         LeftPanelTab.AUDIO -> VantaAudioPanel(
           state = state,
           onSelectCategory = onSelectAudioCategory,
           onToggleFavorite = onToggleAudioFavorite,
           onAddLibraryTrack = onAddLibraryTrack,
           onImportAudio = onImportAudio,
+          onStartRecording = onStartRecording,
+          onStopRecordingAndAdd = onStopRecordingAndAdd,
+          onSynthesizeTts = onSynthesizeTts,
+          onExtractVideoAudio = onExtractVideoAudio,
+          onApplyDspFilter = onApplyDspFilter,
           modifier = Modifier.fillMaxSize(),
         )
         LeftPanelTab.MARKERS -> MarkersListContent(

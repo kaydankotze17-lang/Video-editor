@@ -1,32 +1,63 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val VantaDarkColorScheme = darkColorScheme(
-  primary = VantaColors.AccentBlue,
-  onPrimary = VantaColors.DeepInk,
-  primaryContainer = VantaColors.AccentBlueMuted,
-  onPrimaryContainer = VantaColors.SilverPrimary,
-  secondary = VantaColors.AudioClipBorder,
-  onSecondary = VantaColors.DeepInk,
-  tertiary = VantaColors.MarkerAmber,
-  onTertiary = VantaColors.DeepInk,
-  background = VantaColors.AppBackground,
-  onBackground = VantaColors.SilverPrimary,
-  surface = VantaColors.PanelSurface,
-  onSurface = VantaColors.SilverPrimary,
-  surfaceVariant = VantaColors.ControlSurface,
-  onSurfaceVariant = VantaColors.SilverSecondary,
-  outline = VantaColors.HairlineBorder,
-  outlineVariant = VantaColors.ActiveBorder,
-  error = VantaColors.WarningRed,
-  onError = VantaColors.DeepInk,
-)
+private fun paletteToColorScheme(
+  palette: NerdMotionPalette,
+  isDark: Boolean,
+): ColorScheme {
+  return if (isDark) {
+    darkColorScheme(
+      primary = palette.AccentBlue,
+      onPrimary = palette.DeepInk,
+      primaryContainer = palette.AccentBlueMuted,
+      onPrimaryContainer = palette.SilverPrimary,
+      secondary = palette.AudioClipBorder,
+      onSecondary = palette.DeepInk,
+      tertiary = palette.MarkerAmber,
+      onTertiary = palette.DeepInk,
+      background = palette.AppBackground,
+      onBackground = palette.SilverPrimary,
+      surface = palette.PanelSurface,
+      onSurface = palette.SilverPrimary,
+      surfaceVariant = palette.ControlSurface,
+      onSurfaceVariant = palette.SilverSecondary,
+      outline = palette.HairlineBorder,
+      outlineVariant = palette.ActiveBorder,
+      error = palette.WarningRed,
+      onError = palette.DeepInk,
+    )
+  } else {
+    lightColorScheme(
+      primary = palette.AccentBlue,
+      onPrimary = palette.DeepInk,
+      primaryContainer = palette.AccentBlueMuted,
+      onPrimaryContainer = palette.SilverPrimary,
+      secondary = palette.AudioClipBorder,
+      onSecondary = palette.DeepInk,
+      tertiary = palette.MarkerAmber,
+      onTertiary = palette.DeepInk,
+      background = palette.AppBackground,
+      onBackground = palette.SilverPrimary,
+      surface = palette.PanelSurface,
+      onSurface = palette.SilverPrimary,
+      surfaceVariant = palette.ControlSurface,
+      onSurfaceVariant = palette.SilverSecondary,
+      outline = palette.HairlineBorder,
+      outlineVariant = palette.ActiveBorder,
+      error = palette.WarningRed,
+      onError = palette.DeepInk,
+    )
+  }
+}
 
 val VantaShapes = Shapes(
   extraSmall = RoundedCornerShape(6.dp),
@@ -37,9 +68,22 @@ val VantaShapes = Shapes(
 )
 
 @Composable
-fun VantaTheme(content: @Composable () -> Unit) {
+fun VantaTheme(
+  themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+  content: @Composable () -> Unit,
+) {
+  val isDark = when (themeMode) {
+    AppThemeMode.DARK -> true
+    AppThemeMode.LIGHT -> false
+    AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+  }
+  val palette = if (isDark) DarkNerdMotionPalette else LightNerdMotionPalette
+  if (activeNerdMotionPaletteState.value != palette) {
+    activeNerdMotionPaletteState.value = palette
+  }
+
   MaterialTheme(
-    colorScheme = VantaDarkColorScheme,
+    colorScheme = paletteToColorScheme(palette, isDark),
     typography = VantaTypography,
     shapes = VantaShapes,
     content = content,
@@ -47,6 +91,9 @@ fun VantaTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun NerdMotionTheme(content: @Composable () -> Unit) {
-  VantaTheme(content = content)
+fun NerdMotionTheme(
+  themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+  content: @Composable () -> Unit,
+) {
+  VantaTheme(themeMode = themeMode, content = content)
 }

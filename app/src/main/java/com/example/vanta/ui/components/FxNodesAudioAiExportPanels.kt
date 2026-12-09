@@ -22,22 +22,33 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,23 +58,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
 import com.example.vanta.core.model.ClipEffectItem
 import com.example.vanta.core.model.ExportCodec
 import com.example.vanta.core.model.ExportConfig
+import com.example.vanta.core.model.ExportFormat
 import com.example.vanta.core.model.FxCategory
 import com.example.vanta.core.model.QualityEnhancementSettings
 import com.example.vanta.data.audio.VantaAudioCategory
 import com.example.vanta.data.audio.VantaLibraryTrack
+import com.example.vanta.engine.audio.AudioStudioFilter
+import com.example.vanta.engine.export.VantaGifExporter
 import com.example.vanta.engine.fx.FxCatalogEntry
 import com.example.vanta.engine.fx.SignaturePresetDefinition
 import com.example.vanta.engine.fx.VantaFxCatalog
 import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.ui.viewmodel.VantaStudioUiState
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
@@ -326,8 +346,14 @@ fun VantaAudioPanel(
   onToggleFavorite: (String) -> Unit,
   onAddLibraryTrack: (VantaLibraryTrack) -> Unit,
   onImportAudio: () -> Unit,
+  onStartRecording: () -> Unit = {},
+  onStopRecordingAndAdd: () -> Unit = {},
+  onSynthesizeTts: (String, Float, Float) -> Unit = { _, _, _ -> },
+  onExtractVideoAudio: () -> Unit = {},
+  onApplyDspFilter: (AudioStudioFilter, Float) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
+  var voiceStudioMode by remember { mutableStateOf(false) }
   val filtered = remember(state.audioCatalog, state.audioCategoryFilter) {
     if (state.audioCategoryFilter == VantaAudioCategory.ALL) {
       state.audioCatalog
@@ -345,12 +371,39 @@ fun VantaAudioPanel(
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      StudioChoiceChip(
+        label = "Stock & SFX",
+        selected = !voiceStudioMode,
+        modifier = Modifier.testTag("audio_mode_stock"),
+      ) { voiceStudioMode = false }
+      StudioChoiceChip(
+        label = "Voice & DSP Studio",
+        selected = voiceStudioMode,
+        modifier = Modifier.testTag("audio_mode_voice_studio"),
+      ) { voiceStudioMode = true }
+      Spacer(Modifier.weight(1f))
+      StudioChoiceChip("+ Device Audio", false, onClick = onImportAudio)
+    }
+
+    if (voiceStudioMode) {
+      AudioVoiceStudioSection(
+        state = state,
+        isRecording = state.audioStudioIsRecording,
+        micLevel = state.audioStudioMicLevel,
+        onStartRecording = onStartRecording,
+        onStopRecordingAndAdd = onStopRecordingAndAdd,
+        onSynthesizeTts = onSynthesizeTts,
+        onExtractVideoAudio = onExtractVideoAudio,
+        onApplyDspFilter = onApplyDspFilter,
+        modifier = Modifier.fillMaxSize(),
+      )
+    } else {
       Row(
         modifier = Modifier
-          .weight(1f)
+          .fillMaxWidth()
           .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
@@ -358,46 +411,44 @@ fun VantaAudioPanel(
           StudioChoiceChip(cat.label, state.audioCategoryFilter == cat) { onSelectCategory(cat) }
         }
       }
-      Spacer(Modifier.width(6.dp))
-      StudioChoiceChip("+ Device Audio", false, onClick = onImportAudio)
-    }
 
-    LazyColumn(
-      modifier = Modifier.fillMaxSize(),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      items(filtered, key = { it.id }) { track ->
-        val isFav = track.id in state.favoriteAudioIds
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(VantaColors.StudioCanvas)
-            .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
-            .padding(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Icon(Icons.Default.GraphicEq, contentDescription = null, tint = VantaColors.AudioClipBorder, modifier = Modifier.size(18.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(track.title, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary)
-            Text(
-              text = "${track.category.label} · ${track.bpm} BPM · ${track.licenseNotice}",
-              style = VantaMonoSmallStyle,
-              color = VantaColors.SilverMuted,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+      LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        items(filtered, key = { it.id }) { track ->
+          val isFav = track.id in state.favoriteAudioIds
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(10.dp))
+              .background(VantaColors.StudioCanvas)
+              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+              .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = VantaColors.AudioClipBorder, modifier = Modifier.size(18.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(track.title, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary)
+              Text(
+                text = "${track.category.label} · ${track.bpm} BPM · ${track.licenseNotice}",
+                style = VantaMonoSmallStyle,
+                color = VantaColors.SilverMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            IconButton(onClick = { onToggleFavorite(track.id) }, modifier = Modifier.size(26.dp)) {
+              Icon(
+                imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favorite Track",
+                tint = if (isFav) VantaColors.PlayheadNeedle else VantaColors.SilverMuted,
+                modifier = Modifier.size(14.dp),
+              )
+            }
+            StudioChoiceChip("Add +", false) { onAddLibraryTrack(track) }
           }
-          IconButton(onClick = { onToggleFavorite(track.id) }, modifier = Modifier.size(26.dp)) {
-            Icon(
-              imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-              contentDescription = "Favorite Track",
-              tint = if (isFav) VantaColors.PlayheadNeedle else VantaColors.SilverMuted,
-              modifier = Modifier.size(14.dp),
-            )
-          }
-          StudioChoiceChip("Add +", false) { onAddLibraryTrack(track) }
         }
       }
     }
@@ -493,49 +544,184 @@ fun ExportStudioPanel(
 ) {
   val cfg = state.exportConfig
   val prog = state.exportProgress
+  val seq = state.project.activeSequence
+  val isPortrait = seq.height > seq.width
   val hevcSupported = state.deviceCapabilities?.supportsHevcEncode == true
+  val supports4k = ((state.deviceCapabilities?.totalRamMb ?: 0L) >= 4096L) && hevcSupported
+  var codecMenuOpen by remember { mutableStateOf(false) }
+
+  val resolutionSteps = remember(supports4k, isPortrait) {
+    val base = mutableListOf(
+      "480p" to (if (isPortrait) 480 to 854 else 854 to 480),
+      "540p" to (if (isPortrait) 540 to 960 else 960 to 540),
+      "720p" to (if (isPortrait) 720 to 1280 else 1280 to 720),
+      "1080p" to (if (isPortrait) 1080 to 1920 else 1920 to 1080),
+    )
+    if (supports4k) {
+      base += "4K" to (if (isPortrait) 2160 to 3840 else 3840 to 2160)
+    }
+    base.toList()
+  }
+  val currentShortSide = min(cfg.width, cfg.height)
+  val resIndex = resolutionSteps.indexOfFirst { (_, wh) -> min(wh.first, wh.second) == currentShortSide }
+    .takeIf { it >= 0 } ?: (resolutionSteps.size - 1).coerceAtLeast(0)
+
+  val resHint = when (resolutionSteps[resIndex].first) {
+    "480p" -> "Compact size — fastest share"
+    "540p" -> "Normal definition — uses less space"
+    "720p" -> "Standard HD — crisp & light"
+    "1080p" -> "Full HD — sharp social quality"
+    else -> "Ultra HD — maximum detail"
+  }
+
+  val fpsSteps = if (cfg.format == ExportFormat.GIF) {
+    listOf(10, 12, 15, 20, 24)
+  } else {
+    listOf(24, 25, 30, 50, 60)
+  }
+  val fpsIndex = fpsSteps.indexOfFirst { it == cfg.fps }
+    .takeIf { it >= 0 }
+    ?: fpsSteps.indices.minByOrNull { kotlin.math.abs(fpsSteps[it] - cfg.fps) }
+    ?: 0
+  val fpsHint = when {
+    fpsSteps[fpsIndex] <= 15 -> "Compact GIF cadence"
+    fpsSteps[fpsIndex] <= 25 -> "Cinema cadence"
+    fpsSteps[fpsIndex] <= 30 -> "Balanced motion"
+    else -> "Smoother playback"
+  }
+
+  val bitrateSteps = listOf(5, 10, 20, 50, 100)
+  val bitrateIndex = bitrateSteps.indices.minByOrNull { kotlin.math.abs(bitrateSteps[it] - cfg.bitrateMbps) } ?: 1
+  val bitrateHint = when (bitrateSteps[bitrateIndex]) {
+    5 -> "Light streaming size"
+    10 -> "Recommended for this video (10)"
+    20 -> "Crisp detail preservation"
+    50 -> "High-motion AMV master"
+    else -> "Studio archival bitrate"
+  }
+
+  val estimatedMb = remember(seq.durationTicks, cfg) {
+    VantaGifExporter.estimateOutputSizeMb(seq.durationTicks, cfg)
+  }
 
   Column(
     modifier = modifier
       .fillMaxSize()
-      .background(VantaColors.PanelSurface)
+      .background(VantaColors.AppBackground)
       .verticalScroll(rememberScrollState())
-      .padding(10.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+      .padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
+    // Top Header Row: Video | GIF tabs + Codec Badge + Cyan Export CTA (Screenshot 4)
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Text("MEDIA3 HARDWARE MP4 EXPORT", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
-      Text("${cfg.width}×${cfg.height} · ${cfg.fps}fps · ${cfg.codec.label}", style = VantaMonoSmallStyle, color = VantaColors.SilverSecondary)
-    }
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        ExportFormat.entries.forEach { fmt ->
+          val active = cfg.format == fmt
+          Column(
+            modifier = Modifier
+              .clickable {
+                val defaultFps = if (fmt == ExportFormat.GIF && cfg.fps > 24) 15 else if (fmt == ExportFormat.VIDEO && cfg.fps < 24) 60 else cfg.fps
+                onUpdateConfig { it.copy(format = fmt, fps = defaultFps) }
+              }
+              .padding(vertical = 4.dp)
+              .testTag("export_tab_${fmt.name.lowercase()}"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(
+              text = if (fmt == ExportFormat.VIDEO) "video" else "GIF",
+              style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+              ),
+              color = if (active) VantaColors.SilverPrimary else VantaColors.SilverMuted,
+            )
+            Spacer(Modifier.height(4.dp))
+            Box(
+              modifier = Modifier
+                .width(34.dp)
+                .height(2.5.dp)
+                .clip(CircleShape)
+                .background(if (active) VantaColors.CyanAccent else androidx.compose.ui.graphics.Color.Transparent),
+            )
+          }
+        }
+      }
 
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-      listOf(1280 to 720, 1920 to 1080, 1080 to 1920, 3840 to 2160).forEach { (w, h) ->
-        val label = if (w == 1080 && h == 1920) "1080×1920" else "${h}p"
-        StudioChoiceChip(label, cfg.width == w && cfg.height == h) {
-          onUpdateConfig { it.copy(width = w, height = h) }
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (cfg.format == ExportFormat.VIDEO) {
+          Box {
+            Row(
+              modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(VantaColors.PanelHeader)
+                .clickable { codecMenuOpen = true }
+                .padding(horizontal = 10.dp)
+                .testTag("export_codec_pill"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text(
+                text = if (cfg.codec == ExportCodec.H265) "HEVC" else "H.264",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = VantaColors.SilverPrimary,
+              )
+              Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = "Select Video Codec",
+                tint = VantaColors.SilverPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+            DropdownMenu(
+              expanded = codecMenuOpen,
+              onDismissRequest = { codecMenuOpen = false },
+              modifier = Modifier
+                .background(VantaColors.PanelHeader)
+                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp)),
+            ) {
+              DropdownMenuItem(
+                text = { Text("H.264 / AVC (Universal)", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary) },
+                onClick = { codecMenuOpen = false; onUpdateConfig { it.copy(codec = ExportCodec.H264) } },
+              )
+              if (hevcSupported) {
+                DropdownMenuItem(
+                  text = { Text("H.265 / HEVC (High Efficiency)", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary) },
+                  onClick = { codecMenuOpen = false; onUpdateConfig { it.copy(codec = ExportCodec.H265) } },
+                )
+              }
+            }
+          }
         }
-      }
-      listOf(24, 30, 60, 120).forEach { fps ->
-        StudioChoiceChip("${fps}fps", cfg.fps == fps) {
-          onUpdateConfig { it.copy(fps = fps) }
-        }
-      }
-      StudioChoiceChip("H.264", cfg.codec == ExportCodec.H264) {
-        onUpdateConfig { it.copy(codec = ExportCodec.H264) }
-      }
-      if (hevcSupported) {
-        StudioChoiceChip("H.265", cfg.codec == ExportCodec.H265) {
-          onUpdateConfig { it.copy(codec = ExportCodec.H265) }
-        }
-      }
-    }
 
-    CompactSlider("Target Bitrate", "${cfg.bitrateMbps} Mbps", cfg.bitrateMbps.toFloat(), 4f..60f) { v ->
-      onUpdateConfig { it.copy(bitrateMbps = v.roundToInt()) }
+        Box(
+          modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (prog.isExporting) VantaColors.WarningRed else VantaColors.CyanAccent)
+            .clickable {
+              if (prog.isExporting) onCancelExport() else onStartExport()
+            }
+            .padding(horizontal = 16.dp)
+            .testTag("export_cta_button"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = if (prog.isExporting) "Cancel ${prog.progressPercent}%" else "Export",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = if (prog.isExporting) VantaColors.SilverPrimary else VantaColors.OnCyanAccent,
+          )
+        }
+      }
     }
 
     if (prog.isExporting) {
@@ -544,25 +730,315 @@ fun ExportStudioPanel(
         animationSpec = tween(180),
         label = "export_progress",
       )
-      LinearProgressIndicator(
-        progress = { animProgress },
-        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-        color = VantaColors.AccentBlue,
-        trackColor = VantaColors.StudioCanvas,
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LinearProgressIndicator(
+          progress = { animProgress },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(CircleShape),
+          color = VantaColors.CyanAccent,
+          trackColor = VantaColors.ControlSurface,
+        )
+        Text(
+          text = if (cfg.format == ExportFormat.GIF) {
+            "Rendering Animated GIF… ${prog.progressPercent}%"
+          } else {
+            "Encoding Hardware MP4… ${prog.progressPercent}%"
+          },
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverSecondary,
+        )
+      }
+    }
+
+    // Quality Enhance Switch Row
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+      ) {
+        Text(
+          text = "Quality Enhance",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = VantaColors.SilverPrimary,
+        )
+        Text(
+          text = "Boost edge clarity, detail contrast, and crisp frame definition during export.",
+          style = MaterialTheme.typography.bodySmall,
+          color = VantaColors.SilverMuted,
+        )
+      }
+      Switch(
+        checked = cfg.qualityEnhanceEnabled,
+        onCheckedChange = { enabled -> onUpdateConfig { it.copy(qualityEnhanceEnabled = enabled) } },
+        modifier = Modifier.testTag("export_quality_enhance_switch"),
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = VantaColors.SilverPrimary,
+          checkedTrackColor = VantaColors.CyanAccent,
+          uncheckedThumbColor = VantaColors.SilverSecondary,
+          uncheckedTrackColor = VantaColors.ControlSurface,
+        ),
       )
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Encoding MP4... ${prog.progressPercent}%", style = VantaMonoSmallStyle, color = VantaColors.SilverPrimary)
-        StudioChoiceChip("Cancel Export", false, onClick = onCancelExport)
-      }
+    }
+
+    // Stepped Resolution Control
+    SteppedCyanExportSlider(
+      title = "Resolution",
+      description = resHint,
+      labels = resolutionSteps.map { it.first },
+      selectedIndex = resIndex,
+      tagPrefix = "export_res_step",
+      onSelectIndex = { idx ->
+        val (_, wh) = resolutionSteps[idx]
+        onUpdateConfig { it.copy(width = wh.first, height = wh.second) }
+      },
+    )
+
+    // Stepped Frame Rate Control
+    SteppedCyanExportSlider(
+      title = "Frame rate",
+      description = fpsHint,
+      labels = fpsSteps.map { "$it" },
+      selectedIndex = fpsIndex,
+      tagPrefix = "export_fps_step",
+      onSelectIndex = { idx ->
+        onUpdateConfig { it.copy(fps = fpsSteps[idx]) }
+      },
+    )
+
+    // Stepped Bitrate Control (for Video) or GIF Looping Summary
+    if (cfg.format == ExportFormat.VIDEO) {
+      SteppedCyanExportSlider(
+        title = "Bitrate (Mbps)",
+        description = bitrateHint,
+        labels = bitrateSteps.map { "$it" },
+        selectedIndex = bitrateIndex,
+        tagPrefix = "export_bitrate_step",
+        onSelectIndex = { idx ->
+          onUpdateConfig { it.copy(bitrateMbps = bitrateSteps[idx]) }
+        },
+      )
     } else {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        CompactStudioAction(Icons.Default.Add, "Render & Export MP4", onStartExport, Modifier.weight(1f))
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .background(VantaColors.PanelHeader)
+          .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "GIF Playback",
+          style = MaterialTheme.typography.bodyMedium,
+          color = VantaColors.SilverPrimary,
+        )
+        Text(
+          text = "Infinite Loop · 256-Color Palette",
+          style = MaterialTheme.typography.bodySmall,
+          color = VantaColors.CyanAccent,
+        )
       }
+    }
+
+    // Watermark Row
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(48.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .clickable { onUpdateConfig { it.copy(includeWatermark = !it.includeWatermark) } }
+        .testTag("export_watermark_row"),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "Watermark",
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+        color = VantaColors.SilverPrimary,
+      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+          text = if (cfg.includeWatermark) "Nerd Motion" else "None",
+          style = MaterialTheme.typography.bodyMedium,
+          color = if (cfg.includeWatermark) VantaColors.CyanAccent else VantaColors.SilverMuted,
+        )
+        Icon(
+          imageVector = Icons.Default.ChevronRight,
+          contentDescription = "Toggle Watermark",
+          tint = VantaColors.SilverMuted,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+
+    HorizontalDivider(thickness = 0.5.dp, color = VantaColors.HairlineBorder)
+
+    // Estimated File Size + Saved Output Readout
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Text(
+        text = "Estimated file size: %.1f MB".format(estimatedMb),
+        style = MaterialTheme.typography.bodySmall,
+        color = VantaColors.SilverMuted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.testTag("export_estimated_size_text"),
+      )
+
       prog.lastOutputPath?.let { path ->
-        Text("Saved MP4: $path", style = VantaMonoSmallStyle, color = VantaColors.SavedGreen)
+        Text(
+          text = "Saved: ${path.substringAfterLast('/')}",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SavedGreen,
+          textAlign = TextAlign.Center,
+        )
       }
       prog.errorMessage?.let { err ->
-        Text("Error: $err", style = VantaMonoSmallStyle, color = VantaColors.WarningRed)
+        Text(
+          text = "Error: $err",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.WarningRed,
+          textAlign = TextAlign.Center,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SteppedCyanExportSlider(
+  title: String,
+  description: String,
+  labels: List<String>,
+  selectedIndex: Int,
+  tagPrefix: String,
+  onSelectIndex: (Int) -> Unit,
+) {
+  val count = labels.size.coerceAtLeast(2)
+  val clampedIdx = selectedIndex.coerceIn(0, count - 1)
+  val activeCyan = VantaColors.CyanAccent
+  val inactiveTrack = VantaColors.ControlSurface
+  val thumbFill = VantaColors.SilverPrimary
+
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+        color = VantaColors.SilverPrimary,
+      )
+      Spacer(Modifier.width(12.dp))
+      Text(
+        text = description,
+        style = MaterialTheme.typography.bodySmall,
+        color = VantaColors.SilverMuted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.End,
+        modifier = Modifier.weight(1f),
+      )
+    }
+
+    BoxWithConstraints(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(28.dp)
+        .pointerInput(count) {
+          detectTapGestures { pos ->
+            val padPx = 10.dp.toPx()
+            val span = (size.width - padPx * 2f).coerceAtLeast(1f)
+            val norm = ((pos.x - padPx) / span).coerceIn(0f, 1f)
+            val targetIdx = (norm * (count - 1)).roundToInt().coerceIn(0, count - 1)
+            onSelectIndex(targetIdx)
+          }
+        },
+      contentAlignment = Alignment.Center,
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val pad = 10.dp.toPx()
+        val cy = size.height / 2f
+        val leftX = pad
+        val rightX = (size.width - pad).coerceAtLeast(leftX + 1f)
+        val span = rightX - leftX
+        val activeX = leftX + span * (clampedIdx.toFloat() / (count - 1).toFloat())
+
+        // Full inactive track
+        drawLine(
+          color = inactiveTrack,
+          start = Offset(leftX, cy),
+          end = Offset(rightX, cy),
+          strokeWidth = 3.dp.toPx(),
+        )
+        // Active cyan track up to thumb
+        drawLine(
+          color = activeCyan,
+          start = Offset(leftX, cy),
+          end = Offset(activeX, cy),
+          strokeWidth = 3.dp.toPx(),
+        )
+        // Discrete vertical tick marks
+        val tickHalf = 4.dp.toPx()
+        for (i in 0 until count) {
+          val tx = leftX + span * (i.toFloat() / (count - 1).toFloat())
+          drawLine(
+            color = if (i <= clampedIdx) activeCyan else VantaColors.SilverMuted.copy(alpha = 0.45f),
+            start = Offset(tx, cy - tickHalf),
+            end = Offset(tx, cy + tickHalf),
+            strokeWidth = 1.6.dp.toPx(),
+          )
+        }
+        // Crisp circular thumb
+        drawCircle(
+          color = thumbFill,
+          radius = 8.dp.toPx(),
+          center = Offset(activeX, cy),
+        )
+      }
+    }
+
+    // Tappable labeled stops directly underneath the stepped bar
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      labels.forEachIndexed { idx, label ->
+        val active = idx == clampedIdx
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { onSelectIndex(idx) }
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("${tagPrefix}_$idx"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+              fontSize = 11.sp,
+              fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+            ),
+            color = if (active) VantaColors.SilverPrimary else VantaColors.SilverMuted,
+          )
+        }
       }
     }
   }

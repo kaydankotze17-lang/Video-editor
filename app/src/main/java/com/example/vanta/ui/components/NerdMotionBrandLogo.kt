@@ -172,7 +172,7 @@ fun NerdMotionAppBadge(
       .clip(RoundedCornerShape(cornerRadius))
       .background(
         Brush.linearGradient(
-          listOf(VantaColors.PanelHeader, Color(0xFF090A0D)),
+          listOf(VantaColors.PanelHeader, VantaColors.ControlSurface),
         ),
       )
       .border(1.dp, borderGlowColor, RoundedCornerShape(cornerRadius)),

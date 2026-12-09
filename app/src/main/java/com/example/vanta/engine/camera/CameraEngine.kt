@@ -107,6 +107,20 @@ object CameraEngine {
       }
     }
 
+    // Distinct 2.5D Depth Parallax layer separation offset & shallow DOF push
+    if (rig.depthParallaxEnabled) {
+      val depthShift = if (rig.depthForegroundLayer) 1f else -0.45f
+      val wave = sin(t * PI.toFloat())
+      tx += rig.depthParallaxStrength * 42f * depthShift * wave
+      zoom *= (1f + rig.depthParallaxStrength * 0.14f * depthShift)
+    }
+
+    // Distinct 3D Geometry orbit / perspective push amplification
+    if (rig.geometry3dEnabled) {
+      val posFactor = 1f + rig.posZ * 0.25f
+      zoom *= posFactor.coerceIn(0.6f, 1.8f)
+    }
+
     // Multi-octave deterministic trauma shake
     if (rig.shakeIntensity > 0.001f) {
       val decay = if (rig.preset == CameraMovementPreset.IMPACT_ZOOM ||
@@ -131,7 +145,7 @@ object CameraEngine {
       pitchXDeg = pitch,
       yawYDeg = yaw,
       rgbSplitAmount = rgbSplit,
-      dofBlur = rig.dofBlur,
+      dofBlur = if (rig.depthParallaxEnabled && !rig.depthForegroundLayer) maxOf(rig.dofBlur, rig.depthParallaxStrength * 0.45f) else rig.dofBlur,
     )
   }
 }

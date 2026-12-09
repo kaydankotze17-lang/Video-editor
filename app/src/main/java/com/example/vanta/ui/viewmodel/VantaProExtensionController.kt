@@ -9,9 +9,11 @@ import com.example.vanta.core.model.AudioProConfig
 import com.example.vanta.core.model.AudioScalarKeyframe
 import com.example.vanta.core.model.BeatCutCadence
 import com.example.vanta.core.model.BeatCutSuggestion
+import com.example.vanta.core.model.BeatSuggestionType
 import com.example.vanta.core.model.BeatVisualizerStyle
 import com.example.vanta.core.model.BeforeAfterMode
 import com.example.vanta.core.model.ClipEffectItem
+import com.example.vanta.core.model.KeyframedProperty
 import com.example.vanta.core.model.ClipTransform
 import com.example.vanta.core.model.CreativeFxConfig
 import com.example.vanta.core.model.EditIntelligenceSuggestion
@@ -57,6 +59,7 @@ import com.example.vanta.engine.timeline.SearchResultKind
 import com.example.vanta.engine.timeline.TimelineEngine
 import com.example.vanta.engine.timeline.TimelineMultiClipEngine
 import com.example.vanta.engine.timeline.TimelineSearchEngine
+import com.example.vanta.engine.timeline.VantaAudioBeatAnalyzer
 import com.example.vanta.engine.timeline.VantaBeatEngine
 import com.example.vanta.engine.timeline.VantaCompoundFreezeReverseEngine
 import com.example.vanta.engine.workflow.ExportQueueManager
@@ -328,20 +331,35 @@ class VantaProExtensionController(
     val audioAsset = audioClip?.let { c -> s.project.mediaPool.firstOrNull { it.id == c.mediaAssetId } }
 
     scope.launch {
-      stateFlow.update { it.copy(isRunningAiTask = true, statusMessage = "Analyzing BPM, downbeats & tempo grid...") }
-      val result = if (audioClip != null && audioAsset != null) {
+      stateFlow.update { it.copy(isRunningAiTask = true, statusMessage = "Detecting audio transients & beat onsets...") }
+      val detected = if (audioClip != null && audioAsset != null) {
         VantaAiEngine.detectBeats(app, audioAsset, audioClip)
       } else {
         null
       }
-      val grid = VantaBeatEngine.buildGridFromPeaks(
-        rawBeatTicks = result?.beatTicks ?: emptyList(),
-        estimatedBpm = result?.estimatedBpm ?: 128,
-        energyCurve = audioAsset?.waveformPeaks ?: emptyList(),
-      )
       val cadence = stateFlow.value.pro.beatCadence
       val threshold = stateFlow.value.pro.beatIntensityThreshold
-      val suggestions = VantaBeatEngine.suggestCuts(grid, cadence, threshold)
+      val peaks = audioAsset?.waveformPeaks.orEmpty()
+      val durationTicks = (audioClip?.timelineDurationTicks ?: s.project.activeSequence.durationTicks)
+        .coerceAtLeast(Timebase.secondsToTicks(4.0))
+
+      val (grid, suggestions) = if (peaks.size >= 8) {
+        VantaAudioBeatAnalyzer.analyzeEnvelopeToBeats(
+          peaks = peaks,
+          durationTicks = durationTicks,
+          cadence = cadence,
+          intensityThreshold = threshold,
+        )
+      } else {
+        val g = VantaBeatEngine.buildGridFromPeaks(
+          rawBeatTicks = detected?.beatTicks ?: emptyList(),
+          estimatedBpm = detected?.estimatedBpm ?: 128,
+          energyCurve = peaks,
+        )
+        val sug = VantaBeatEngine.suggestCuts(g, cadence, threshold).map { it.copy(isAccepted = false) }
+        g to sug
+      }
+
       mutateProject("Store Beat Tempo Grid") { proj ->
         proj.updateActiveSequence { seq -> seq.copy(beatGrid = grid) }
       }
@@ -349,7 +367,7 @@ class VantaProExtensionController(
       stateFlow.update {
         it.copy(
           isRunningAiTask = false,
-          statusMessage = "Detected ${grid.estimatedBpm} BPM · ${suggestions.size} cut points",
+          statusMessage = "Detected ${grid.estimatedBpm} BPM · ${suggestions.size} optional beat suggestions",
         )
       }
     }
@@ -360,7 +378,7 @@ class VantaProExtensionController(
     if (grid.events.isEmpty()) {
       grid = VantaBeatEngine.buildGridFromPeaks(emptyList(), grid.estimatedBpm)
     }
-    val suggestions = VantaBeatEngine.suggestCuts(grid, cadence, intensityThreshold)
+    val suggestions = VantaBeatEngine.suggestCuts(grid, cadence, intensityThreshold).map { it.copy(isAccepted = false) }
     updatePro {
       it.copy(
         beatCadence = cadence,
@@ -378,6 +396,55 @@ class VantaProExtensionController(
         },
       )
     }
+  }
+
+  fun applyBeatSuggestionAction(suggestion: BeatCutSuggestion) {
+    val s = stateFlow.value
+    val target = s.primarySelectedClip ?: return
+    when (suggestion.type) {
+      BeatSuggestionType.CUT -> {
+        mutateProject("Beat Cut @ ${Timebase.formatCompactDuration(suggestion.tick)}") { proj ->
+          VantaBeatEngine.applyBeatCutsToClip(proj, target.id, listOf(suggestion.copy(isAccepted = true)))
+        }
+      }
+      BeatSuggestionType.TRANSITION -> {
+        val fx = VantaFxCatalog.allEffects.firstOrNull { it.fxId == "trn_flash_cut" } ?: return
+        mutateProject("Beat Transition") { proj ->
+          TimelineEngine.updateClip(proj, target.id) { c ->
+            c.copy(effects = c.effects.filterNot { it.fxId == fx.fxId } + VantaFxCatalog.instantiateEffect(fx))
+          }
+        }
+      }
+      BeatSuggestionType.ZOOM -> {
+        mutateProject("Beat Zoom Pulse") { proj ->
+          var next = TimelineEngine.upsertKeyframe(proj, target.id, KeyframedProperty.SCALE, suggestion.tick, 1.18f)
+          next = TimelineEngine.upsertKeyframe(next, target.id, KeyframedProperty.SCALE, suggestion.tick + Timebase.millisToTicks(180L), 1.0f)
+          next
+        }
+      }
+      BeatSuggestionType.FLASH -> {
+        val fx = VantaFxCatalog.allEffects.firstOrNull { it.fxId == "lit_white_flash" } ?: return
+        mutateProject("Beat White Flash") { proj ->
+          TimelineEngine.updateClip(proj, target.id) { c ->
+            c.copy(effects = c.effects.filterNot { it.fxId == fx.fxId } + VantaFxCatalog.instantiateEffect(fx))
+          }
+        }
+      }
+      BeatSuggestionType.SPEED -> {
+        mutateProject("Beat Speed Accent") { proj ->
+          val normT = ((suggestion.tick - target.timelineStartTicks).toFloat() / target.timelineDurationTicks.coerceAtLeast(1L).toFloat()).coerceIn(0.05f, 0.95f)
+          TimelineEngine.updateClip(proj, target.id) { c ->
+            val pt = com.example.vanta.core.model.VelocityKeyframePoint(normalizedTime = normT, speedMultiplier = 1.85f)
+            c.copy(velocity = c.velocity.copy(points = (c.velocity.points + pt).sortedBy { it.normalizedTime }))
+          }
+        }
+      }
+    }
+    updatePro { p ->
+      p.copy(beatSuggestions = p.beatSuggestions.map { if (it.id == suggestion.id) it.copy(isAccepted = true) else it })
+    }
+    syncPlayer(true)
+    stateFlow.update { it.copy(statusMessage = "Applied ${suggestion.type.label} suggestion") }
   }
 
   fun applyAcceptedBeatCutsToSelected() {

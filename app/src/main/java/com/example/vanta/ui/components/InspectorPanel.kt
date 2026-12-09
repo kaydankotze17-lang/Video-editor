@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,9 +58,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.VantaColors
 import com.example.ui.theme.VantaMonoSmallStyle
 import com.example.vanta.core.model.BlendMode
+import com.example.vanta.core.model.CharacterImpactTransitionConfig
+import com.example.vanta.core.model.ClipRole
+import com.example.vanta.core.model.InterpolationMode
 import com.example.vanta.core.model.KeyframedProperty
+import com.example.vanta.core.model.MaskPolygonConfig
 import com.example.vanta.core.model.MediaType
+import com.example.vanta.core.model.StudioDifficultyMode
 import com.example.vanta.core.model.TimelineClip
+import com.example.vanta.core.model.TrackType
 import com.example.vanta.core.time.Timebase
 import com.example.vanta.engine.timeline.TimelineEngine
 import com.example.vanta.ui.viewmodel.InspectorTab
@@ -92,10 +99,33 @@ fun InspectorPanel(
   onResetClip: () -> Unit,
   onSetImageClipDuration: (String, Long) -> Unit = { _, _ -> },
   onStepImageClipDuration: (String, Double) -> Unit = { _, _ -> },
+  onSetClipParent: (String, String?) -> Unit = { _, _ -> },
+  onToggleAdjustmentLayer: (String, Boolean) -> Unit = { _, _ -> },
+  onSelectKeyframe: (String?) -> Unit = {},
+  onToggleKeyframeAtTick: (KeyframedProperty, Long, Float) -> Unit = { _, _, _ -> },
+  onMoveKeyframe: (String, String, Long, Float?) -> Unit = { _, _, _, _ -> },
+  onUpdateKeyframeCurve: (String, String, InterpolationMode?, Float?, Float?, Float?, Float?) -> Unit = { _, _, _, _, _, _, _ -> },
+  onDuplicateKeyframe: (String, String) -> Unit = { _, _ -> },
+  onDeleteKeyframe: (String, String) -> Unit = { _, _ -> },
+  onCopyOrMoveKeyframeToProperty: (String, String, KeyframedProperty, Boolean) -> Unit = { _, _, _, _ -> },
+  onUpdateMask: ((MaskPolygonConfig) -> MaskPolygonConfig) -> Unit = {},
+  onAddMaskKeyframe: () -> Unit = {},
+  onClearMaskKeyframes: () -> Unit = {},
+  onTrackMaskMotion: () -> Unit = {},
+  onStepFrames: (Int) -> Unit = {},
+  onApplyCharacterImpactPreset: (String) -> Unit = {},
+  onUpdateCharacterImpact: ((CharacterImpactTransitionConfig) -> CharacterImpactTransitionConfig) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val clip = state.primarySelectedClip
   val rate = state.project.activeSequence.frameRate
+  val visibleTabs = remember(state.difficultyMode) {
+    if (state.difficultyMode == StudioDifficultyMode.EASY) {
+      listOf(InspectorTab.TRANSFORM, InspectorTab.COLOR, InspectorTab.AUDIO, InspectorTab.CLIP)
+    } else {
+      InspectorTab.entries
+    }
+  }
 
   Column(
     modifier = modifier.background(VantaColors.PanelSurface),
@@ -110,8 +140,13 @@ fun InspectorPanel(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        InspectorTab.entries.forEach { tab ->
+      Row(
+        modifier = Modifier
+          .weight(1f)
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        visibleTabs.forEach { tab ->
           val selected = state.inspectorTab == tab
           val tabBg by animateColorAsState(
             if (selected) VantaColors.SilverPrimary else VantaColors.ControlSurface,
@@ -339,6 +374,22 @@ fun InspectorPanel(
             )
           }
 
+          InspectorTab.MASK -> {
+            MaskAndBgInspectorPanel(
+              clip = clip,
+              onUpdateMask = onUpdateMask,
+              onAddMaskKeyframe = onAddMaskKeyframe,
+              onClearMaskKeyframes = onClearMaskKeyframes,
+              onTrackMaskMotion = onTrackMaskMotion,
+              onStepFrames = onStepFrames,
+            )
+            CharacterImpactTransitionCard(
+              clip = clip,
+              onApplyPreset = onApplyCharacterImpactPreset,
+              onUpdateImpact = onUpdateCharacterImpact,
+            )
+          }
+
           InspectorTab.AUDIO -> {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -406,6 +457,24 @@ fun InspectorPanel(
             )
           }
 
+          InspectorTab.CURVES -> CurveGraphEditorPanel(
+            clip = clip,
+            playheadTicks = state.playheadTicks,
+            selectedKeyframeId = state.selectedKeyframeId,
+            onSelectKeyframe = onSelectKeyframe,
+            onToggleOrAddKeyframeAt = onToggleKeyframeAtTick,
+            onMoveKeyframe = { kfId, newTick, newVal -> onMoveKeyframe(clip.id, kfId, newTick, newVal) },
+            onUpdateKeyframeCurve = { kfId, mode, inX, inY, outX, outY ->
+              onUpdateKeyframeCurve(clip.id, kfId, mode, inX, inY, outX, outY)
+            },
+            onDuplicateKeyframe = { kfId -> onDuplicateKeyframe(clip.id, kfId) },
+            onDeleteKeyframe = { kfId -> onDeleteKeyframe(clip.id, kfId) },
+            onCopyOrMoveKeyframeToProperty = { kfId, targetProp, keep ->
+              onCopyOrMoveKeyframeToProperty(clip.id, kfId, targetProp, keep)
+            },
+            modifier = Modifier.height(420.dp),
+          )
+
           InspectorTab.CLIP -> {
             val asset = state.project.mediaPool.firstOrNull { it.id == clip.mediaAssetId }
             if (asset?.type == MediaType.IMAGE) {
@@ -413,6 +482,17 @@ fun InspectorPanel(
                 clip = clip,
                 onSetDurationTicks = { ticks -> onSetImageClipDuration(clip.id, ticks) },
                 onStepSeconds = { delta -> onStepImageClipDuration(clip.id, delta) },
+              )
+            }
+            if (clip.trackType == TrackType.VIDEO) {
+              val allSequenceClips = state.project.activeSequence.tracks
+                .flatMap { it.clips }
+                .filter { it.id != clip.id && it.trackType == TrackType.VIDEO }
+              LayerParentAndRoleCard(
+                clip = clip,
+                candidateParents = allSequenceClips,
+                onSetClipParent = { parentId -> onSetClipParent(clip.id, parentId) },
+                onToggleAdjustmentLayer = { enabled -> onToggleAdjustmentLayer(clip.id, enabled) },
               )
             }
             PropertySliderRow(
@@ -433,6 +513,9 @@ fun InspectorPanel(
             ClipMetaRow("Velocity", clip.velocity.preset.label)
             ClipMetaRow("Ripple", if (clip.ripple.enabled) clip.ripple.style.label else "Off")
             ClipMetaRow("FX Stack", "${clip.effects.size} active")
+            if (clip.overlayPresetId != null) {
+              ClipMetaRow("Overlay Preset", clip.overlayPresetId)
+            }
             ClipMetaRow("Group", clip.groupId?.take(8) ?: "None")
             ClipMetaRow("Nested Seq", clip.nestedSequenceId?.take(8) ?: "None")
           }
@@ -705,6 +788,123 @@ private fun ImageDurationControlsCard(
           contentAlignment = Alignment.Center,
         ) {
           Text("${presetSec.toInt()}s", style = VantaMonoSmallStyle, color = if (active) VantaColors.AccentBlue else VantaColors.SilverSecondary)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LayerParentAndRoleCard(
+  clip: TimelineClip,
+  candidateParents: List<TimelineClip>,
+  onSetClipParent: (String?) -> Unit,
+  onToggleAdjustmentLayer: (Boolean) -> Unit,
+) {
+  var parentMenuOpen by remember { mutableStateOf(false) }
+  val activeParent = candidateParents.firstOrNull { it.id == clip.parentClipId }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(10.dp))
+      .background(VantaColors.StudioCanvas)
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+      .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = "LAYER & PARENTING",
+      style = MaterialTheme.typography.labelSmall,
+      fontWeight = FontWeight.SemiBold,
+      color = VantaColors.AccentBlue,
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "Adjustment Layer",
+          style = MaterialTheme.typography.bodySmall,
+          color = VantaColors.SilverPrimary,
+        )
+        Text(
+          text = "Cascade effects & color to lower tracks",
+          style = MaterialTheme.typography.labelSmall,
+          color = VantaColors.SilverMuted,
+        )
+      }
+      Switch(
+        checked = clip.clipRole == ClipRole.ADJUSTMENT_LAYER,
+        onCheckedChange = onToggleAdjustmentLayer,
+        modifier = Modifier.testTag("clip_adjustment_layer_switch"),
+        colors = SwitchDefaults.colors(
+          checkedThumbColor = VantaColors.SilverPrimary,
+          checkedTrackColor = VantaColors.AccentBlue,
+        ),
+      )
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "Parent Layer",
+        style = MaterialTheme.typography.bodySmall,
+        color = VantaColors.SilverSecondary,
+      )
+      Box {
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(VantaColors.ControlSurface)
+            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp))
+            .clickable { parentMenuOpen = true }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("clip_parent_selector"),
+        ) {
+          Text(
+            text = activeParent?.label ?: "Unlinked (None)",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (activeParent != null) VantaColors.AccentBlue else VantaColors.SilverPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        DropdownMenu(
+          expanded = parentMenuOpen,
+          onDismissRequest = { parentMenuOpen = false },
+          modifier = Modifier
+            .background(VantaColors.PanelHeader)
+            .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(8.dp)),
+        ) {
+          DropdownMenuItem(
+            text = { Text("Unlinked (None)", style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverSecondary) },
+            onClick = {
+              parentMenuOpen = false
+              onSetClipParent(null)
+            },
+          )
+          candidateParents.forEach { candidate ->
+            DropdownMenuItem(
+              text = {
+                Text(
+                  text = "${candidate.label} (${if (candidate.id == clip.parentClipId) "Linked" else "Layer"})",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = if (candidate.id == clip.parentClipId) VantaColors.AccentBlue else VantaColors.SilverPrimary,
+                )
+              },
+              onClick = {
+                parentMenuOpen = false
+                onSetClipParent(candidate.id)
+              },
+            )
+          }
         }
       }
     }

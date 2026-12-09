@@ -290,6 +290,7 @@ object CreativeFxEngine {
           InterpolationMode.EASE_IN -> raw * raw
           InterpolationMode.EASE_OUT -> 1f - (1f - raw).pow(2f)
           InterpolationMode.EASE_IN_OUT -> if (raw < 0.5f) 2f * raw * raw else 1f - (-2f * raw + 2f).pow(2f) / 2f
+          InterpolationMode.BEZIER -> if (raw < 0.5f) 2f * raw * raw else 1f - (-2f * raw + 2f).pow(2f) / 2f
           InterpolationMode.HOLD -> 0f
         }
         fun lerp(v0: Float, v1: Float) = v0 + (v1 - v0) * t

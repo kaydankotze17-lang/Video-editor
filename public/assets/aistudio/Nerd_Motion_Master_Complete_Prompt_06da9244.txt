@@ -1,0 +1,781 @@
+NERD MOTION — MASTER PROJECT OVERHAUL PROMPT Complete UI/UX, Editing
+Engine, Performance, AI, Video Generation and Quality Plan
+
+PROJECT Name: Nerd Motion Platform: Android Repository supplied by user:
+https://github.com/kaydankotze17-lang/Video-editor
+
+============================================================ 0. PROJECT
+BRIEF AND NON-NEGOTIABLE PRINCIPLES
+============================================================
+
+You are upgrading an existing Android video-editing application called
+Nerd Motion. This is not permission to discard the existing project and
+start over. Inspect the real source code, current architecture, build
+configuration, screens, features and bugs before making changes.
+
+The user will supply screenshots of the current app. Inspect every
+screenshot carefully and use it as evidence of the actual UI. Identify
+layout problems, cramped controls, missing navigation, unclear
+hierarchy, inconsistent spacing, poor touch targets, confusing flows and
+visual defects. Do not invent unseen details. If a flow cannot be
+understood from screenshots, inspect the relevant source or request
+another screenshot.
+
+The product goal is a polished, powerful, beginner-friendly mobile video
+editor with familiar editing conventions and workflow inspired by the
+general usability of popular mobile editors such as CapCut. Do NOT copy
+CapCut’s proprietary code, branding, exact pixel-perfect screens, icons,
+assets or protected visual design. Build Nerd Motion’s own identity,
+components and implementation while preserving familiar editing
+concepts.
+
+The user is a beginner. Make the editor understandable without removing
+professional capability. Explain unfamiliar tools in plain language.
+
+NON-NEGOTIABLE PRODUCT PRINCIPLES: 1. ONE editor, one project model, one
+timeline, one playhead, one preview, one playback clock, one
+layer/composition system, one keyframe system and one
+rendering/compositing pipeline. 2. Do not create separate editors or
+duplicate engines for AMV, velocity, overlays, masks, 3D, audio, clips,
+effects or AI. These are tools, panels or workspaces inside the same
+editor. 3. Keep the interface clean. Do not expose hundreds of
+unnecessary buttons simultaneously. 4. Make the app fast and responsive,
+including on modest Android hardware. A feature that freezes the editor
+is not a successful feature. 5. Fix existing core bugs before expanding
+the feature list. 6. Do not present mockups, placeholders or
+nonfunctional buttons as completed features. 7. Preserve existing
+projects and media. Prefer non-destructive editing. 8. Do not claim
+unsupported hardware, codecs, AI models or performance capabilities. 9.
+Do not require users to provide AI API keys. 10. Implement in tested
+phases. Do not attempt a massive untested rewrite.
+
+============================================================ 1. REQUIRED
+INITIAL AUDIT — BEFORE IMPLEMENTATION
+============================================================
+
+First inspect: - Entire project structure. - Android framework, language
+and build system. - Gradle files, dependencies and minimum/target SDK. -
+Current navigation and screen architecture. - Media import, decoding,
+playback, rendering and export pipeline. - Timeline, clip, track, layer
+and project data models. - Existing keyframe and effect systems. -
+Existing AI or network integrations, if any. - Persistence, file access
+and project save/load behaviour. - Current build and test status.
+
+Build the existing project before changing it. Record the current build
+errors and warnings.
+
+Review every screenshot the user supplies: - Identify which screen is
+shown. - Identify visible problems. - Map each issue to the relevant
+component or source file where possible. - Separate visual issues from
+functional bugs. - Do not assume a screenshot reveals hidden behaviour.
+
+Produce an audit report containing: - What the app is built with. - What
+currently works. - What is broken or incomplete. - What the screenshots
+reveal. - Likely root causes, clearly distinguished from confirmed
+causes. - Technical constraints and risks. - A phased plan with
+dependencies.
+
+Do not begin a destructive rewrite before this audit. Do not claim to
+have inspected repository files that were not actually accessible.
+
+============================================================ 2. VISUAL
+IDENTITY AND COMPLETE UI/UX OVERHAUL
+============================================================
+
+Create a polished, modern, mobile-first editing experience.
+
+DESIGN DIRECTION: - Dark theme: charcoal and layered dark-grey surfaces,
+not pure OLED black everywhere. - Light theme: clean white surfaces with
+soft-grey panels and dark readable text. - Follow System option. -
+Instant theme switching without app restart. - Consistent typography,
+spacing, icons, buttons, panel styles and touch targets. - Original Nerd
+Motion branding and visual assets. - Avoid generic AI-looking gradients,
+random glows, excessive decoration and clutter. - Avoid putting every
+feature on the main screen. - Keep controls reachable on phone-sized
+displays. - Use responsive layouts and sensible scrolling. - Include
+empty, loading, success, error and offline states.
+
+HOME SCREEN: Show the important destinations clearly: - New Project. -
+Recent Projects. - My Projects. - Communities. - Templates. - Effects &
+Resources. - Tutorials / Learn. - Profile and Settings.
+
+Recent projects should show useful thumbnails, names and last-edited
+information. Provide sensible project actions. Make importing video,
+images and audio straightforward.
+
+COMMUNITIES: Communities must be visible from the home screen, not
+hidden in settings. Support creator groups, discovery, joining, sharing
+edits, discussions, challenges and creator interaction. Include privacy
+controls, reporting, blocking and moderation. Never publish a private
+project or media without clear user consent.
+
+LOADING SCREEN: - Custom Nerd Motion wordmark. - Clean typography. -
+Subtle, restrained animation. - Meaningful progress feedback when
+available. - Dark and light theme support. - Avoid generic
+AI-generated-looking graphics and random gradients.
+
+EDITOR SCREEN: Use a clear, familiar mobile editing layout: - Preview
+area with appropriate size. - Playback controls. - Current time and
+frame readout. - Timeline below preview. - Clear main editing tools. -
+Contextual property panel. - Panels open when needed instead of filling
+the screen with controls. - Advanced controls accessible without
+overwhelming beginners.
+
+============================================================ 3. SIMPLE
+INTERFACE, CONTEXTUAL CONTROLS AND MODES
+============================================================
+
+The editor must follow this principle:
+
+“SIMPLE ON THE SURFACE. POWERFUL UNDERNEATH.”
+
+Do not create 1,000 visible buttons. Every visible control must have a
+clear purpose.
+
+INTERFACE RULES: - Show controls relevant to the current selection or
+task. - Use contextual toolbars. - Group related tools into a small
+number of logical categories. - Use one consistent property inspector
+that changes based on the selected object. - Hide unavailable or
+irrelevant controls. - Avoid duplicate controls performing the same
+action. - Use sensible defaults. - Keep frequently used tools easy to
+reach. - Put advanced options inside expandable sections or advanced
+panels. - Avoid unnecessary confirmation dialogs. - Use searchable tools
+and favourites where helpful. - Do not create a separate screen for
+every tiny feature.
+
+Examples: - Selecting a video shows video properties. - Selecting text
+shows text properties. - Selecting audio shows audio properties. -
+Selecting an overlay shows overlay properties. - Selecting an effect
+shows that effect’s parameters. - Selecting a mask shows mask controls.
+
+TOOL ORGANISATION: Use a compact set of categories such as: - Edit -
+Audio - Text - Effects - Animation - Layers - AI - Export
+
+Do not force all categories to be permanently visible.
+
+THREE WORKSPACE MODES: These are configurations of the SAME editor and
+SAME project data. They are not separate apps or engines.
+
+EASY: - Minimal controls. - Basic trim and split. - Simple transitions
+and effects. - Text and audio basics. - Templates and guided editing.
+
+NORMAL: - Multitrack timeline. - Keyframes. - Speed controls. - Effects,
+filters, text and audio properties. - More detailed layer controls.
+
+ADVANCED: - Graph editor. - Detailed compositing. - Manual masks and
+rotoscoping. - Advanced velocity curves. - 3D/camera controls. -
+Detailed effect parameters.
+
+Switching modes must never flatten, reset, delete or damage project
+data. Users can change modes at any time. Keep the main layout and
+visual identity consistent.
+
+HELP: - Tooltips. - Short plain-language explanations. - “Explain this
+tool” action. - Optional first-use guidance. - Examples for unfamiliar
+controls.
+
+============================================================ 4. CORE
+TIMELINE, PLAYHEAD AND SCRUBBING
+============================================================
+
+This is a critical editing foundation. Implement real behaviour, not
+decorative UI.
+
+HORIZONTAL TIMELINE NAVIGATION: - User swipes the timeline left and
+right to browse the project. - The vertical playhead remains fixed
+around the centre of the timeline viewport during manual navigation,
+following familiar mobile-editor behaviour. - Clips, waveforms,
+overlays, keyframes and ruler move underneath the playhead. - The
+current time updates according to the timeline position beneath the
+playhead. - Preview updates to the corresponding frame. - Scrolling
+works smoothly in both directions. - Support pinch-to-zoom with sensible
+minimum and maximum zoom. - Zooming preserves exact clip positions and
+frame timing. - Distinguish timeline scrolling from clip dragging,
+trimming, selection and other gestures. - Provide ways to jump to
+start/end, selected clip and selected keyframe.
+
+PLAYHEAD AND SCRUBBING: - Accurate frame-based positioning. - Dragging
+the playhead or moving the timeline updates the preview to the correct
+frame. - Timestamp and frame counter update accurately. - Preview,
+timeline, audio position and playback clock remain synchronised. - When
+interaction ends, stop at the exact selected frame. - Prevent stale
+asynchronous frame results from appearing after a newer seek. - Use
+efficient seeking, caching and controlled preview decoding. - Support
+frame stepping where practical.
+
+PLAYBACK: - One shared playback clock. - Smooth playback progression. -
+Timeline auto-follows during playback. - Pause and resume at the correct
+position. - No jumps, drift or timestamp mismatch. - Correct audio/video
+synchronisation. - Predictable end-of-project and loop behaviour.
+
+TIMELINE EDITING: - Add, select, move, trim, split, duplicate, delete
+and reorder clips. - Accurate snapping and alignment guides, with option
+to disable snapping. - Undo and redo. - Multi-select where practical. -
+Independent video, audio, image, text, overlay, effect and adjustment
+layers. - Clear track labels and clip boundaries. - Progressive
+thumbnail and waveform loading. - Avoid accidental destructive edits. -
+Timeline scrolling must not be hijacked by clip dragging or parent
+containers.
+
+============================================================ 5. SHARED
+LAYERS, Z-ORDER AND COMPOSITING
+============================================================
+
+Implement a real multi-layer composition system.
+
+Layer types: - Video. - Image. - Character cutout. - Text. - Overlay. -
+Audio. - Effects. - Adjustment layers. - 3D objects/scenes where
+supported. - Masks.
+
+Layer controls: - Visibility. - Lock. - Rename. - Opacity. - Blend
+mode. - Position. - Scale. - Rotation. - Crop. - Timing. - Keyframes. -
+Duplicate. - Copy/paste properties. - Multi-select. - Group and
+ungroup. - Parent-child relationships where useful. - Nested groups or
+pre-compositions if the architecture can support them reliably.
+
+Z-ORDER: - Drag layers up/down. - Bring to Front. - Send to Back. - Move
+Forward one. - Move Backward one. - Layer order must change the actual
+rendered composition, not merely the list. - User controls exactly what
+appears in front of and behind other elements. - Grouping should
+preserve internal layer order.
+
+EFFECT TARGETING: Effects must not automatically affect the entire
+project. - Target one layer. - Target selected multiple layers. - Target
+a group. - Target an adjustment layer and intended layers beneath it. -
+Target the entire composition. - Include/exclude layers where
+appropriate. - Effect masks. - Per-target settings. - Independent effect
+keyframes. - Clear indication of which layer(s) an effect affects.
+
+Examples: - Character layer: glow. - Background layer: ripple. -
+Camera/composition: zoom and shake. - Entire composition: short flash.
+
+The user chooses what an effect affects, where it appears and when it
+happens.
+
+============================================================ 6.
+KEYFRAMES AND GRAPH EDITOR
+============================================================
+
+Fix keyframes as a core system before adding more advanced animation.
+
+-   Keyframes visible on the timeline.
+-   Add, select, move, duplicate and delete keyframes.
+-   Keyframe time corresponds to actual playhead time.
+-   Animate position, scale, rotation, opacity, crop, volume and
+    supported effect properties.
+-   Interpolation: linear, ease-in, ease-out, ease-in-out and custom
+    Bézier curves.
+-   Visible graph editor in Advanced mode.
+-   Editable curves, handles and axes.
+-   Velocity/value graphs where appropriate.
+-   Dragging handles changes actual animation.
+-   Preview updates immediately.
+-   Copy/paste animation and keyframe properties where practical.
+-   Do not create separate incompatible keyframe systems for different
+    features.
+
+============================================================ 7. EFFECTS,
+FILTERS AND TRANSITIONS
+============================================================
+
+Build a useful, visually browsable effects library.
+
+-   Real visual thumbnails/previews.
+-   Names and clear categories.
+-   Preview before applying.
+-   Search, favourites and recently used.
+-   Adjustable intensity, duration, timing, blend mode, target layer and
+    keyframes where applicable.
+-   Avoid text-only effect lists or tiny libraries.
+-   Do not display fake preview thumbnails that do not represent the
+    effect.
+
+Effect categories to consider: - Blur and motion blur. - Glow and
+bloom. - Distortion and displacement. - Ripple and shockwave. - Glitch
+and chromatic aberration. - Light leaks and lens effects. - Particles,
+dust, smoke and fog. - Flash and impact. - Sharpening and grain. -
+Colour effects and stylisation. - Anime-inspired effects. - Cinematic
+effects.
+
+TRANSITIONS: - Fade, dissolve, wipe and slide. - Zoom, blur, distortion,
+glitch and impact. - Adjustable duration, direction, intensity and
+easing. - Preview before applying. - Operate on actual neighbouring
+clips/layers and render correctly. - No placeholder controls.
+
+============================================================ 8.
+VELOCITY, REVERSE AND AMV EDITING
+============================================================
+
+Advanced speed control inside the same editor: - Constant speed. -
+Smooth speed ramps. - Forward and reverse. - Reverse full clips or
+selected ranges. - Custom velocity curves with Bézier handles. - Freeze
+frames. - Slow-motion and fast-motion sections. - Forward/reverse
+looping where appropriate. - Separate direction, speed, interpolation
+and motion blur settings. - Preserve original media; edits should be
+non-destructive. - Preview actual results. - Use frame interpolation
+only where supported. - Do not promise optical-flow quality on
+unsupported devices. - Prevent reverse/speed effects from freezing the
+editor or taking excessively long to update. - Show progress and allow
+cancellation for expensive processing.
+
+AMV / FAST-EDITING HELPERS: - Frame-accurate splitting. - Beat markers
+and optional cut suggestions. - Scene-change suggestions where
+feasible. - Flash frames, impact cuts, match cuts and speed changes. -
+Suggestions remain optional, editable and non-destructive. - Save
+reusable combinations as presets.
+
+============================================================ 9. BEAT
+DROP AND CHARACTER IMPACT SYSTEM
+============================================================
+
+These are integrated editing tools built from the shared timeline,
+layers, keyframes and compositor. They are not separate engines.
+
+BEAT DROP: - Analyse audio and suggest beat/drop markers where
+feasible. - Build-up controls for gradual zoom, speed and shake. -
+Optional pre-drop freeze or visual pause. - Drop impact with
+ripple/shockwave, flash, camera punch, shake, particles, glow and
+distortion. - Character reveal or visual event aligned to impact. - All
+components remain separate and editable. - User can adjust timing and
+intensity manually.
+
+CHARACTER IMPACT TRANSITION: - Use an image or video cutout with
+transparency. - Entrance: slide, scale, rotate or rush into frame. -
+Impact: shockwave behind character, flash, glow, camera shake, particles
+and motion blur. - Landing/settling animation and optional exit. -
+Controls for direction, speed, scale, rotation, impact strength, ripple
+radius, glow colour, shake, blur and duration. - Character, background,
+glow, ripple and camera movement remain independently editable. -
+Reusable presets such as CHARACTER IMPACT. - Use the shared layer and
+composition system.
+
+============================================================ 10.
+BACKGROUND REMOVAL, MASKING AND ROTOSCOPING
+============================================================
+
+AI BACKGROUND REMOVAL: - Subject/object segmentation where feasible. -
+Support people, characters, objects and other supported subjects. - For
+video, maintain temporal consistency and reduce flicker. - Edge
+refinement, feathering and mask expansion/contraction. - Replace
+background with image, video, solid colour, gradient or blur. -
+Cancellable processing and progress. - Use a practical on-device or
+optional online model pipeline. - Do not claim a custom model exists
+unless integrated and tested.
+
+MANUAL MASKING MUST WORK INDEPENDENTLY OF AI: - Pen tool with Bézier
+curves and handles. - Add, remove and reposition anchor points. -
+Convert straight segments to curves and vice versa. - Close and reopen
+paths. - Zoom in for precise work. - Mask keyframes and frame-by-frame
+refinement. - Track masks where feasible. - Feather, expand, contract,
+invert, opacity and edge controls. - Preview original, mask, isolated
+subject and transparency checkerboard. - Mask data is a shared
+first-class composition object and feeds the common renderer.
+
+============================================================ 11.
+OVERLAYS AND CUSTOM OVERLAY CREATOR
+============================================================
+
+Overlays are real, editable timeline objects, not permanently burned
+into the video when added.
+
+Collections: - Smoke and fog. - Fire and sparks. - Lightning and
+electricity. - Energy auras. - Particles and dust. - Light leaks and
+lens flares. - Glitch and film grain. - Rain and snow. - Flashes and
+textures. - Anime effects.
+
+Controls: - Position, scale, rotation, opacity, blend mode, speed,
+reverse, crop, colour, mask, timing, looping and keyframes. -
+Transparent image/video formats and alpha where supported. - Blend modes
+such as Screen, Add, Multiply, Overlay and Soft Light where supported. -
+Search, favourites and custom collections. - Optional custom overlay
+creator using shapes, masks, particles, text and keyframes. - Shared
+layer targeting and Z-order.
+
+============================================================ 12. AUDIO
+AND VOICE WORKSPACE
+============================================================
+
+AUDIO: - Import audio. - Extract embedded audio from video. - Separate
+audio from video while retaining the original clip. - Add extracted
+audio to media bin/timeline. - Trim, split, move, duplicate, fade, loop
+and adjust volume. - Waveforms and audio scrubbing. - Volume keyframes,
+pitch and supported effects. - Export common supported formats. -
+Preserve quality where possible. - Distinguish simple extraction from
+advanced source separation. - Do not claim vocal/instrument separation
+unless implemented and tested.
+
+VOICE WORKSPACE: - Record commentary. - Import voice recordings. -
+Text-to-speech only if a real supported voice engine is integrated. -
+Optional styles such as cinematic narration, documentary narration,
+radio announcer, robotic voice and calm storyteller, subject to actual
+voice availability. - EQ, compression, reverb, echo, radio/telephone
+filtering and pitch where supported. - Noise reduction and voice
+enhancement where feasible. - Voice lines are editable audio clips on
+the same timeline. - Save voice-effect presets.
+
+============================================================ 13. IMAGE
+DEPTH AND 3D
+============================================================
+
+Support practical 2.5D effects and advanced 3D where device capability
+permits.
+
+-   Subject/background separation and depth maps where feasible.
+-   Parallax movement.
+-   Independent foreground/background positioning.
+-   Camera pan, tilt, orbit, dolly, zoom and perspective controls.
+-   3D text and supported 3D objects.
+-   Lighting, shadows, reflections and depth blur where feasible.
+-   Keyframe camera movement and object transforms.
+-   Lightweight mode for lower-end devices.
+-   Explain that a single flat image cannot reveal unseen sides. 2.5D
+    simulates depth; true 3D requires geometry or a generated model.
+-   Do not promise true 360-degree rotation from one flat image.
+
+============================================================ 14. MEDIA
+LIBRARY AND CLIPS STUDIO
+============================================================
+
+-   Media bin for imported videos, images, audio and overlays.
+-   Search, sort, filter, preview and favourite assets.
+-   Organise assets into collections.
+-   Optional Clips Studio for finding/importing footage from sources
+    that explicitly permit access, embedding or downloads.
+-   Respect website terms, creator permissions and copyright.
+-   Do not bypass access controls or scrape from sources that prohibit
+    it.
+-   Show source and licence/attribution where available.
+-   Make user-provided and properly licensed media easy to import.
+
+============================================================ 15. AI
+SYSTEM — NO USER API KEYS
+============================================================
+
+MAIN VISION: Nerd Motion includes an integrated AI creative system.
+Users should not have to find, purchase, configure or paste API keys to
+use the app’s advertised AI features.
+
+Use two complementary execution paths: A. LOCAL AI — runs on the user’s
+device using compatible downloaded models. B. MANAGED ONLINE AI — uses a
+secure Nerd Motion backend for tasks that require cloud computing.
+
+IMPORTANT REALITY: No user API key does not mean cloud AI has no cost.
+Managed online inference requires provider services, server
+infrastructure, funding, usage limits and maintenance. Never pretend
+unlimited cloud generation is free. Local AI avoids per-request cloud
+charges but is limited by device hardware and model capability.
+
+LOCAL AI: - Run compatible models on-device. - Offline operation for
+supported tasks. - Model downloads from trusted sources. - Show model
+size, task support and device compatibility. - Quantised models where
+appropriate. - Model storage and memory management. - Allow users to
+delete downloaded models. - Use hardware acceleration only where
+supported. - Detect CPU, RAM, GPU and supported inference APIs. - Do not
+load enormous models on weak devices. - Never silently switch local
+processing to cloud processing. - Clearly explain when a task cannot run
+locally.
+
+Potential local tasks, depending on actual compatible models: - Scene
+detection. - Clip analysis. - Beat/edit suggestions where supported. -
+Caption generation or speech recognition where supported. - Subject
+detection. - Background removal where supported. - Media organisation. -
+Editing instructions and timeline planning. - Lightweight image tasks. -
+Video generation only on hardware and with models that genuinely support
+it.
+
+MANAGED ONLINE AI: - Provide cloud AI through a Nerd Motion-managed
+backend. - Keep provider credentials only on the server. - Never embed
+secrets in the Android application, public repository, logs or client
+configuration. - Do not require external provider accounts or keys from
+ordinary users. - Provide clear usage limits, availability, progress and
+error handling. - Identify when internet access and cloud processing are
+required. - Ask consent before uploading private media. - Provide
+cancellation where supported. - Do not promise unlimited or free
+generation.
+
+AI STUDIO: Create one organised AI Studio entry inside Nerd Motion
+with: - AI Assistant. - Auto Edit. - Video Generation. - Image
+Animation. - AI Effects. - AI Captions. - Model Manager.
+
+Do not clutter the main editor with dozens of AI buttons. Keep AI tools
+in one clear workspace and make context-relevant actions available from
+selected objects.
+
+AI ASSISTANT: The assistant understands the current project, timeline,
+playhead, selected layer and available tools.
+
+Example user requests: - Make this entrance more dramatic. - Add a
+ripple when the character appears. - Make these transitions smoother. -
+Sync this section with the beat. - Make the background darker. - Add
+impact to this scene. - Explain this tool. - Make a fast-paced anime
+edit. - Create a cinematic introduction. - Make a dramatic heist-style
+edit.
+
+Where possible, the assistant applies changes through the shared editing
+systems. It must not just return generic advice when it has the ability
+to perform the edit. Before destructive changes, request confirmation.
+Keep AI changes editable and provide undo.
+
+AI AUTO-EDIT: User imports footage and describes the desired style. The
+AI should: 1. Analyse footage. 2. Identify useful scenes and moments. 3.
+Analyse music and beats where supported. 4. Suggest clip selections and
+timing. 5. Suggest transitions, effects and camera movements. 6. Suggest
+text, captions and visual enhancements. 7. Build an editable draft on
+the existing timeline. 8. Explain major decisions and let the user
+accept, reject or adjust suggestions.
+
+Never flatten the whole project into one video just because AI created a
+draft.
+
+============================================================ 16. AI
+VIDEO GENERATION
+============================================================
+
+Create a video-generation workspace inside Nerd Motion, integrated with
+the same media library and timeline.
+
+INPUT MODES, only where a real model supports them: - Text-to-video. -
+Image-to-video. - Reference-guided generation. - Scene continuation. -
+Animated backgrounds. - Short cinematic sequences.
+
+CONTROLS: - Prompt. - Duration. - Aspect ratio. - Resolution. - Visual
+style. - Motion intensity. - Camera movement. - Reference image. -
+Generation quality. - Model selection. - Local or online execution
+indicator.
+
+RESULTS: - Import generated video directly into the media library. - Add
+it to the current timeline. - Keep it as a separate editable asset. -
+Allow trim, split, effects, overlays and audio. - Show generation
+progress, cancellation, failure and retry states. - Clearly disclose
+model limitations and output constraints.
+
+LOCAL VIDEO GENERATION: - Support only models that genuinely run on
+compatible devices. - Detect device capabilities before download or
+execution. - Do not pretend a low-end phone can run a large
+video-generation model. - On unsupported phones, explain that local
+video generation is unavailable on that device. - Do not silently upload
+media to the cloud.
+
+ONLINE VIDEO GENERATION: - Use managed server-side provider
+credentials. - Do not ask users for API keys. - Provide usage quotas,
+costs/credits if applicable and clear limits. - Secure uploaded media
+and user data. - Do not market the feature as unlimited free generation.
+
+============================================================ 17. AI
+MODEL MANAGER AND PRIVACY
+============================================================
+
+MODEL MANAGER: - List available local and online models. - Show
+supported tasks. - Show download sizes before download. - Show
+offline/online status. - Show device compatibility. - Show model
+versions. - Allow download, update and removal. - Do not download huge
+models automatically. - Explain storage and memory requirements. -
+Handle interrupted downloads safely.
+
+PRIVACY: - Local AI processing stays on-device. - Clearly identify
+online processing. - Ask consent before uploading user media. - Never
+upload private media without consent. - Do not silently send project
+data to cloud providers. - Secure backend credentials. - Provide clear
+retention and deletion policies for cloud-generated assets and uploaded
+media. - Do not log secrets or sensitive user content unnecessarily.
+
+============================================================ 18.
+PERFORMANCE, SPEED AND RESOURCE EFFICIENCY
+============================================================
+
+MAIN OBJECTIVE: Make Nerd Motion fast, responsive and efficient while
+retaining professional editing capability. Do not solve performance
+problems by removing useful features.
+
+GENERAL: - Never block the UI thread with decoding, rendering, effects,
+AI or export. - Use background processing and cancellation. - Optimise
+video decoding, frame seeking and preview rendering. - Use intelligent
+frame caching. - Avoid unnecessary re-rendering. - Update only affected
+preview components where possible. - Generate thumbnails and waveforms
+progressively. - Avoid repeated database queries and file operations. -
+Optimise project load/save. - Prevent memory leaks and excessive
+bitmap/frame allocation. - Release unused media resources. - Avoid
+uncontrolled background processing. - Keep timeline interaction
+responsive while effects or AI tasks run.
+
+ADAPTIVE PREVIEW: Provide: - Draft: prioritise speed. - Balanced:
+balance speed and quality. - High: prioritise preview quality.
+
+During scrubbing: - Prioritise fast frame updates. - Avoid processing
+every expensive effect at full quality. - Discard outdated queued
+preview requests. - Show the newest requested frame. - Resume
+higher-quality rendering after interaction stops.
+
+During export: - Use the appropriate full-quality pipeline. - Preview
+quality settings must not unexpectedly reduce export quality.
+
+EFFECT PERFORMANCE: - Avoid applying expensive effects to the whole
+composition unnecessarily. - Render only affected layers when
+possible. - Reuse cached results when inputs have not changed. -
+Optimise blur, glow, distortion, particles and motion effects. - Prevent
+one expensive effect from freezing timeline interaction. - Use
+capability-based fallbacks. - Preserve full-quality export where
+supported.
+
+TIMELINE PERFORMANCE: - Smooth horizontal scrolling. - Smooth playhead
+movement. - Responsive scrubbing. - Efficient thumbnail and waveform
+rendering. - Smooth pinch-to-zoom. - Accurate frame positioning. - Avoid
+unnecessary layout recalculations. - Prevent input lag caused by
+background rendering.
+
+MEMORY AND BATTERY: - Avoid retaining unnecessary decoded frames. -
+Release resources when projects close. - Avoid continuous background
+processing when idle. - Do not run AI analysis unless requested or
+necessary. - Avoid excessive CPU/GPU use while paused. - Make expensive
+processing user-controlled. - Use hardware acceleration where supported,
+with reliable fallbacks. - Handle low-memory conditions gracefully.
+
+LOW-END DEVICE SUPPORT: - Detect hardware capabilities. - Offer preview
+quality controls. - Use proxies or lower-resolution previews where
+appropriate. - Avoid loading huge AI models. - Limit concurrent
+expensive tasks on low-memory devices. - Keep editing responsive even
+when an export or AI task is running. - Do not claim every advanced
+effect or AI feature performs identically on every device.
+
+============================================================ 19. EXPORT
+SYSTEM ============================================================
+
+Provide a clear export screen with real supported options: - Resolution
+supported by the device and renderer. - Frame rate supported by the
+project/media pipeline. - Quality/bitrate controls where appropriate. -
+Audio settings. - Estimated file size where possible. - Progress,
+cancellation and error handling. - Insufficient storage handling. -
+Encoding failure recovery. - Keep project editable after export. - Do
+not claim unsupported codecs, resolutions or frame rates.
+
+============================================================ 20.
+TESTING, ACCEPTANCE CRITERIA AND RELEASE QUALITY
+============================================================
+
+Do not rely on screenshots or mockups alone. Test the actual Android
+app.
+
+BUILD AND REGRESSION: - Project builds successfully. - Existing working
+features remain functional. - No fake placeholder buttons presented as
+completed. - No crashes when opening, editing, saving, reopening or
+exporting. - Existing projects remain readable and editable.
+
+TIMELINE: - Swipe timeline left/right; playhead remains fixed and
+timeline moves underneath. - Preview follows the current timeline
+position. - Scrub slowly and quickly in both directions. - Pinch-to-zoom
+in and out. - Playback auto-follow works. - Pause/resume is accurate. -
+Split at playhead is frame-accurate. - Clip dragging and scrolling do
+not conflict.
+
+ANIMATION: - Add, move, edit and delete keyframes. - Keyframes affect
+preview. - Graph editor is visible and editable in Advanced mode. -
+Bézier handles change actual animation. - Switching modes preserves
+animation data.
+
+COMPOSITION: - Reorder layers and confirm actual preview changes. - Test
+visibility, opacity, blend modes and grouping. - Test effect targeting
+on one layer, multiple layers and full composition. - Masks and overlays
+render in correct Z-order.
+
+EFFECTS AND MEDIA: - Preview effects before applying. - Parameters
+change actual rendered output. - Reverse and speed changes do not freeze
+playback. - Audio remains synchronised. - Background removal and manual
+masks work independently. - Export matches preview as closely as the
+rendering pipeline allows.
+
+AI: - Local models genuinely run locally. - Offline tasks work with
+network disabled. - Unsupported local tasks clearly explain
+limitations. - Online tasks use secure server-side credentials. - No API
+keys are requested from users. - No secrets are exposed in app code or
+logs. - Media upload requires consent. - Generation results import into
+the existing timeline. - Cancellation and failure states work. - No fake
+AI responses or placeholder generation.
+
+PERFORMANCE: Measure actual: - App launch time. - Project loading
+time. - Timeline scrolling. - Scrubbing responsiveness. - Playback
+stability. - Effect preview responsiveness. - Memory consumption. -
+Export performance. - Large projects and long videos. - AI task impact
+on editor responsiveness. - Cancellation and recovery.
+
+Test on lower-end Android hardware where available. Record device
+details and measured results. Find and fix bottlenecks instead of hiding
+them.
+
+============================================================ 21.
+IMPLEMENTATION RULES AND DELIVERY PROCESS
+============================================================
+
+1.  Work in phases. Do not implement every advanced feature in one
+    enormous untested change.
+2.  Fix core bugs before feature expansion.
+3.  Keep code maintainable and reuse shared systems.
+4.  Do not add a third-party video-editor SDK. Build Nerd Motion’s
+    editing experience using suitable Android media, graphics and UI
+    APIs.
+5.  Reuse existing dependencies where appropriate; add new dependencies
+    only with a clear technical reason.
+6.  Do not claim a feature works if it is only a mockup, button or
+    placeholder.
+7.  Do not silently remove features.
+8.  Do not overwrite user projects or media.
+9.  Keep project data non-destructive wherever practical.
+10. Build and test after each phase.
+11. If blocked by architecture, explain the limitation and propose a
+    realistic path.
+12. Inspect actual source before editing; do not guess file names or
+    code.
+13. Preserve the ability to open and continue existing projects.
+14. Keep UI clean and contextual. Do not add controls merely because a
+    feature exists.
+15. Do not hardcode cloud AI secrets in the Android app.
+16. Do not promise unlimited cloud AI without funding and service
+    infrastructure.
+17. Do not silently switch local AI tasks to online processing.
+18. Do not claim support for a feature until it is integrated and
+    tested.
+
+RECOMMENDED PHASE ORDER: PHASE A — Audit, build baseline, screenshot
+review and bug list. PHASE B — Fix stability, project persistence,
+timeline gestures, playhead, preview and playback. PHASE C — UI/UX
+overhaul, navigation, contextual controls, themes and workspace modes.
+PHASE D — Shared layers, Z-order, compositor, keyframes and graph
+editor. PHASE E — Effects library, transitions, speed/reverse and
+performance. PHASE F — Audio, overlays, masks, background removal and 3D
+foundations. PHASE G — AI assistant, local AI foundations, managed
+online AI and model manager. PHASE H — AI auto-edit and video-generation
+integration. PHASE I — Communities, tutorials, export improvements and
+final polish. PHASE J — Regression, device testing, profiling and
+release preparation.
+
+After each phase, report: - Files changed. - Features actually
+implemented. - Build and test results. - Performance measurements where
+applicable. - Known limitations. - Remaining issues. - Recommended next
+phase.
+
+Before major implementation, return the audit report and proposed phase
+plan. Then implement the highest-priority phase rather than trying to
+build everything at once.
+
+============================================================ 22. FINAL
+PRODUCT STANDARD
+============================================================
+
+Nerd Motion should feel like one coherent, polished Android video
+editor.
+
+It should be: - Familiar enough for a mobile editing user to
+understand. - Simple enough for a beginner to navigate. - Powerful
+enough for advanced anime, cinematic, heist-style and social-media
+edits. - Fast enough to remain responsive on modest Android hardware. -
+Organised enough that it does not overwhelm users with hundreds of
+buttons. - Honest about device limits, model support, cloud requirements
+and costs. - Built around one shared project, timeline, playhead,
+preview, layers, keyframes and compositor. - Enhanced by useful local AI
+and managed online AI without requiring users to supply API keys.
+
+FINAL PRINCIPLE: “Simple on the surface. Powerful underneath. Fast in
+real use.”
+
+Every tool must work with the same editor and shared project systems.
+Prioritise reliable editing, responsiveness, clarity and real
+functionality over feature count.

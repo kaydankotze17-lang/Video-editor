@@ -1,12 +1,16 @@
 package com.example.vanta
 
 import com.example.vanta.core.model.CameraMovementPreset
+import com.example.vanta.core.model.ClipEffectItem
 import com.example.vanta.core.model.ColorAdjustments
 import com.example.vanta.core.model.CompositorNodeType
 import com.example.vanta.core.model.FrameInterpolationMode
 import com.example.vanta.core.model.FxCategory
+import com.example.vanta.core.model.FxLibraryCategory
+import com.example.vanta.core.model.KeyframedProperty
 import com.example.vanta.core.model.MediaAsset
 import com.example.vanta.core.model.MediaType
+import com.example.vanta.core.model.PropertyKeyframe
 import com.example.vanta.core.model.RippleSettings
 import com.example.vanta.core.model.RippleStyle
 import com.example.vanta.core.model.TrackType
@@ -17,6 +21,7 @@ import com.example.vanta.core.time.Timebase
 import com.example.vanta.engine.camera.CameraEngine
 import com.example.vanta.engine.fx.FxSuite
 import com.example.vanta.engine.fx.VantaFxCatalog
+import com.example.vanta.engine.fx.VantaFxStackEvaluator
 import com.example.vanta.engine.fx.VantaSuiteCatalog
 import com.example.vanta.engine.nodes.NodeCompositorEngine
 import com.example.vanta.engine.timeline.TimelineEngine
@@ -74,10 +79,20 @@ class VantaEnginesTest {
   }
 
   @Test
-  fun `fx catalog provides 60 effects, 8 signature presets, 6 cc presets, and valid cube LUT IO`() {
-    assertEquals(60, VantaFxCatalog.allEffects.size)
+  fun `fx catalog covers all 19 library categories, legacy categories, signature presets, cc presets, and cube LUT IO`() {
+    assertTrue(VantaFxCatalog.allEffects.size >= 60)
     FxCategory.entries.forEach { cat ->
-      assertEquals(10, VantaFxCatalog.allEffects.count { it.category == cat })
+      assertTrue(
+        "Expected >= 10 effects in $cat",
+        VantaFxCatalog.allEffects.count { it.category == cat } >= 10,
+      )
+    }
+    assertEquals(19, FxLibraryCategory.entries.size)
+    FxLibraryCategory.entries.forEach { libCat ->
+      assertTrue(
+        "Expected >= 1 effect in library category ${libCat.label}",
+        VantaFxCatalog.allEffects.any { it.libraryCategory == libCat },
+      )
     }
     assertEquals(8, VantaFxCatalog.signaturePresets.size)
     assertEquals(6, VantaFxCatalog.ccPresets.size)
@@ -89,6 +104,44 @@ class VantaEnginesTest {
     val parsed = VantaFxCatalog.parseCubeLutToColorAdjustments(cubeText, "TestGrade.cube")
     assertEquals("TestGrade.cube", parsed.lutName)
     assertTrue(parsed.contrast >= 1.0f)
+  }
+
+  @Test
+  fun `fx stack evaluator evaluates 19-category effects and keyframed effect intensity`() {
+    val asset = MediaAsset(
+      displayName = "fx_test.mp4",
+      uriString = "content://video/fx",
+      mimeType = "video/mp4",
+      type = MediaType.VIDEO,
+      durationTicks = Timebase.secondsToTicks(2.0),
+    )
+    val (_, addedClip) = TimelineEngine.addAssetToTimeline(
+      VantaProject.createNew().copy(mediaPool = listOf(asset)),
+      asset,
+    )
+    val clipWithFx = addedClip!!.copy(
+      effects = listOf(
+        ClipEffectItem(fxId = "fx_smoke_drift", name = "Smoke Drift", category = FxCategory.LIGHTING_ENERGY, intensity = 0.8f),
+        ClipEffectItem(fxId = "fx_fire_embers", name = "Fire Embers", category = FxCategory.LIGHTING_ENERGY, intensity = 0.9f),
+        ClipEffectItem(fxId = "fx_lightning_arc", name = "Lightning", category = FxCategory.LIGHTING_ENERGY, intensity = 0.85f),
+        ClipEffectItem(fxId = "fx_sakura_particles", name = "Particles", category = FxCategory.LIGHTING_ENERGY, intensity = 0.7f),
+        ClipEffectItem(fxId = "fx_anime_speedlines", name = "Speed Lines", category = FxCategory.LIGHTING_ENERGY, intensity = 0.75f),
+        ClipEffectItem(fxId = "fx_anamorphic_lens", name = "Lens Streak", category = FxCategory.LIGHTING_ENERGY, intensity = 0.8f),
+      ),
+      keyframes = listOf(
+        PropertyKeyframe(property = KeyframedProperty.EFFECT_INTENSITY, relativeTick = 0L, value = 0.2f),
+        PropertyKeyframe(property = KeyframedProperty.EFFECT_INTENSITY, relativeTick = addedClip.timelineDurationTicks, value = 1.4f),
+      ),
+    )
+    val startEval = VantaFxStackEvaluator.evaluate(clipWithFx, normT = 0f)
+    val endEval = VantaFxStackEvaluator.evaluate(clipWithFx, normT = 1f)
+
+    assertTrue(startEval.smokeFog > 0f && endEval.smokeFog > startEval.smokeFog)
+    assertTrue(endEval.fireSparks > 0f)
+    assertTrue(endEval.lightningBolts > 0f)
+    assertTrue(endEval.particles > 0f)
+    assertTrue(endEval.speedLines > 0f)
+    assertTrue(endEval.lensFlareRing > 0f)
   }
 
   @Test

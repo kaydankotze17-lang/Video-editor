@@ -225,7 +225,7 @@ object VelocityEngine {
           InterpolationMode.LINEAR -> u
           InterpolationMode.EASE_IN -> u * u
           InterpolationMode.EASE_OUT -> 1f - (1f - u) * (1f - u)
-          InterpolationMode.EASE_IN_OUT -> cubicBezierY(u, a.handleOutY, b.handleInY)
+          InterpolationMode.EASE_IN_OUT, InterpolationMode.BEZIER -> cubicBezierY(u, a.handleOutY, b.handleInY)
           InterpolationMode.HOLD -> 0f
         }
         return (a.speedMultiplier + (b.speedMultiplier - a.speedMultiplier) * eased)

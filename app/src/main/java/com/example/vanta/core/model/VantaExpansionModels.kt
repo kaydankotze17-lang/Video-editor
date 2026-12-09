@@ -12,16 +12,33 @@ enum class ClipRole(val label: String) {
   SFX("SFX"),
 }
 
-// --- MASKING & PERSPECTIVE WARP ---
+// --- MASKING & BACKGROUND REMOVAL & PERSPECTIVE WARP ---
+
+enum class MaskShapeMode(val label: String) {
+  RECTANGLE("Rectangle"),
+  ELLIPSE("Ellipse"),
+  PEN_BEZIER("Pen / Bézier"),
+  FREEHAND("Freehand"),
+  BRUSH("Brush"),
+}
 
 data class MaskPoint2D(
   val x: Float, // 0f .. 1f normalized frame coordinate
   val y: Float,
 )
 
+data class MaskKeyframe(
+  val id: String = UUID.randomUUID().toString(),
+  val relativeTick: Long,
+  val points: List<MaskPoint2D>,
+  val expansion: Float = 0f,
+  val feather: Float = 0.08f,
+)
+
 data class MaskPolygonConfig(
   val enabled: Boolean = false,
   val label: String = "Subject Mask",
+  val shapeMode: MaskShapeMode = MaskShapeMode.RECTANGLE,
   val points: List<MaskPoint2D> = listOf(
     MaskPoint2D(0.25f, 0.2f),
     MaskPoint2D(0.75f, 0.2f),
@@ -29,8 +46,32 @@ data class MaskPolygonConfig(
     MaskPoint2D(0.25f, 0.8f),
   ),
   val feather: Float = 0.08f,
+  val expansion: Float = 0f, // -0.25f .. 0.25f
+  val brushRadiusNorm: Float = 0.06f,
   val inverted: Boolean = false,
+  val backgroundRemovalEnabled: Boolean = false,
+  val backgroundSoftness: Float = 0.18f,
+  val motionTrackingEnabled: Boolean = false,
+  val keyframes: List<MaskKeyframe> = emptyList(),
   val subjectTrackId: String? = null,
+)
+
+data class CharacterImpactTransitionConfig(
+  val enabled: Boolean = false,
+  val presetName: String = "Anime Hero Slam",
+  val durationMs: Long = 420L,
+  val strength: Float = 0.78f,
+  val scaleBoost: Float = 0.36f,
+  val rotationDeg: Float = -6f,
+  val slideAngleDeg: Float = 180f,
+  val slideDistance: Float = 0.22f,
+  val shockwave: Float = 0.65f,
+  val ripple: Float = 0.35f,
+  val flash: Float = 0.72f,
+  val glow: Float = 0.55f,
+  val particles: Float = 0.62f,
+  val cameraShake: Float = 0.48f,
+  val motionBlur: Float = 0.45f,
 )
 
 data class PerspectiveWarpConfig(
@@ -276,6 +317,14 @@ data class BeatTempoGrid(
   val energyCurve: List<Float> = emptyList(),
 )
 
+enum class BeatSuggestionType(val label: String) {
+  CUT("Cut"),
+  TRANSITION("Transition"),
+  ZOOM("Zoom"),
+  FLASH("Flash"),
+  SPEED("Speed"),
+}
+
 data class BeatCutSuggestion(
   val id: String = UUID.randomUUID().toString(),
   val tick: Long,
@@ -283,6 +332,7 @@ data class BeatCutSuggestion(
   val intensity: Float,
   val isDownbeat: Boolean,
   val isAccepted: Boolean = true,
+  val type: BeatSuggestionType = BeatSuggestionType.CUT,
 )
 
 data class SceneCutCandidate(

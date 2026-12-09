@@ -13,6 +13,7 @@ import com.example.vanta.core.model.BeatTempoGrid
 import com.example.vanta.core.model.BlendMode
 import com.example.vanta.core.model.CameraMovementPreset
 import com.example.vanta.core.model.CameraRigSettings
+import com.example.vanta.core.model.CharacterImpactTransitionConfig
 import com.example.vanta.core.model.ClipEffectItem
 import com.example.vanta.core.model.ColorAdjustments
 import com.example.vanta.core.model.CreativeFxConfig
@@ -31,8 +32,10 @@ import com.example.vanta.core.model.LightLeakConfig
 import com.example.vanta.core.model.LiquidShape
 import com.example.vanta.core.model.LiquidTransitionConfig
 import com.example.vanta.core.model.LookProfile
+import com.example.vanta.core.model.MaskKeyframe
 import com.example.vanta.core.model.MaskPoint2D
 import com.example.vanta.core.model.MaskPolygonConfig
+import com.example.vanta.core.model.MaskShapeMode
 import com.example.vanta.core.model.MotionDnaSignature
 import com.example.vanta.core.model.MotionTrailsConfig
 import com.example.vanta.core.model.ObjectRemovalConfig
@@ -81,14 +84,35 @@ object VantaExpansionJsonCodec {
   fun maskPolygonToJson(cfg: MaskPolygonConfig): JSONObject = JSONObject().apply {
     put("enabled", cfg.enabled)
     put("label", cfg.label)
+    put("shapeMode", cfg.shapeMode.name)
     put("feather", cfg.feather.toDouble())
+    put("expansion", cfg.expansion.toDouble())
+    put("brushRadiusNorm", cfg.brushRadiusNorm.toDouble())
     put("inverted", cfg.inverted)
+    put("backgroundRemovalEnabled", cfg.backgroundRemovalEnabled)
+    put("backgroundSoftness", cfg.backgroundSoftness.toDouble())
+    put("motionTrackingEnabled", cfg.motionTrackingEnabled)
     if (cfg.subjectTrackId != null) put("subjectTrackId", cfg.subjectTrackId)
     put("points", JSONArray().apply {
       cfg.points.forEach { pt ->
         put(JSONObject().apply {
           put("x", pt.x.toDouble())
           put("y", pt.y.toDouble())
+        })
+      }
+    })
+    put("keyframes", JSONArray().apply {
+      cfg.keyframes.forEach { kf ->
+        put(JSONObject().apply {
+          put("id", kf.id)
+          put("relativeTick", kf.relativeTick)
+          put("expansion", kf.expansion.toDouble())
+          put("feather", kf.feather.toDouble())
+          put("points", JSONArray().apply {
+            kf.points.forEach { pt ->
+              put(JSONObject().apply { put("x", pt.x.toDouble()); put("y", pt.y.toDouble()) })
+            }
+          })
         })
       }
     })
@@ -102,15 +126,81 @@ object VantaExpansionJsonCodec {
         add(MaskPoint2D(p.optDouble("x", 0.5).toFloat(), p.optDouble("y", 0.5).toFloat()))
       }
     }.ifEmpty { MaskPolygonConfig().points }
+    val kfsArr = obj.optJSONArray("keyframes") ?: JSONArray()
+    val kfs = buildList {
+      for (i in 0 until kfsArr.length()) {
+        val k = kfsArr.getJSONObject(i)
+        val kpArr = k.optJSONArray("points") ?: JSONArray()
+        val kPts = buildList {
+          for (j in 0 until kpArr.length()) {
+            val pt = kpArr.getJSONObject(j)
+            add(MaskPoint2D(pt.optDouble("x", 0.5).toFloat(), pt.optDouble("y", 0.5).toFloat()))
+          }
+        }
+        add(
+          MaskKeyframe(
+            id = k.optString("id", "mkf_$i"),
+            relativeTick = k.optLong("relativeTick", 0L),
+            points = kPts.ifEmpty { pts },
+            expansion = k.optDouble("expansion", 0.0).toFloat(),
+            feather = k.optDouble("feather", 0.08).toFloat(),
+          ),
+        )
+      }
+    }
     return MaskPolygonConfig(
       enabled = obj.optBoolean("enabled", false),
       label = obj.optString("label", "Subject Mask"),
+      shapeMode = runCatching { MaskShapeMode.valueOf(obj.optString("shapeMode", "RECTANGLE")) }
+        .getOrDefault(MaskShapeMode.RECTANGLE),
       points = pts,
       feather = obj.optDouble("feather", 0.08).toFloat(),
+      expansion = obj.optDouble("expansion", 0.0).toFloat(),
+      brushRadiusNorm = obj.optDouble("brushRadiusNorm", 0.06).toFloat(),
       inverted = obj.optBoolean("inverted", false),
+      backgroundRemovalEnabled = obj.optBoolean("backgroundRemovalEnabled", false),
+      backgroundSoftness = obj.optDouble("backgroundSoftness", 0.18).toFloat(),
+      motionTrackingEnabled = obj.optBoolean("motionTrackingEnabled", false),
+      keyframes = kfs,
       subjectTrackId = if (obj.has("subjectTrackId") && !obj.isNull("subjectTrackId")) obj.optString("subjectTrackId") else null,
     )
   }
+
+  fun characterImpactToJson(cfg: CharacterImpactTransitionConfig): JSONObject = JSONObject().apply {
+    put("enabled", cfg.enabled)
+    put("presetName", cfg.presetName)
+    put("durationMs", cfg.durationMs)
+    put("strength", cfg.strength.toDouble())
+    put("scaleBoost", cfg.scaleBoost.toDouble())
+    put("rotationDeg", cfg.rotationDeg.toDouble())
+    put("slideAngleDeg", cfg.slideAngleDeg.toDouble())
+    put("slideDistance", cfg.slideDistance.toDouble())
+    put("shockwave", cfg.shockwave.toDouble())
+    put("ripple", cfg.ripple.toDouble())
+    put("flash", cfg.flash.toDouble())
+    put("glow", cfg.glow.toDouble())
+    put("particles", cfg.particles.toDouble())
+    put("cameraShake", cfg.cameraShake.toDouble())
+    put("motionBlur", cfg.motionBlur.toDouble())
+  }
+
+  fun characterImpactFromJson(obj: JSONObject): CharacterImpactTransitionConfig = CharacterImpactTransitionConfig(
+    enabled = obj.optBoolean("enabled", false),
+    presetName = obj.optString("presetName", "Anime Hero Slam"),
+    durationMs = obj.optLong("durationMs", 420L),
+    strength = obj.optDouble("strength", 0.78).toFloat(),
+    scaleBoost = obj.optDouble("scaleBoost", 0.36).toFloat(),
+    rotationDeg = obj.optDouble("rotationDeg", -6.0).toFloat(),
+    slideAngleDeg = obj.optDouble("slideAngleDeg", 180.0).toFloat(),
+    slideDistance = obj.optDouble("slideDistance", 0.22).toFloat(),
+    shockwave = obj.optDouble("shockwave", 0.65).toFloat(),
+    ripple = obj.optDouble("ripple", 0.35).toFloat(),
+    flash = obj.optDouble("flash", 0.72).toFloat(),
+    glow = obj.optDouble("glow", 0.55).toFloat(),
+    particles = obj.optDouble("particles", 0.62).toFloat(),
+    cameraShake = obj.optDouble("cameraShake", 0.48).toFloat(),
+    motionBlur = obj.optDouble("motionBlur", 0.45).toFloat(),
+  )
 
   fun perspectiveWarpToJson(cfg: PerspectiveWarpConfig): JSONObject = JSONObject().apply {
     put("enabled", cfg.enabled)

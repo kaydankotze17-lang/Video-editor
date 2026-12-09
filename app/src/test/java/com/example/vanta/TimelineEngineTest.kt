@@ -246,4 +246,138 @@ class TimelineEngineTest {
     assertEquals(0.8f, updatedC2.animeFx.auraIntensity, 0.001f)
     assertEquals("Clip Two", updatedC2.animeFx.captionText)
   }
+
+  @Test
+  fun `bezier keyframe CRUD moves, duplicates, copies across properties, and evaluates non-linear curve`() {
+    val asset = sampleVideoAsset(durationSec = 4.0)
+    val (proj, clip) = TimelineEngine.addAssetToTimeline(
+      VantaProject.createNew().copy(mediaPool = listOf(asset)),
+      asset,
+    )
+    val clipId = clip!!.id
+    var p = TimelineEngine.upsertKeyframe(proj, clipId, KeyframedProperty.POSITION_X, 0L, 0f)
+    p = TimelineEngine.upsertKeyframe(p, clipId, KeyframedProperty.POSITION_X, Timebase.secondsToTicks(2.0), 200f)
+
+    val kfs = p.activeSequence.tracks.flatMap { it.clips }.first { it.id == clipId }.keyframes
+    assertEquals(2, kfs.size)
+    p = TimelineEngine.updateKeyframeCurve(
+      p,
+      clipId,
+      kfs.first().id,
+      com.example.vanta.core.model.InterpolationMode.BEZIER,
+      handleOutX = 0.08f,
+      handleOutY = 0.92f,
+      handleInX = -0.1f,
+      handleInY = 0.0f,
+    )
+
+    val midpoint = TimelineEngine.evaluateBaseKeyframedValue(
+      p.activeSequence.tracks.flatMap { it.clips }.first { it.id == clipId },
+      KeyframedProperty.POSITION_X,
+      Timebase.secondsToTicks(1.0),
+    )
+    assertTrue("Steep EaseOut Bézier should overshoot linear 100f at t=0.5, got $midpoint", midpoint > 135f)
+
+    // Duplicate & Move & Copy
+    p = TimelineEngine.duplicateKeyframe(p, clipId, kfs[1].id, Timebase.secondsToTicks(3.0))
+    val duped = p.activeSequence.tracks.flatMap { it.clips }.first { it.id == clipId }.keyframes
+    assertEquals(3, duped.size)
+    val thirdId = duped.last().id
+    p = TimelineEngine.moveKeyframe(p, clipId, thirdId, Timebase.secondsToTicks(2.5))
+    assertEquals(
+      Timebase.secondsToTicks(2.5),
+      p.activeSequence.tracks.flatMap { it.clips }.first { it.id == clipId }.keyframes.first { it.id == thirdId }.relativeTick,
+    )
+    p = TimelineEngine.copyOrMoveKeyframeToProperty(p, clipId, thirdId, KeyframedProperty.POSITION_Y, keepOriginal = true)
+    assertTrue(
+      p.activeSequence.tracks.flatMap { it.clips }.first { it.id == clipId }.keyframes.any {
+        it.property == KeyframedProperty.POSITION_Y && it.value == 200f
+      },
+    )
+  }
+
+  @Test
+  fun `multi-layer visual stack preserves Z-order, parent transform inheritance, adjustment layer cascading, and EffectTargetScope`() {
+    val videoAsset = sampleVideoAsset(id = "v_bg", durationSec = 4.0)
+    val imgAsset = MediaAsset(
+      id = "img_char",
+      displayName = "character.png",
+      uriString = "content://media/external/images/1",
+      mimeType = "image/png",
+      type = MediaType.IMAGE,
+      durationTicks = Timebase.secondsToTicks(3.0),
+      width = 1080,
+      height = 1080,
+      frameRate = RationalRate.FPS_60,
+    )
+    var p = VantaProject.createNew().copy(mediaPool = listOf(videoAsset, imgAsset))
+    val (p1, bgClip) = TimelineEngine.addAssetToTimeline(p, videoAsset, preferredTrackId = "v1")
+    p = TimelineEngine.addTrack(p1, TrackType.VIDEO)
+    val topTrackId = p.activeSequence.tracks.filter { it.type == TrackType.VIDEO }.maxBy { it.index }.id
+    val (p2, fgClip) = TimelineEngine.addAssetToTimeline(p, imgAsset, preferredTrackId = topTrackId)
+    p = p2
+
+    // Move bgClip X=40, scale=1.5; parent fgClip to bgClip with local X=10, scale=2.0
+    p = TimelineEngine.updateClip(p, bgClip!!.id) {
+      it.copy(
+        transform = it.transform.copy(positionX = 40f, scale = 1.5f),
+        effects = listOf(
+          com.example.vanta.core.model.ClipEffectItem(
+            id = "fx_global_glow",
+            fxId = "lgt_glow",
+            name = "Glow",
+            category = com.example.vanta.core.model.FxCategory.LIGHTING_ENERGY,
+            intensity = 0.7f,
+            targetScope = com.example.vanta.core.model.EffectTargetScope.ENTIRE_COMPOSITION,
+          ),
+        ),
+      )
+    }
+    p = TimelineEngine.updateClip(p, fgClip!!.id) {
+      it.copy(transform = it.transform.copy(positionX = 10f, scale = 2.0f))
+    }
+    p = TimelineEngine.setClipParent(p, fgClip.id, bgClip.id)
+
+    val stack = TimelineEngine.evaluateActiveVisualStack(p, Timebase.secondsToTicks(0.5))
+    assertEquals(2, stack.size)
+    assertEquals(bgClip.id, stack[0].clip.id)
+    assertEquals(fgClip.id, stack[1].clip.id)
+    // Inherited positionX = 40 + 10 = 50, scale = 1.5 * 2.0 = 3.0
+    assertEquals(50f, stack[1].transform.positionX, 0.01f)
+    assertEquals(3.0f, stack[1].transform.scale, 0.01f)
+    // Shared composition FX should propagate onto fgClip
+    assertTrue(stack[1].clip.effects.any { it.fxId == "lgt_glow" })
+
+    // Reorder overlay track behind v1 -> visual stack order reverses cleanly
+    p = TimelineEngine.sendTrackToBack(p, topTrackId)
+    val reorderedStack = TimelineEngine.evaluateActiveVisualStack(p, Timebase.secondsToTicks(0.5))
+    assertEquals(fgClip.id, reorderedStack[0].clip.id)
+    assertEquals(bgClip.id, reorderedStack[1].clip.id)
+  }
+
+  @Test
+  fun `audio volume keyframes evaluate identically through VantaAudioDspEngine and serializer preserves new fields`() {
+    val asset = sampleVideoAsset(durationSec = 4.0)
+    var (proj, clip) = TimelineEngine.addAssetToTimeline(
+      VantaProject.createNew().copy(mediaPool = listOf(asset)),
+      asset,
+    )
+    proj = TimelineEngine.upsertKeyframe(proj, clip!!.id, KeyframedProperty.AUDIO_VOLUME, 0L, -12f)
+    proj = TimelineEngine.upsertKeyframe(proj, clip.id, KeyframedProperty.AUDIO_VOLUME, Timebase.secondsToTicks(2.0), 0f)
+    val evaluatedClip = proj.activeSequence.tracks.flatMap { it.clips }.first { it.id == clip.id }
+
+    val gainAtStart = com.example.vanta.engine.audio.VantaAudioDspEngine.evaluateEffectiveGainLinear(
+      clip = evaluatedClip,
+      relTick = 0L,
+      timelineMs = 0L,
+      speechSegments = emptyList(),
+    )
+    val gainAtEnd = com.example.vanta.engine.audio.VantaAudioDspEngine.evaluateEffectiveGainLinear(
+      clip = evaluatedClip,
+      relTick = Timebase.secondsToTicks(2.0),
+      timelineMs = 2000L,
+      speechSegments = emptyList(),
+    )
+    assertTrue("Start gain ($gainAtStart) at -12dB should be much quieter than 0dB ($gainAtEnd)", gainAtStart < 0.35f && gainAtEnd > 0.95f)
+  }
 }

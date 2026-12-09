@@ -32,6 +32,16 @@ data class CameraRigSettings(
   val focalLengthMm: Float = 35f,    // 14 .. 135 mm
   val dofBlur: Float = 0f,           // 0 .. 1
   val motionPathCurvature: Float = 0f,
+  // Distinct 2.5D Depth Parallax Layer Separation controls
+  val depthParallaxEnabled: Boolean = false,
+  val depthParallaxStrength: Float = 0.45f,
+  val depthForegroundLayer: Boolean = false,
+  // Distinct Real 3D Geometry Layer controls
+  val geometry3dEnabled: Boolean = false,
+  val shadowEnabled3d: Boolean = false,
+  val reflectionEnabled3d: Boolean = false,
+  val reflectionOpacity3d: Float = 0.35f,
+  val text3dExtrude: Float = 0f,
 )
 
 // --- 5. VANTA VELOCITY ENGINE ---
@@ -133,13 +143,21 @@ enum class ExportCodec(val label: String, val mimeType: String) {
   H265("H.265 / HEVC", "video/hevc"),
 }
 
+enum class ExportFormat(val label: String) {
+  VIDEO("Video"),
+  GIF("GIF"),
+}
+
 data class ExportConfig(
   val width: Int = 1920,
   val height: Int = 1080,
   val fps: Int = 60,
   val codec: ExportCodec = ExportCodec.H264,
-  val bitrateMbps: Int = 18,
+  val bitrateMbps: Int = 10,
   val hdrEnabled: Boolean = false,
+  val format: ExportFormat = ExportFormat.VIDEO,
+  val qualityEnhanceEnabled: Boolean = false,
+  val includeWatermark: Boolean = false,
 )
 
 // --- 11 & 12. VANTA FX CATALOGUE ---
@@ -153,6 +171,36 @@ enum class FxCategory(val label: String) {
   TRANSITIONS("Transitions"),
 }
 
+enum class FxLibraryCategory(val label: String) {
+  ANIME("Anime Effects"),
+  DISTORTION("Distortion"),
+  GLITCH("Glitch"),
+  MOTION_BLUR("Motion Blur"),
+  CAMERA("Camera Effects"),
+  LIGHTING("Lighting"),
+  GLOW_BLOOM("Glow & Bloom"),
+  SHOCKWAVES("Shockwaves"),
+  RIPPLE("Ripple"),
+  PARTICLES("Particles"),
+  SMOKE_FOG("Smoke & Fog"),
+  FIRE_SPARKS("Fire & Sparks"),
+  LIGHTNING("Lightning"),
+  FLASH("Flash Effects"),
+  CINEMATIC("Cinematic Effects"),
+  COLOUR("Colour Effects"),
+  BLUR("Blur"),
+  TEXTURE("Texture"),
+  LENS("Lens Effects"),
+}
+
+enum class EffectTargetScope(val label: String) {
+  SINGLE_LAYER("Single Layer"),
+  MULTI_SELECTED("Selected Layers"),
+  GROUP("Layer Group"),
+  ADJUSTMENT_LAYER("Adjustment Layer"),
+  ENTIRE_COMPOSITION("Entire Composition"),
+}
+
 data class ClipEffectItem(
   val id: String = UUID.randomUUID().toString(),
   val fxId: String,
@@ -163,6 +211,12 @@ data class ClipEffectItem(
   val blendMode: BlendMode = BlendMode.NORMAL,
   val isEnabled: Boolean = true,
   val sourceNodeId: String? = null,
+  val targetScope: EffectTargetScope = EffectTargetScope.SINGLE_LAYER,
+  val targetClipIds: List<String> = emptyList(),
+  val targetGroupId: String? = null,
+  val maskEnabled: Boolean = false,
+  val maskInverted: Boolean = false,
+  val maskFeather: Float = 0.2f,
+  val secondaryParam: Float = 0.5f,
 )
-
 

@@ -157,6 +157,93 @@ fun CameraRigPanel(
         }
       }
     }
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      // Explicit 2.5D Depth Parallax Section
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .clip(RoundedCornerShape(10.dp))
+          .background(VantaColors.StudioCanvas)
+          .border(1.dp, if (rig.depthParallaxEnabled) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+          .padding(8.dp)
+          .testTag("camera_25d_parallax_card"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("2.5D DEPTH PARALLAX", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+          Switch(
+            checked = rig.depthParallaxEnabled,
+            onCheckedChange = { on -> onUpdateRig { it.copy(depthParallaxEnabled = on) } },
+            colors = SwitchDefaults.colors(checkedTrackColor = VantaColors.AccentBlue),
+          )
+        }
+        Text(
+          text = "Offsets foreground & backdrop depth planes",
+          style = MaterialTheme.typography.labelSmall,
+          color = VantaColors.SilverMuted,
+        )
+        CompactSlider("Parallax", "${(rig.depthParallaxStrength * 100).toInt()}%", rig.depthParallaxStrength, 0f..1.5f) { v ->
+          onUpdateRig { it.copy(depthParallaxEnabled = true, depthParallaxStrength = v) }
+        }
+        StudioChoiceChip(
+          label = if (rig.depthForegroundLayer) "Foreground Plane" else "Background Plane",
+          selected = rig.depthForegroundLayer,
+        ) {
+          onUpdateRig { it.copy(depthParallaxEnabled = true, depthForegroundLayer = !it.depthForegroundLayer) }
+        }
+      }
+
+      // Explicit 3D Geometry & Reflections Section
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .clip(RoundedCornerShape(10.dp))
+          .background(VantaColors.StudioCanvas)
+          .border(1.dp, if (rig.geometry3dEnabled) VantaColors.AccentBlue else VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
+          .padding(8.dp)
+          .testTag("camera_3d_geometry_card"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("3D GEOMETRY & SHADOWS", style = VantaMonoSmallStyle, color = VantaColors.AccentBlue)
+          Switch(
+            checked = rig.geometry3dEnabled,
+            onCheckedChange = { on -> onUpdateRig { it.copy(geometry3dEnabled = on) } },
+            colors = SwitchDefaults.colors(checkedTrackColor = VantaColors.AccentBlue),
+          )
+        }
+        Text(
+          text = "Full 3D rotation, shadows, reflections & extrude",
+          style = MaterialTheme.typography.labelSmall,
+          color = VantaColors.SilverMuted,
+        )
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          StudioChoiceChip("3D Shadow", rig.shadowEnabled3d) {
+            onUpdateRig { it.copy(geometry3dEnabled = true, shadowEnabled3d = !it.shadowEnabled3d) }
+          }
+          StudioChoiceChip("Floor Reflect", rig.reflectionEnabled3d) {
+            onUpdateRig { it.copy(geometry3dEnabled = true, reflectionEnabled3d = !it.reflectionEnabled3d) }
+          }
+        }
+        if (rig.reflectionEnabled3d) {
+          CompactSlider("Reflect Opacity", "${(rig.reflectionOpacity3d * 100).toInt()}%", rig.reflectionOpacity3d, 0.05f..0.9f) { v ->
+            onUpdateRig { it.copy(reflectionOpacity3d = v) }
+          }
+        }
+        CompactSlider("3D Text Extrude", "%.1fx".format(rig.text3dExtrude), rig.text3dExtrude, 0f..1f) { v ->
+          onUpdateRig { it.copy(geometry3dEnabled = true, text3dExtrude = v) }
+        }
+      }
+    }
   }
 }
 

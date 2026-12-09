@@ -48,7 +48,14 @@ object VantaMedia3EffectPipeline {
       it.property == KeyframedProperty.POSITION_X ||
         it.property == KeyframedProperty.POSITION_Y ||
         it.property == KeyframedProperty.SCALE ||
-        it.property == KeyframedProperty.ROTATION
+        it.property == KeyframedProperty.ROTATION ||
+        it.property == KeyframedProperty.CAMERA_PAN_X ||
+        it.property == KeyframedProperty.CAMERA_PAN_Y ||
+        it.property == KeyframedProperty.CAMERA_ZOOM ||
+        it.property == KeyframedProperty.CAMERA_ROLL ||
+        it.property == KeyframedProperty.CAMERA_PITCH ||
+        it.property == KeyframedProperty.CAMERA_YAW ||
+        it.property == KeyframedProperty.EFFECT_INTENSITY
     }
     val hasMotionNodes = clip.nodeGraph.nodes.any {
       !it.isBypassed && it.type != CompositorNodeType.FOOTAGE_INPUT && it.type != CompositorNodeType.OUTPUT
@@ -83,7 +90,15 @@ object VantaMedia3EffectPipeline {
     val kfScale = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.SCALE, timelineTick)
     val kfRot = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.ROTATION, timelineTick)
 
-    val cam = CameraEngine.evaluate(clip.camera, t, clip.speed)
+    val effectiveCamera = clip.camera.copy(
+      panX = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CAMERA_PAN_X, timelineTick),
+      panY = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CAMERA_PAN_Y, timelineTick),
+      zoom = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CAMERA_ZOOM, timelineTick),
+      rollDeg = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CAMERA_ROLL, timelineTick),
+      pitchXDeg = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CAMERA_PITCH, timelineTick),
+      yawYDeg = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.CAMERA_YAW, timelineTick),
+    )
+    val cam = CameraEngine.evaluate(effectiveCamera, t, clip.speed)
     val nodeFrame = NodeMotionEvaluator.evaluate(clip.nodeGraph, t)
     val animeFrame = TikTokAnimeEngine.evaluateAnimeFrame(clip, t)
     val creativeFrame = CreativeFxEngine.evaluate(clip, t)

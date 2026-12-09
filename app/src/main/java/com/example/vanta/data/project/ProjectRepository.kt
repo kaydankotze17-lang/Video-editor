@@ -17,6 +17,7 @@ data class SavedProjectSummary(
   val fpsLabel: String,
   val durationTicks: Long,
   val filePath: String,
+  val thumbnailPath: String? = null,
 )
 
 data class InitialLoadResult(
@@ -130,6 +131,9 @@ class ProjectRepository(context: Context) {
         runCatching {
           val proj = VantaProjectSerializer.fromJsonString(file.readText())
           val activeSeq = proj.activeSequence
+          val firstVisual = proj.mediaPool.firstOrNull {
+            it.type != com.example.vanta.core.model.MediaType.AUDIO
+          }
           SavedProjectSummary(
             id = proj.id,
             name = proj.name,
@@ -141,6 +145,7 @@ class ProjectRepository(context: Context) {
             fpsLabel = activeSeq.frameRate.label,
             durationTicks = activeSeq.durationTicks,
             filePath = file.absolutePath,
+            thumbnailPath = firstVisual?.thumbnailPath ?: firstVisual?.uriString,
           )
         }.getOrNull()
       }
