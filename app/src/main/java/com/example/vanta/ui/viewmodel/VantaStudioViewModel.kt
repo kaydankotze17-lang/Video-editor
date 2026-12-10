@@ -25,6 +25,13 @@ import com.example.vanta.core.model.InterpolationMode
 import com.example.vanta.core.model.KeyframedProperty
 import com.example.vanta.core.model.MediaAsset
 import com.example.vanta.core.model.MediaType
+import com.example.vanta.core.model.ExportLicenceAuditResult
+import com.example.vanta.core.model.MusicEnergy
+import com.example.vanta.core.model.MusicGenre
+import com.example.vanta.core.model.MusicMood
+import com.example.vanta.core.model.MusicSubmissionStatus
+import com.example.vanta.core.model.MusicTrackView
+import com.example.vanta.core.model.ProjectAudioLicenseInfo
 import com.example.vanta.core.model.NodeCompositorGraph
 import com.example.vanta.core.model.NodeConnection
 import com.example.vanta.core.model.NodeGraphPreset
@@ -45,10 +52,18 @@ import com.example.vanta.core.model.VelocityProfile
 import com.example.vanta.core.model.WorkspaceMode
 import com.example.vanta.core.time.RationalRate
 import com.example.vanta.core.time.Timebase
+import com.example.vanta.data.audio.MusicPreviewPlayerController
+import com.example.vanta.data.audio.ValidatedSubmissionMedia
 import com.example.vanta.data.audio.VantaAudioCategory
 import com.example.vanta.data.audio.VantaAudioLibrary
 import com.example.vanta.data.audio.VantaLibraryTrack
 import com.example.vanta.data.device.DeviceCapabilityDetector
+import com.example.vanta.data.firebase.CopyrightComplaintDoc
+import com.example.vanta.data.firebase.MusicArtistProfileDoc
+import com.example.vanta.data.firebase.MusicAuditLogDoc
+import com.example.vanta.data.firebase.MusicNotificationDoc
+import com.example.vanta.data.firebase.MusicSubmissionDoc
+import com.example.vanta.data.firebase.MusicTrackDoc
 import com.example.vanta.data.media.MediaInspector
 import com.example.vanta.data.nodes.NodePresetRepository
 import com.example.vanta.data.project.ProjectRepository
@@ -218,8 +233,25 @@ data class VantaStudioUiState(
   val audioStudioIsRecording: Boolean = false,
   val audioStudioMicLevel: Float = 0f,
   val favoriteStockClipIds: Set<String> = emptySet(),
+  val publishedMusicTracks: List<MusicTrackView> = emptyList(),
+  val artistProfiles: List<MusicArtistProfileDoc> = emptyList(),
+  val myMusicSubmissions: List<MusicSubmissionDoc> = emptyList(),
+  val adminMusicSubmissions: List<MusicSubmissionDoc> = emptyList(),
+  val adminCopyrightComplaints: List<CopyrightComplaintDoc> = emptyList(),
+  val musicAuditLogs: List<MusicAuditLogDoc> = emptyList(),
+  val musicNotifications: List<MusicNotificationDoc> = emptyList(),
+  val recentlyPlayedMusicIds: List<String> = emptyList(),
+  val validatedAudioPick: ValidatedSubmissionMedia? = null,
+  val validatedAudioUriString: String? = null,
+  val validatedCoverPick: ValidatedSubmissionMedia? = null,
+  val validatedCoverUriString: String? = null,
+  val isSubmittingMusic: Boolean = false,
+  val musicPortalStatusMessage: String? = null,
   val pro: VantaProState = VantaProState(),
 ) {
+  val isMusicAdmin: Boolean
+    get() = pro.authState.email?.equals("kaydankotze17@gmail.com", ignoreCase = true) == true
+
   val primarySelectedClip: TimelineClip?
     get() {
       val allClips = project.activeSequence.tracks.flatMap { it.clips }
@@ -258,6 +290,9 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   }
   val audioStudioEngine = com.example.vanta.engine.audio.VantaAudioStudioEngine(application)
   val playbackController = VantaPlaybackController(application)
+  val musicPlayer = MusicPreviewPlayerController(application, viewModelScope) { track ->
+    onMusicPreviewPlaybackStarted(track)
+  }
 
   private val _uiState = MutableStateFlow(
     VantaStudioUiState(audioCatalog = audioLibrary.builtInCatalog),
@@ -270,6 +305,10 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   private var playbackJob: Job? = null
   private var autosaveJob: Job? = null
   private var reverseBuildJob: Job? = null
+  private var musicUserObserversJob: Job? = null
+  private var musicAdminObserversJob: Job? = null
+  private var observedMusicUid: String? = null
+  private var observedMusicAdminUid: String? = null
 
   val proController: VantaProExtensionController = VantaProExtensionController(
     app = application,
@@ -326,6 +365,15 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         val savedCommunities = runCatching {
           studioPrefs.getStringSet("nerd_motion_joined_communities", setOf("grp_anime", "grp_amv"))?.toSet()
         }.getOrNull() ?: setOf("grp_anime", "grp_amv")
+        val savedFavoriteAudioIds = runCatching {
+          studioPrefs.getStringSet("nerd_motion_favorite_audio_ids", emptySet())?.toSet()
+        }.getOrNull() ?: emptySet()
+        val savedRecentAudioIds = runCatching {
+          studioPrefs.getString("nerd_motion_recent_audio_ids", "")
+            ?.split("|")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+        }.getOrDefault(emptyList())
         _uiState.update {
           it.copy(
             isLoading = false,
@@ -334,6 +382,8 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
             themeMode = savedThemeMode,
             difficultyMode = savedDifficultyMode,
             joinedCommunityIds = savedCommunities,
+            favoriteAudioIds = savedFavoriteAudioIds,
+            recentlyPlayedMusicIds = savedRecentAudioIds,
             project = initial.project,
             playheadTicks = initial.project.playheadTicks,
             previewResolution = caps.maxRecommendedPreviewResolution,
@@ -393,6 +443,7 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(audioStudioMicLevel = lvl) }
       }
     }
+    startMusicHubObservers()
   }
 
   val videoPlayer: Player
@@ -669,16 +720,107 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     syncPlayerToCurrentPlayhead(forceSeek = true)
   }
 
-  // --- Built-in Audio & SFX Library ---
+  // --- Music Library, Artist Portal, Licensing & Admin Moderation ---
 
   fun setAudioCategoryFilter(category: VantaAudioCategory) {
     _uiState.update { it.copy(audioCategoryFilter = category) }
   }
 
   fun toggleAudioFavorite(trackId: String) {
-    _uiState.update { s ->
-      val next = if (trackId in s.favoriteAudioIds) s.favoriteAudioIds - trackId else s.favoriteAudioIds + trackId
-      s.copy(favoriteAudioIds = next)
+    val wasFavorite = trackId in _uiState.value.favoriteAudioIds
+    val nextSet = if (wasFavorite) {
+      _uiState.value.favoriteAudioIds - trackId
+    } else {
+      _uiState.value.favoriteAudioIds + trackId
+    }
+    _uiState.update { it.copy(favoriteAudioIds = nextSet) }
+    runCatching {
+      studioPrefs.edit().putStringSet("nerd_motion_favorite_audio_ids", nextSet).apply()
+    }
+    if (!wasFavorite && _uiState.value.pro.authState.isSignedIn &&
+      _uiState.value.publishedMusicTracks.any { it.trackId == trackId }
+    ) {
+      viewModelScope.launch {
+        runCatching { proController.firestoreRepo.recordTrackUsage(trackId, "FAVORITE") }
+      }
+    }
+  }
+
+  private fun onMusicPreviewPlaybackStarted(track: MusicTrackView) {
+    val updatedRecent = (listOf(track.trackId) + _uiState.value.recentlyPlayedMusicIds)
+      .distinct()
+      .take(40)
+    _uiState.update { it.copy(recentlyPlayedMusicIds = updatedRecent) }
+    runCatching {
+      studioPrefs.edit().putString("nerd_motion_recent_audio_ids", updatedRecent.joinToString("|")).apply()
+    }
+    if (_uiState.value.pro.authState.isSignedIn && track.trackId.isNotBlank()) {
+      viewModelScope.launch {
+        runCatching { proController.firestoreRepo.recordTrackUsage(track.trackId, "PLAY") }
+      }
+    }
+  }
+
+  fun previewMusicTrack(track: MusicTrackView) {
+    pausePlayback()
+    musicPlayer.playTrack(track)
+  }
+
+  fun toggleMusicPreviewPlayPause() {
+    musicPlayer.togglePlayPause()
+  }
+
+  fun seekMusicPreview(positionMs: Long) {
+    musicPlayer.seekTo(positionMs)
+  }
+
+  fun setMusicPreviewVolume(volume: Float) {
+    musicPlayer.setVolume(volume)
+  }
+
+  fun stopMusicPreview() {
+    musicPlayer.stop()
+  }
+
+  fun addApprovedMusicTrackToTimeline(track: MusicTrackView) {
+    if (track.status != MusicSubmissionStatus.APPROVED || !track.nerdMotionExportAllowed) {
+      _uiState.update { it.copy(statusMessage = "'${track.title}' is not permitted for timeline export.") }
+      return
+    }
+    if (track.expiresAtEpochMs != null && track.expiresAtEpochMs < System.currentTimeMillis()) {
+      _uiState.update { it.copy(statusMessage = "Licence for '${track.title}' has expired.") }
+      return
+    }
+    viewModelScope.launch {
+      musicPlayer.stop()
+      val result = audioLibrary.materializeApprovedMusicTrack(track)
+      result.onSuccess { asset ->
+        val licenceInfo = track.toProjectLicense(asset.id)
+        mutateProject("Add Music: ${track.title}") { proj ->
+          val pool = if (proj.mediaPool.any { it.id == asset.id }) proj.mediaPool else proj.mediaPool + asset
+          val nextLicenses = proj.audioTrackLicenses + (asset.id to licenceInfo)
+          val (updated, _) = TimelineEngine.addAssetToTimeline(
+            proj.copy(mediaPool = pool, audioTrackLicenses = nextLicenses),
+            asset,
+            atTick = _uiState.value.playheadTicks,
+          )
+          updated
+        }
+        if (_uiState.value.pro.authState.isSignedIn) {
+          runCatching { proController.firestoreRepo.recordTrackUsage(track.trackId, "USE") }
+        }
+        _uiState.update {
+          it.copy(
+            bottomPane = BottomDockPane.TIMELINE,
+            statusMessage = "Added '${track.title}' by ${track.artistName} to timeline",
+          )
+        }
+        syncPlayerToCurrentPlayhead(forceSeek = true)
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(statusMessage = err.localizedMessage ?: "Failed to add '${track.title}' to timeline")
+        }
+      }
     }
   }
 
@@ -702,6 +844,521 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       }
       syncPlayerToCurrentPlayhead(forceSeek = true)
     }
+  }
+
+  fun signInForMusicHub(activityContext: Context) {
+    viewModelScope.launch {
+      val res = proController.authManager.signInWithGoogle(activityContext)
+      res.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            musicPortalStatusMessage = err.localizedMessage ?: "Google Sign-In unavailable",
+            statusMessage = err.localizedMessage ?: "Google Sign-In unavailable",
+          )
+        }
+      }
+    }
+  }
+
+  fun signOutMusicHub() {
+    viewModelScope.launch {
+      proController.authManager.signOut()
+      _uiState.update {
+        it.copy(
+          myMusicSubmissions = emptyList(),
+          adminMusicSubmissions = emptyList(),
+          adminCopyrightComplaints = emptyList(),
+          musicAuditLogs = emptyList(),
+          musicNotifications = emptyList(),
+        )
+      }
+    }
+  }
+
+  fun validateSubmissionAudioFile(uri: Uri) {
+    viewModelScope.launch {
+      val validated = audioLibrary.validateAudioSubmissionUri(uri)
+      if (validated.isValid) {
+        runCatching {
+          getApplication<Application>().contentResolver.takePersistableUriPermission(
+            uri,
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
+        _uiState.update {
+          it.copy(
+            validatedAudioPick = validated,
+            validatedAudioUriString = uri.toString(),
+            musicPortalStatusMessage = "Audio ready: ${validated.displayName}",
+          )
+        }
+      } else {
+        _uiState.update {
+          it.copy(
+            validatedAudioPick = validated,
+            validatedAudioUriString = null,
+            musicPortalStatusMessage = validated.errorMessage ?: "Invalid audio file",
+          )
+        }
+      }
+    }
+  }
+
+  fun validateSubmissionCoverFile(uri: Uri) {
+    viewModelScope.launch {
+      val validated = audioLibrary.validateCoverImageUri(uri)
+      if (validated.isValid) {
+        _uiState.update {
+          it.copy(
+            validatedCoverPick = validated,
+            validatedCoverUriString = uri.toString(),
+            musicPortalStatusMessage = "Cover art selected: ${validated.displayName}",
+          )
+        }
+      } else {
+        _uiState.update {
+          it.copy(
+            validatedCoverPick = validated,
+            validatedCoverUriString = null,
+            musicPortalStatusMessage = validated.errorMessage ?: "Invalid cover image",
+          )
+        }
+      }
+    }
+  }
+
+  fun clearSubmissionPickedFiles() {
+    _uiState.update {
+      it.copy(
+        validatedAudioPick = null,
+        validatedAudioUriString = null,
+        validatedCoverPick = null,
+        validatedCoverUriString = null,
+        musicPortalStatusMessage = null,
+      )
+    }
+  }
+
+  fun clearMusicPortalStatusMessage() {
+    _uiState.update { it.copy(musicPortalStatusMessage = null) }
+  }
+
+  fun saveArtistProfile(
+    artistName: String,
+    bio: String,
+    avatarUrl: String?,
+    socialLinks: List<String>,
+    genres: List<String>,
+  ) {
+    val uid = _uiState.value.pro.authState.uid
+    if (uid.isNullOrBlank()) {
+      _uiState.update { it.copy(musicPortalStatusMessage = "Sign in with Google to save your artist profile.") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSubmittingMusic = true) }
+      val result = proController.firestoreRepo.upsertMusicArtistProfile(
+        uid = uid,
+        artistName = artistName,
+        bio = bio,
+        avatarUrl = avatarUrl,
+        socialLinks = socialLinks,
+        genres = genres,
+      )
+      result.onSuccess {
+        _uiState.update {
+          it.copy(
+            isSubmittingMusic = false,
+            musicPortalStatusMessage = "Artist profile saved.",
+            statusMessage = "Artist profile saved",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isSubmittingMusic = false,
+            musicPortalStatusMessage = err.localizedMessage ?: "Failed to save artist profile.",
+          )
+        }
+      }
+    }
+  }
+
+  fun submitOrResubmitMusic(
+    artistName: String,
+    producerName: String,
+    title: String,
+    audioSourceUri: String,
+    audioFileName: String,
+    audioFileSizeBytes: Long,
+    coverArtUri: String?,
+    genre: MusicGenre,
+    subgenre: String,
+    tags: List<String>,
+    mood: MusicMood,
+    energy: MusicEnergy,
+    bpm: Int?,
+    durationMs: Long,
+    description: String,
+    contactInfo: String,
+    personalNonCommercialAllowed: Boolean,
+    commercialAllowed: Boolean,
+    nerdMotionExportAllowed: Boolean,
+    externalPlatformNotes: String,
+    attributionRequired: Boolean,
+    attributionText: String,
+    ownsOrControlsRights: Boolean,
+    existingSubmissionId: String? = null,
+  ) {
+    val uid = _uiState.value.pro.authState.uid
+    if (uid.isNullOrBlank()) {
+      _uiState.update { it.copy(musicPortalStatusMessage = "Sign in with Google to submit music.") }
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSubmittingMusic = true, musicPortalStatusMessage = null) }
+      val result = proController.firestoreRepo.submitMusicTrack(
+        submitterUid = uid,
+        artistName = artistName,
+        producerName = producerName,
+        title = title,
+        audioSourceUri = audioSourceUri,
+        audioFileName = audioFileName,
+        audioFileSizeBytes = audioFileSizeBytes,
+        coverArtUri = coverArtUri,
+        genre = genre.label,
+        subgenre = subgenre,
+        tags = tags,
+        mood = mood.label,
+        energy = energy.label,
+        bpm = bpm,
+        durationMs = durationMs,
+        description = description,
+        contactInfo = contactInfo,
+        personalNonCommercialAllowed = personalNonCommercialAllowed,
+        commercialAllowed = commercialAllowed,
+        nerdMotionExportAllowed = nerdMotionExportAllowed,
+        externalPlatformNotes = externalPlatformNotes,
+        attributionRequired = attributionRequired,
+        attributionText = attributionText,
+        ownsOrControlsRights = ownsOrControlsRights,
+        existingSubmissionId = existingSubmissionId,
+      )
+      result.onSuccess {
+        _uiState.update {
+          it.copy(
+            isSubmittingMusic = false,
+            validatedAudioPick = null,
+            validatedAudioUriString = null,
+            validatedCoverPick = null,
+            validatedCoverUriString = null,
+            musicPortalStatusMessage = "Submission received. Copyright remains with you while under review.",
+            statusMessage = "Music submission sent for review",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isSubmittingMusic = false,
+            musicPortalStatusMessage = err.localizedMessage ?: "Submission failed.",
+          )
+        }
+      }
+    }
+  }
+
+  fun submitCopyrightComplaint(
+    track: MusicTrackView,
+    claimantName: String,
+    claimantEmail: String,
+    reason: String,
+    evidenceDetails: String,
+  ) {
+    val uid = _uiState.value.pro.authState.uid
+    if (uid.isNullOrBlank()) {
+      _uiState.update { it.copy(statusMessage = "Sign in with Google to submit a formal takedown or contact nerds.team11@gmail.com.") }
+      return
+    }
+    viewModelScope.launch {
+      val result = proController.firestoreRepo.submitCopyrightComplaint(
+        reporterUid = uid,
+        claimantName = claimantName,
+        claimantEmail = claimantEmail,
+        trackId = track.trackId,
+        trackTitle = track.title,
+        uploaderUid = track.artistId,
+        reason = reason,
+        evidenceDetails = evidenceDetails,
+      )
+      result.onSuccess {
+        _uiState.update {
+          it.copy(
+            statusMessage = "Copyright report logged. Support: nerds.team11@gmail.com",
+            musicPortalStatusMessage = "Copyright complaint sent to moderation and uploader.",
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(statusMessage = err.localizedMessage ?: "Failed to submit copyright report.")
+        }
+      }
+    }
+  }
+
+  fun markMusicNotificationRead(notifId: String) {
+    val uid = _uiState.value.pro.authState.uid ?: return
+    viewModelScope.launch {
+      runCatching { proController.firestoreRepo.markMusicNotificationRead(uid, notifId) }
+    }
+  }
+
+  fun reviewSubmissionAsAdmin(
+    submission: MusicSubmissionDoc,
+    newStatus: MusicSubmissionStatus,
+    reviewerNotes: String,
+    editorsPick: Boolean,
+    discoveryCollections: List<String>,
+  ) {
+    val auth = _uiState.value.pro.authState
+    val uid = auth.uid ?: return
+    val email = auth.email ?: return
+    if (!email.equals("kaydankotze17@gmail.com", ignoreCase = true)) return
+    viewModelScope.launch {
+      val res = proController.firestoreRepo.reviewMusicSubmission(
+        adminUid = uid,
+        adminEmail = email,
+        submission = submission,
+        newStatus = newStatus.name,
+        reviewerNotes = reviewerNotes,
+        editorsPick = editorsPick,
+        discoveryCollections = discoveryCollections,
+      )
+      res.onSuccess {
+        _uiState.update { it.copy(musicPortalStatusMessage = "Submission '${submission.title}' marked ${newStatus.label}.") }
+      }.onFailure { err ->
+        _uiState.update { it.copy(musicPortalStatusMessage = err.localizedMessage ?: "Review action failed.") }
+      }
+    }
+  }
+
+  fun updateTrackMetadataAsAdmin(
+    trackId: String,
+    updates: Map<String, Any?>,
+    auditAction: String,
+    auditDetails: String,
+  ) {
+    val auth = _uiState.value.pro.authState
+    val uid = auth.uid ?: return
+    val email = auth.email ?: return
+    if (!email.equals("kaydankotze17@gmail.com", ignoreCase = true)) return
+    viewModelScope.launch {
+      val res = proController.firestoreRepo.adminUpdateTrackAndAudit(
+        adminUid = uid,
+        adminEmail = email,
+        trackId = trackId,
+        updates = updates,
+        auditAction = auditAction,
+        auditDetails = auditDetails,
+      )
+      res.onSuccess {
+        _uiState.update { it.copy(musicPortalStatusMessage = "Track updated ($auditAction).") }
+      }.onFailure { err ->
+        _uiState.update { it.copy(musicPortalStatusMessage = err.localizedMessage ?: "Track update failed.") }
+      }
+    }
+  }
+
+  fun setArtistModerationAsAdmin(artistUid: String, verified: Boolean, suspended: Boolean) {
+    val auth = _uiState.value.pro.authState
+    val uid = auth.uid ?: return
+    val email = auth.email ?: return
+    if (!email.equals("kaydankotze17@gmail.com", ignoreCase = true)) return
+    viewModelScope.launch {
+      val res = proController.firestoreRepo.adminSetArtistModeration(
+        adminUid = uid,
+        adminEmail = email,
+        artistUid = artistUid,
+        verified = verified,
+        suspended = suspended,
+      )
+      res.onSuccess {
+        _uiState.update { it.copy(musicPortalStatusMessage = "Artist moderation updated.") }
+      }.onFailure { err ->
+        _uiState.update { it.copy(musicPortalStatusMessage = err.localizedMessage ?: "Artist moderation failed.") }
+      }
+    }
+  }
+
+  fun resolveCopyrightComplaintAsAdmin(
+    complaint: CopyrightComplaintDoc,
+    takedownTrack: Boolean,
+    resolutionNote: String,
+  ) {
+    val auth = _uiState.value.pro.authState
+    val uid = auth.uid ?: return
+    val email = auth.email ?: return
+    if (!email.equals("kaydankotze17@gmail.com", ignoreCase = true)) return
+    viewModelScope.launch {
+      val res = proController.firestoreRepo.adminResolveCopyrightComplaint(
+        adminUid = uid,
+        adminEmail = email,
+        complaint = complaint,
+        takedownTrack = takedownTrack,
+        resolutionNote = resolutionNote,
+      )
+      res.onSuccess {
+        _uiState.update {
+          it.copy(
+            musicPortalStatusMessage = if (takedownTrack) {
+              "Track '${complaint.trackTitle}' removed & uploader notified."
+            } else {
+              "Copyright complaint dismissed."
+            },
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update { it.copy(musicPortalStatusMessage = err.localizedMessage ?: "Complaint resolution failed.") }
+      }
+    }
+  }
+
+  private fun startMusicHubObservers() {
+    val repo = proController.firestoreRepo
+    viewModelScope.launch {
+      runCatching {
+        repo.observeApprovedMusicTracks().collect { docs ->
+          val views = docs.map { it.toMusicTrackView() }
+          _uiState.update { it.copy(publishedMusicTracks = views) }
+        }
+      }
+    }
+    viewModelScope.launch {
+      runCatching {
+        repo.observeMusicArtistProfiles().collect { profiles ->
+          _uiState.update { it.copy(artistProfiles = profiles) }
+        }
+      }
+    }
+    viewModelScope.launch {
+      runCatching {
+        proController.authManager.authState.collect { auth ->
+          val uid = auth.uid
+          if (uid.isNullOrBlank()) {
+            observedMusicUid = null
+            observedMusicAdminUid = null
+            musicUserObserversJob?.cancel()
+            musicAdminObserversJob?.cancel()
+            _uiState.update {
+              it.copy(
+                myMusicSubmissions = emptyList(),
+                musicNotifications = emptyList(),
+                adminMusicSubmissions = emptyList(),
+                adminCopyrightComplaints = emptyList(),
+                musicAuditLogs = emptyList(),
+              )
+            }
+          } else {
+            if (observedMusicUid != uid) {
+              observedMusicUid = uid
+              musicUserObserversJob?.cancel()
+              musicUserObserversJob = viewModelScope.launch {
+                launch {
+                  runCatching {
+                    repo.observeMyMusicSubmissions(uid).collect { subs ->
+                      _uiState.update { it.copy(myMusicSubmissions = subs) }
+                    }
+                  }
+                }
+                launch {
+                  runCatching {
+                    repo.observeUserMusicNotifications(uid).collect { notifs ->
+                      _uiState.update { it.copy(musicNotifications = notifs) }
+                    }
+                  }
+                }
+              }
+            }
+            val isAdmin = auth.email?.equals("kaydankotze17@gmail.com", ignoreCase = true) == true
+            if (isAdmin && observedMusicAdminUid != uid) {
+              observedMusicAdminUid = uid
+              musicAdminObserversJob?.cancel()
+              musicAdminObserversJob = viewModelScope.launch {
+                launch {
+                  runCatching {
+                    repo.observeAllSubmissionsForAdmin().collect { subs ->
+                      _uiState.update { it.copy(adminMusicSubmissions = subs) }
+                    }
+                  }
+                }
+                launch {
+                  runCatching {
+                    repo.observeCopyrightComplaints().collect { list ->
+                      _uiState.update { it.copy(adminCopyrightComplaints = list) }
+                    }
+                  }
+                }
+                launch {
+                  runCatching {
+                    repo.observeMusicAuditLogs().collect { logs ->
+                      _uiState.update { it.copy(musicAuditLogs = logs) }
+                    }
+                  }
+                }
+              }
+            } else if (!isAdmin) {
+              observedMusicAdminUid = null
+              musicAdminObserversJob?.cancel()
+              _uiState.update {
+                it.copy(
+                  adminMusicSubmissions = emptyList(),
+                  adminCopyrightComplaints = emptyList(),
+                  musicAuditLogs = emptyList(),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun MusicTrackDoc.toMusicTrackView(): MusicTrackView {
+    val parsedGenre = MusicGenre.fromKey(genre)
+    val parsedMood = MusicMood.fromKey(mood)
+    val parsedEnergy = MusicEnergy.fromKey(energy)
+    val parsedStatus = MusicSubmissionStatus.fromKey(status)
+    return MusicTrackView(
+      trackId = documentId,
+      title = title,
+      artistName = artistName,
+      artistId = artistUid,
+      producerName = producerName,
+      genre = parsedGenre,
+      subgenre = subgenre,
+      tags = tags,
+      mood = parsedMood,
+      energy = parsedEnergy,
+      bpm = bpm,
+      durationMs = durationMs,
+      audioUrl = audioUrl,
+      coverArtUrl = coverArtUrl.orEmpty(),
+      description = description,
+      status = parsedStatus,
+      personalNonCommercialAllowed = personalNonCommercialAllowed,
+      commercialAllowed = commercialAllowed,
+      nerdMotionExportAllowed = nerdMotionExportAllowed,
+      externalPlatformNotes = externalPlatformNotes,
+      attributionRequired = attributionRequired,
+      attributionText = attributionText,
+      licenceSummary = licenceSummary,
+      expiresAtEpochMs = expiresAtEpochMs,
+      editorsPick = editorsPick,
+      discoveryCollections = discoveryCollections,
+      playCount = playCount,
+      usageCount = usageCount,
+      favoriteCount = favoriteCount,
+      publishedAtMs = publishedAt?.toDate()?.time ?: 0L,
+    )
   }
 
   // --- Playback & Transport ---
@@ -1178,6 +1835,74 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
       ?: allClips.first().id
     _uiState.update { it.copy(selectedClipIds = setOf(atPlayhead)) }
     return atPlayhead
+  }
+
+  private var preMonitorGestureSnapshot: VantaProject? = null
+
+  fun beginMonitorTransformGesture() {
+    val current = _uiState.value.project.copy(playheadTicks = _livePlayheadTicks.value)
+    preMonitorGestureSnapshot = current
+  }
+
+  fun updateSelectedTransformByGesture(
+    deltaX: Float,
+    deltaY: Float,
+    scaleFactor: Float,
+    rotationDeltaDeg: Float,
+  ) {
+    val clipId = resolveOrSelectTargetClipId() ?: return
+    val tick = _livePlayheadTicks.value
+    val current = _uiState.value.project
+    val clip = current.activeSequence.tracks.flatMap { it.clips }.firstOrNull { it.id == clipId } ?: return
+    val curX = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.POSITION_X, tick)
+    val curY = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.POSITION_Y, tick)
+    val curScale = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.SCALE, tick)
+    val curRot = TimelineEngine.evaluateBaseKeyframedValue(clip, KeyframedProperty.ROTATION, tick)
+
+    val nextX = (curX + deltaX).coerceIn(-2000f, 2000f)
+    val nextY = (curY + deltaY).coerceIn(-2000f, 2000f)
+    val nextScale = (curScale * scaleFactor).coerceIn(0.1f, 6.0f)
+    val nextRot = (curRot + rotationDeltaDeg).coerceIn(-3600f, 3600f)
+
+    var next = TimelineEngine.updateClip(current, clipId) { c ->
+      c.copy(
+        transform = c.transform.copy(
+          positionX = if (c.keyframes.any { it.property == KeyframedProperty.POSITION_X }) c.transform.positionX else nextX,
+          positionY = if (c.keyframes.any { it.property == KeyframedProperty.POSITION_Y }) c.transform.positionY else nextY,
+          scale = if (c.keyframes.any { it.property == KeyframedProperty.SCALE }) c.transform.scale else nextScale,
+          rotationDeg = if (c.keyframes.any { it.property == KeyframedProperty.ROTATION }) c.transform.rotationDeg else nextRot,
+        ),
+      )
+    }
+    if (clip.keyframes.any { it.property == KeyframedProperty.POSITION_X || it.property == KeyframedProperty.POSITION_Y }) {
+      next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.POSITION_X, tick, nextX)
+      next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.POSITION_Y, tick, nextY)
+    }
+    if (clip.keyframes.any { it.property == KeyframedProperty.SCALE }) {
+      next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.SCALE, tick, nextScale)
+    }
+    if (clip.keyframes.any { it.property == KeyframedProperty.ROTATION }) {
+      next = TimelineEngine.upsertKeyframe(next, clipId, KeyframedProperty.ROTATION, tick, nextRot)
+    }
+    _uiState.update { it.copy(project = next, saveStatus = SaveStatus.UNSAVED) }
+  }
+
+  fun endMonitorTransformGesture() {
+    val before = preMonitorGestureSnapshot
+    preMonitorGestureSnapshot = null
+    val after = _uiState.value.project
+    if (before != null && before != after) {
+      undoRedo.record(before, "Transform Clip")
+      _uiState.update {
+        it.copy(
+          canUndo = undoRedo.canUndo,
+          canRedo = undoRedo.canRedo,
+          undoLabel = undoRedo.undoLabel,
+          redoLabel = undoRedo.redoLabel,
+        )
+      }
+      scheduleAutosave()
+    }
   }
 
   fun updateSelectedTransform(
@@ -2868,6 +3593,25 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
   fun startMp4Export() {
     pausePlayback()
     val state = _uiState.value
+    val audit = VantaAudioLibrary.auditSequenceAudioLicences(
+      project = state.project,
+      liveTracks = state.publishedMusicTracks,
+    )
+    if (!audit.canExport) {
+      val blockerMsg = audit.blockers.firstOrNull()
+        ?: "One or more music tracks are restricted or expired under their current licence."
+      _uiState.update {
+        it.copy(
+          exportProgress = ExportUiProgress(
+            isExporting = false,
+            progressPercent = 0,
+            errorMessage = blockerMsg,
+          ),
+          statusMessage = blockerMsg,
+        )
+      }
+      return
+    }
     exportEngine.startExport(state.project, state.exportConfig, viewModelScope) { progress ->
       _uiState.update { it.copy(exportProgress = progress) }
       if (progress.lastOutputPath != null) {
@@ -3287,7 +4031,10 @@ class VantaStudioViewModel(application: Application) : AndroidViewModel(applicat
     playbackJob?.cancel()
     autosaveJob?.cancel()
     reverseBuildJob?.cancel()
+    musicUserObserversJob?.cancel()
+    musicAdminObserversJob?.cancel()
     exportEngine.cancelExport()
+    musicPlayer.release()
     audioStudioEngine.shutdown()
     playbackController.release()
     super.onCleared()

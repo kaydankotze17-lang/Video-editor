@@ -10,6 +10,12 @@ test('firestore.rules compiles and contains required VANTA zero-trust security p
   assert.ok(rules.includes('match /collaborations/{collabId}'), 'collaborations rule required');
   assert.ok(rules.includes('request.resource.data.version == resource.data.version + 1'), 'optimistic version check required');
   assert.ok(rules.includes('match /moderation_reports/{reportId}'), 'moderation reports rule required');
+  assert.ok(rules.includes('match /music_artist_profiles/{uid}'), 'music_artist_profiles rule required');
+  assert.ok(rules.includes('match /music_tracks/{trackId}'), 'music_tracks rule required');
+  assert.ok(rules.includes('match /music_submissions/{submissionId}'), 'music_submissions rule required');
+  assert.ok(rules.includes('match /copyright_complaints/{complaintId}'), 'copyright_complaints rule required');
+  assert.ok(rules.includes('match /music_audit_logs/{logId}'), 'music_audit_logs rule required');
+  assert.ok(rules.includes('request.resource.data.ownsOrControlsRights == true'), 'rights ownership gate required');
   assert.ok(rules.includes('kaydankotze17@gmail.com'), 'admin check required');
 });
 

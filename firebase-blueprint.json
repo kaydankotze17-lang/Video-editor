@@ -93,6 +93,142 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reporterUid", "targetType", "targetId", "reason"]
+    },
+    "MusicArtistProfile": {
+      "description": "Independent music artist/producer/label profile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "artistName": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "socialLinks": { "type": "array", "items": { "type": "string" } },
+        "genres": { "type": "array", "items": { "type": "string" } },
+        "verified": { "type": "boolean" },
+        "suspended": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "artistName", "verified", "suspended"]
+    },
+    "MusicTrack": {
+      "description": "Approved music library track with documented licence terms and usage stats",
+      "type": "object",
+      "properties": {
+        "trackId": { "type": "string" },
+        "title": { "type": "string" },
+        "artistUid": { "type": "string" },
+        "artistName": { "type": "string" },
+        "producerName": { "type": "string" },
+        "genre": { "type": "string" },
+        "subgenre": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "mood": { "type": "string" },
+        "energy": { "type": "string" },
+        "bpm": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "audioUrl": { "type": "string" },
+        "coverArtUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "personalNonCommercialAllowed": { "type": "boolean" },
+        "commercialAllowed": { "type": "boolean" },
+        "nerdMotionExportAllowed": { "type": "boolean" },
+        "externalPlatformNotes": { "type": "string" },
+        "attributionRequired": { "type": "boolean" },
+        "attributionText": { "type": "string" },
+        "licenceSummary": { "type": "string" },
+        "editorsPick": { "type": "boolean" },
+        "discoveryCollections": { "type": "array", "items": { "type": "string" } },
+        "playCount": { "type": "integer" },
+        "usageCount": { "type": "integer" },
+        "favoriteCount": { "type": "integer" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "artistUid", "artistName", "genre", "status", "nerdMotionExportAllowed"]
+    },
+    "MusicSubmission": {
+      "description": "Independent artist/producer track submission workflow",
+      "type": "object",
+      "properties": {
+        "submitterUid": { "type": "string" },
+        "artistName": { "type": "string" },
+        "producerName": { "type": "string" },
+        "title": { "type": "string" },
+        "audioSourceUri": { "type": "string" },
+        "audioFileName": { "type": "string" },
+        "audioFileSizeBytes": { "type": "integer" },
+        "coverArtUri": { "type": "string" },
+        "genre": { "type": "string" },
+        "subgenre": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "mood": { "type": "string" },
+        "energy": { "type": "string" },
+        "bpm": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "description": { "type": "string" },
+        "contactInfo": { "type": "string" },
+        "personalNonCommercialAllowed": { "type": "boolean" },
+        "commercialAllowed": { "type": "boolean" },
+        "nerdMotionExportAllowed": { "type": "boolean" },
+        "externalPlatformNotes": { "type": "string" },
+        "attributionRequired": { "type": "boolean" },
+        "attributionText": { "type": "string" },
+        "ownsOrControlsRights": { "type": "boolean" },
+        "status": { "type": "string" },
+        "reviewerNotes": { "type": "string" },
+        "publishedTrackId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submitterUid", "artistName", "title", "genre", "ownsOrControlsRights", "status"]
+    },
+    "CopyrightComplaint": {
+      "description": "Copyright takedown or ownership complaint",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "claimantName": { "type": "string" },
+        "claimantEmail": { "type": "string" },
+        "trackId": { "type": "string" },
+        "trackTitle": { "type": "string" },
+        "uploaderUid": { "type": "string" },
+        "reason": { "type": "string" },
+        "evidenceDetails": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "resolutionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "trackId", "reason", "status"]
+    },
+    "MusicAuditLog": {
+      "description": "Immutable admin moderation audit log",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "action", "targetId"]
+    },
+    "MusicNotification": {
+      "description": "Per-user music portal and copyright complaint notification",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "trackId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "title", "message", "read"]
     }
   },
   "firestore": {
@@ -135,6 +271,30 @@
     "/moderation_reports/{reportId}": {
       "schema": "ModerationReport",
       "description": "Submitted abuse/spam moderation reports"
+    },
+    "/music_artist_profiles/{uid}": {
+      "schema": "MusicArtistProfile",
+      "description": "Independent music artist and producer profiles"
+    },
+    "/music_tracks/{trackId}": {
+      "schema": "MusicTrack",
+      "description": "Published multi-genre music catalog tracks"
+    },
+    "/music_submissions/{submissionId}": {
+      "schema": "MusicSubmission",
+      "description": "Artist track submissions awaiting or processed by review"
+    },
+    "/copyright_complaints/{complaintId}": {
+      "schema": "CopyrightComplaint",
+      "description": "Copyright complaints and takedown requests"
+    },
+    "/music_audit_logs/{logId}": {
+      "schema": "MusicAuditLog",
+      "description": "Immutable moderation audit trail"
+    },
+    "/users/{uid}/music_notifications/{notifId}": {
+      "schema": "MusicNotification",
+      "description": "User copyright and submission status notifications"
     }
   }
 }

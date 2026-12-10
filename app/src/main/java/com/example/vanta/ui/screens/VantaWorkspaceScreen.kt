@@ -112,6 +112,7 @@ fun VantaWorkspaceScreen(
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   val uriHandler = LocalUriHandler.current
+  val localContext = androidx.compose.ui.platform.LocalContext.current
 
   var showNewProjectDialog by remember { mutableStateOf(false) }
   var showOpenProjectDialog by remember { mutableStateOf(false) }
@@ -184,6 +185,24 @@ fun VantaWorkspaceScreen(
     }
   }
 
+  // Zero-permission Storage Access Framework picker for Artist Portal Audio Submissions (<= 25 MB)
+  val submissionAudioPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri: Uri? ->
+    if (uri != null) {
+      viewModel.validateSubmissionAudioFile(uri)
+    }
+  }
+
+  // Zero-permission Photo Picker for Artist Portal Cover Artwork (<= 5 MB)
+  val submissionCoverPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia(),
+  ) { uri: Uri? ->
+    if (uri != null) {
+      viewModel.validateSubmissionCoverFile(uri)
+    }
+  }
+
   val launchVisualPicker = {
     visualMediaPicker.launch(
       PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
@@ -196,6 +215,14 @@ fun VantaWorkspaceScreen(
   }
   val launchAudioPicker = {
     audioDocumentPicker.launch(arrayOf("audio/*"))
+  }
+  val launchSubmissionAudioPicker = {
+    submissionAudioPicker.launch(arrayOf("audio/*"))
+  }
+  val launchSubmissionCoverPicker = {
+    submissionCoverPicker.launch(
+      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+    )
   }
 
   LaunchedEffect(state.statusMessage) {
@@ -348,6 +375,9 @@ fun VantaWorkspaceScreen(
                       onUpdatePerspectiveWarp = { transform ->
                         viewModel.proController.updatePerspectiveWarp(transform)
                       },
+                      onBeginGestureTransform = viewModel::beginMonitorTransformGesture,
+                      onGestureTransform = viewModel::updateSelectedTransformByGesture,
+                      onEndGestureTransform = viewModel::endMonitorTransformGesture,
                       onToggleQuickKeyframeMain = viewModel::toggleQuickKeyframeMain,
                       onToggleQuickKeyframePosition = viewModel::toggleQuickKeyframePosition,
                       onToggleQuickKeyframeProperty = viewModel::toggleQuickKeyframeProperty,
@@ -625,6 +655,33 @@ fun VantaWorkspaceScreen(
                       onApplyDspFilter = viewModel::applyDspFilterToSelectedAudio,
                       onToggleFavoriteStock = viewModel::toggleFavoriteStockClip,
                       onAddStockClip = viewModel::addStockClipToTimeline,
+                      musicHubContent = {
+                        com.example.vanta.ui.components.MusicLibraryHubPanel(
+                          state = state,
+                          musicPlayer = viewModel.musicPlayer,
+                          onToggleFavorite = viewModel::toggleAudioFavorite,
+                          onPreviewTrack = viewModel::previewMusicTrack,
+                          onTogglePreviewPlayPause = viewModel::toggleMusicPreviewPlayPause,
+                          onSeekPreview = viewModel::seekMusicPreview,
+                          onSetPreviewVolume = viewModel::setMusicPreviewVolume,
+                          onStopPreview = viewModel::stopMusicPreview,
+                          onAddApprovedTrack = viewModel::addApprovedMusicTrackToTimeline,
+                          onImportDeviceAudio = launchAudioPicker,
+                          onSignIn = { viewModel.signInForMusicHub(localContext) },
+                          onSignOut = viewModel::signOutMusicHub,
+                          onLaunchSubmissionAudioPicker = launchSubmissionAudioPicker,
+                          onLaunchSubmissionCoverPicker = launchSubmissionCoverPicker,
+                          onClearSubmissionPickedFiles = viewModel::clearSubmissionPickedFiles,
+                          onSaveArtistProfile = viewModel::saveArtistProfile,
+                          onSubmitOrResubmitMusic = viewModel::submitOrResubmitMusic,
+                          onSubmitCopyrightComplaint = viewModel::submitCopyrightComplaint,
+                          onMarkNotificationRead = viewModel::markMusicNotificationRead,
+                          onReviewSubmissionAsAdmin = viewModel::reviewSubmissionAsAdmin,
+                          onUpdateTrackAsAdmin = viewModel::updateTrackMetadataAsAdmin,
+                          onSetArtistModerationAsAdmin = viewModel::setArtistModerationAsAdmin,
+                          onResolveComplaintAsAdmin = viewModel::resolveCopyrightComplaintAsAdmin,
+                        )
+                      },
                       modifier = Modifier.fillMaxSize(),
                     )
 

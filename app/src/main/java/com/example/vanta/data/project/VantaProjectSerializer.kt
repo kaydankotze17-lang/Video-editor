@@ -53,7 +53,7 @@ object VantaProjectSerializer {
     "schemaVersion", "id", "name", "createdAtEpochMs", "updatedAtEpochMs",
     "activeSequenceId", "sequenceStack", "playheadTicks", "mediaPool", "sequences",
     "referenceMedia", "effectChains", "historyCheckpoints", "motionDna",
-    "creatorMeta", "multiCamGroups", "sandboxBranches",
+    "creatorMeta", "multiCamGroups", "sandboxBranches", "audioTrackLicenses",
   )
 
   private val knownSequenceKeys = setOf(
@@ -97,6 +97,29 @@ object VantaProjectSerializer {
       put("creatorMeta", NerdMotionSuiteJsonCodec.creatorMetaToJson(project.creatorMeta))
       put("multiCamGroups", NerdMotionSuiteJsonCodec.multiCamToJson(project.multiCamGroups))
       put("sandboxBranches", NerdMotionSuiteJsonCodec.sandboxToJson(project.sandboxBranches))
+      if (project.audioTrackLicenses.isNotEmpty()) {
+        put("audioTrackLicenses", JSONObject().apply {
+          project.audioTrackLicenses.forEach { (assetId, lic) ->
+            put(assetId, JSONObject().apply {
+              put("assetId", lic.assetId)
+              put("trackId", lic.trackId)
+              put("title", lic.title)
+              put("artistName", lic.artistName)
+              put("artistId", lic.artistId)
+              put("personalNonCommercialAllowed", lic.personalNonCommercialAllowed)
+              put("commercialAllowed", lic.commercialAllowed)
+              put("nerdMotionExportAllowed", lic.nerdMotionExportAllowed)
+              put("externalPlatformNotes", lic.externalPlatformNotes)
+              put("attributionRequired", lic.attributionRequired)
+              put("attributionText", lic.attributionText)
+              put("licenceSummary", lic.licenceSummary)
+              put("copyrightOwnershipStatement", lic.copyrightOwnershipStatement)
+              put("status", lic.status)
+              lic.expiresAtEpochMs?.let { put("expiresAtEpochMs", it) }
+            })
+          }
+        })
+      }
       VantaExpansionJsonCodec.mergeUnknownFields(this, project.unknownFieldsJson)
     }
     return if (pretty) root.toString(2) else root.toString()
@@ -158,8 +181,46 @@ object VantaProjectSerializer {
       creatorMeta = NerdMotionSuiteJsonCodec.creatorMetaFromJson(root.optJSONObject("creatorMeta")),
       multiCamGroups = NerdMotionSuiteJsonCodec.multiCamFromJson(root.optJSONArray("multiCamGroups")),
       sandboxBranches = NerdMotionSuiteJsonCodec.sandboxFromJson(root.optJSONArray("sandboxBranches")),
+      audioTrackLicenses = parseAudioTrackLicenses(root.optJSONObject("audioTrackLicenses")),
       unknownFieldsJson = VantaExpansionJsonCodec.extractUnknownFields(root, knownProjectKeys),
     )
+  }
+
+  private fun parseAudioTrackLicenses(
+    obj: JSONObject?,
+  ): Map<String, com.example.vanta.core.model.ProjectAudioLicenseInfo> {
+    if (obj == null) return emptyMap()
+    val out = linkedMapOf<String, com.example.vanta.core.model.ProjectAudioLicenseInfo>()
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+      val key = keys.next()
+      val item = obj.optJSONObject(key) ?: continue
+      out[key] = com.example.vanta.core.model.ProjectAudioLicenseInfo(
+        assetId = item.optString("assetId", key),
+        trackId = item.optString("trackId", ""),
+        title = item.optString("title", ""),
+        artistName = item.optString("artistName", ""),
+        artistId = item.optString("artistId", ""),
+        personalNonCommercialAllowed = item.optBoolean("personalNonCommercialAllowed", true),
+        commercialAllowed = item.optBoolean("commercialAllowed", false),
+        nerdMotionExportAllowed = item.optBoolean("nerdMotionExportAllowed", true),
+        externalPlatformNotes = item.optString(
+          "externalPlatformNotes",
+          com.example.vanta.core.model.DEFAULT_EXTERNAL_PLATFORM_NOTICE,
+        ),
+        attributionRequired = item.optBoolean("attributionRequired", true),
+        attributionText = item.optString("attributionText", ""),
+        licenceSummary = item.optString("licenceSummary", ""),
+        copyrightOwnershipStatement = item.optString("copyrightOwnershipStatement", ""),
+        status = item.optString("status", com.example.vanta.core.model.MusicSubmissionStatus.APPROVED.name),
+        expiresAtEpochMs = if (item.has("expiresAtEpochMs") && !item.isNull("expiresAtEpochMs")) {
+          item.optLong("expiresAtEpochMs")
+        } else {
+          null
+        },
+      )
+    }
+    return out
   }
 
   private fun rateToJson(rate: RationalRate): JSONObject = JSONObject().apply {

@@ -274,6 +274,7 @@ data class VantaProject(
   val creatorMeta: CreatorWorkflowMeta = CreatorWorkflowMeta(),
   val multiCamGroups: List<MultiCamSyncGroup> = emptyList(),
   val sandboxBranches: List<SandboxBranch> = emptyList(),
+  val audioTrackLicenses: Map<String, ProjectAudioLicenseInfo> = emptyMap(),
   val unknownFieldsJson: Map<String, String> = emptyMap(),
 ) {
   val activeSequence: VantaSequence

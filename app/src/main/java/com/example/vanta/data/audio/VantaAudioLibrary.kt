@@ -1,21 +1,26 @@
 package com.example.vanta.data.audio
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.OpenableColumns
+import com.example.vanta.core.model.ExportLicenceAuditResult
+import com.example.vanta.core.model.MAX_AUDIO_SUBMISSION_BYTES
+import com.example.vanta.core.model.MAX_COVER_IMAGE_BYTES
 import com.example.vanta.core.model.MediaAsset
 import com.example.vanta.core.model.MediaType
+import com.example.vanta.core.model.MusicSubmissionStatus
+import com.example.vanta.core.model.MusicTrackView
+import com.example.vanta.core.model.NERD_MOTION_COPYRIGHT_EMAIL
+import com.example.vanta.core.model.VantaProject
 import com.example.vanta.core.time.Timebase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.roundToInt
-import kotlin.math.sin
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
 
 enum class VantaAudioCategory(val label: String) {
   ALL("All"),
@@ -39,287 +44,372 @@ data class VantaLibraryTrack(
   val licenseNotice: String,
   val isSfx: Boolean,
   val fileName: String,
+  val audioUrl: String = "",
   val isFavorite: Boolean = false,
 )
 
+data class ValidatedSubmissionMedia(
+  val isValid: Boolean,
+  val displayName: String = "",
+  val mimeType: String = "",
+  val sizeBytes: Long = 0L,
+  val durationMs: Long = 0L,
+  val errorMessage: String? = null,
+)
+
 /**
- * Generates real, playable offline 16-bit PCM .wav sound packs and loops locally
- * so VANTA Sound Effects & Music Library tracks preview and drop onto the timeline
- * with real waveforms and zero external network dependencies.
+ * Manages verified music assets, local audio submission validation, cover art validation,
+ * remote caching for timeline editing, and pre-export licensing audits.
+ *
+ * Does not ship fabricated built-in music tracks or fake royalty-free placeholders.
  */
 class VantaAudioLibrary(private val context: Context) {
 
-  private val sfxDir = File(context.filesDir, "vanta_sfx").apply { mkdirs() }
+  private val musicCacheDir = File(context.filesDir, "vanta_music_cache").apply { mkdirs() }
 
-  val builtInCatalog: List<VantaLibraryTrack> = listOf(
-    VantaLibraryTrack(
-      id = "sfx_phonk_140",
-      title = "Night Drift Cowbell (140 BPM)",
-      artist = "NM Synth Lab",
-      category = VantaAudioCategory.PHONK,
-      bpm = 140,
-      durationMs = 3428L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion Pack (No attribution required)",
-      isSfx = false,
-      fileName = "phonk_cowbell_140.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_trap_808",
-      title = "Sub 808 Punch Loop (130 BPM)",
-      artist = "NM Synth Lab",
-      category = VantaAudioCategory.TRAP,
-      bpm = 130,
-      durationMs = 3692L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion Pack (No attribution required)",
-      isSfx = false,
-      fileName = "trap_808_130.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_impact_sub",
-      title = "Dimensional Sub Impact",
-      artist = "NM Foley",
-      category = VantaAudioCategory.SFX_IMPACTS,
-      bpm = 120,
-      durationMs = 1400L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion SFX (Commercial & Edit Safe)",
-      isSfx = true,
-      fileName = "impact_sub.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_whoosh_whip",
-      title = "Whip Pan Air Whoosh",
-      artist = "NM Foley",
-      category = VantaAudioCategory.SFX_WHOOSHES,
-      bpm = 120,
-      durationMs = 950L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion SFX (Commercial & Edit Safe)",
-      isSfx = true,
-      fileName = "whoosh_whip.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_cinematic_riser",
-      title = "Tension Drop Riser",
-      artist = "NM Scoring",
-      category = VantaAudioCategory.SFX_RISERS,
-      bpm = 128,
-      durationMs = 2400L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion SFX (Commercial & Edit Safe)",
-      isSfx = true,
-      fileName = "cinematic_riser.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_cinematic_pulse",
-      title = "Dark Pulse Drone (110 BPM)",
-      artist = "NM Scoring",
-      category = VantaAudioCategory.AMBIENT,
-      bpm = 110,
-      durationMs = 4000L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion Pack (No attribution required)",
-      isSfx = false,
-      fileName = "dark_pulse_110.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_glitch_zap",
-      title = "Digital Tear Glitch Zap",
-      artist = "NM Foley",
-      category = VantaAudioCategory.SFX_GLITCH,
-      bpm = 140,
-      durationMs = 650L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion SFX (Commercial & Edit Safe)",
-      isSfx = true,
-      fileName = "glitch_tear_zap.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_anime_boom",
-      title = "Sakuga Bass Drop Boom",
-      artist = "NM Scoring",
-      category = VantaAudioCategory.SFX_IMPACTS,
-      bpm = 140,
-      durationMs = 1750L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion SFX (Commercial & Edit Safe)",
-      isSfx = true,
-      fileName = "sakuga_bass_boom.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_tape_stop",
-      title = "Vinyl Tape Stop Downshift",
-      artist = "NM Foley",
-      category = VantaAudioCategory.SFX_WHOOSHES,
-      bpm = 128,
-      durationMs = 1100L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion SFX (Commercial & Edit Safe)",
-      isSfx = true,
-      fileName = "tape_stop_downshift.wav",
-    ),
-    VantaLibraryTrack(
-      id = "sfx_ambient_drift",
-      title = "Neon Horizon Pad (100 BPM)",
-      artist = "NM Scoring",
-      category = VantaAudioCategory.AMBIENT,
-      bpm = 100,
-      durationMs = 4200L,
-      licenseNotice = "CC0 Royalty-Free · Nerd Motion Pack (No attribution required)",
-      isSfx = false,
-      fileName = "neon_horizon_pad.wav",
-    ),
-  )
+  // Strictly empty by default: all music tracks come from verified Firestore artist submissions
+  // or audio explicitly imported by the user from their own device.
+  val builtInCatalog: List<VantaLibraryTrack> = emptyList()
 
   suspend fun materializeAsset(track: VantaLibraryTrack): MediaAsset = withContext(Dispatchers.IO) {
-    val file = File(sfxDir, track.fileName)
-    val sampleRate = 44100
-    val sampleCount = ((track.durationMs / 1000.0) * sampleRate).roundToInt().coerceAtLeast(1024)
-    val samples = synthesizeTrackSamples(track.id, sampleCount, sampleRate, track.bpm)
-    if (!file.exists()) {
-      writeWavMono16(file, samples, sampleRate)
+    val cachedFile = File(musicCacheDir, track.fileName.ifBlank { "${track.id}.audio" })
+    if (track.audioUrl.startsWith("https://", ignoreCase = true) && !cachedFile.exists()) {
+      downloadToCache(track.audioUrl, cachedFile)
     }
-    val peaks = computePeaks(samples, 48)
+    val uriStr = if (cachedFile.exists() && cachedFile.length() > 0L) {
+      Uri.fromFile(cachedFile).toString()
+    } else {
+      track.audioUrl
+    }
     MediaAsset(
-      id = "lib_${track.id}",
+      id = "music_${track.id}",
       displayName = track.title,
-      uriString = Uri.fromFile(file).toString(),
-      mimeType = "audio/wav",
+      uriString = uriStr,
+      mimeType = "audio/mpeg",
       type = MediaType.AUDIO,
-      durationTicks = Timebase.millisToTicks(track.durationMs),
+      durationTicks = Timebase.millisToTicks(track.durationMs.coerceAtLeast(1000L)),
       hasAudio = true,
-      sampleRateHz = sampleRate,
-      channelCount = 1,
-      fileSizeBytes = file.length(),
-      waveformPeaks = peaks,
+      fileSizeBytes = if (cachedFile.exists()) cachedFile.length() else 0L,
     )
   }
 
-  private fun synthesizeTrackSamples(
-    id: String,
-    count: Int,
-    sampleRate: Int,
-    bpm: Int,
-  ): ShortArray {
-    val out = ShortArray(count)
-    val beatSec = 60.0 / bpm.coerceAtLeast(60)
-    var seed = 1337L
+  suspend fun materializeApprovedMusicTrack(track: MusicTrackView): Result<MediaAsset> =
+    withContext(Dispatchers.IO) {
+      if (track.status != MusicSubmissionStatus.APPROVED || !track.nerdMotionExportAllowed) {
+        return@withContext Result.failure(
+          IllegalStateException("Track '${track.title}' is not currently permitted for timeline use."),
+        )
+      }
+      val urlStr = track.audioUrl.trim()
+      if (urlStr.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("Audio source URL is missing for '${track.title}'."))
+      }
 
-    fun nextNoise(): Double {
-      seed = (seed * 1103515245L + 12345L) and 0x7fffffffL
-      return (seed.toDouble() / 0x3fffffff.toDouble()) - 1.0
-    }
-
-    for (i in 0 until count) {
-      val t = i.toDouble() / sampleRate.toDouble()
-      val v = when (id) {
-        "sfx_phonk_140" -> {
-          val beatPos = t % (beatSec / 2.0)
-          val step = (t / (beatSec / 2.0)).toInt() % 8
-          val freq = when (step) {
-            0, 3, 6 -> 587.33
-            1, 4 -> 698.46
-            2, 5 -> 783.99
-            else -> 523.25
+      val resolvedUri: String
+      var fileSize = 0L
+      if (urlStr.startsWith("content://", ignoreCase = true) || urlStr.startsWith("file://", ignoreCase = true)) {
+        resolvedUri = urlStr
+      } else {
+        val ext = guessExtensionFromUrl(urlStr)
+        val safeName = track.trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_") + "." + ext
+        val cachedFile = File(musicCacheDir, safeName)
+        if (!cachedFile.exists() || cachedFile.length() == 0L) {
+          val ok = downloadToCache(urlStr, cachedFile)
+          if (!ok) {
+            // Fall back to direct HTTPS URI for Media3 playback if offline cache fetch fails
+            return@withContext Result.success(
+              MediaAsset(
+                id = "music_${track.trackId}",
+                displayName = "${track.title} — ${track.artistName}",
+                uriString = urlStr,
+                mimeType = mimeForExt(ext),
+                type = MediaType.AUDIO,
+                durationTicks = Timebase.millisToTicks(track.durationMs.coerceAtLeast(1000L)),
+                hasAudio = true,
+                fileSizeBytes = 0L,
+              ),
+            )
           }
-          val cowbellEnv = exp(-beatPos * 16.0)
-          val cowbell = (sin(2 * PI * freq * t) + 0.6 * sin(2 * PI * freq * 1.48 * t)) * cowbellEnv
-          val kickPos = t % beatSec
-          val kickFreq = 48.0 + 110.0 * exp(-kickPos * 28.0)
-          val kick = sin(2 * PI * kickFreq * kickPos) * exp(-kickPos * 9.0)
-          0.45 * cowbell + 0.55 * kick
         }
-        "sfx_trap_808" -> {
-          val beatPos = t % beatSec
-          val subFreq = 46.0 + 130.0 * exp(-beatPos * 35.0)
-          val sub = sin(2 * PI * subFreq * beatPos) * exp(-beatPos * 4.5)
-          val hatPos = t % (beatSec / 2.0)
-          val hat = nextNoise() * exp(-hatPos * 42.0) * 0.25
-          0.78 * sub + hat
-        }
-        "sfx_impact_sub" -> {
-          val freq = 38.0 + 160.0 * exp(-t * 14.0)
-          val sub = sin(2 * PI * freq * t) * exp(-t * 3.2)
-          val crack = nextNoise() * exp(-t * 28.0) * 0.55
-          (sub * 0.8 + crack) * 0.9
-        }
-        "sfx_whoosh_whip" -> {
-          val env = sin(PI * (t / 0.95).coerceIn(0.0, 1.0))
-          val sweepFreq = 180.0 + 950.0 * env
-          val body = sin(2 * PI * sweepFreq * t) * 0.35 + nextNoise() * 0.65
-          body * env * 0.85
-        }
-        "sfx_cinematic_riser" -> {
-          val progress = (t / 2.4).coerceIn(0.0, 1.0)
-          val freq = 75.0 + 780.0 * progress * progress
-          val saw = ((t * freq) % 1.0) * 2.0 - 1.0
-          val shimmer = sin(2 * PI * freq * 1.5 * t)
-          (0.6 * saw + 0.4 * shimmer) * (0.15 + 0.85 * progress) * 0.7
-        }
-        "sfx_glitch_zap" -> {
-          val stutter = if (((t * 32.0).toInt() % 2) == 0) 1.0 else -0.4
-          val modFreq = 260.0 + 1800.0 * abs(sin(2 * PI * 19.0 * t))
-          val buzz = sin(2 * PI * modFreq * t) * 0.55 + nextNoise() * 0.45
-          buzz * stutter * exp(-t * 3.8)
-        }
-        "sfx_anime_boom" -> {
-          val sweep = 42.0 + 210.0 * exp(-t * 11.0)
-          val sub = sin(2 * PI * sweep * t) * exp(-t * 2.1)
-          val punch = nextNoise() * exp(-t * 24.0) * 0.65
-          (sub * 0.85 + punch).coerceIn(-0.98, 0.98)
-        }
-        "sfx_tape_stop" -> {
-          val p = (t / 1.1).coerceIn(0.0, 1.0)
-          val instFreq = 320.0 * (1.0 - p * 0.92)
-          sin(2 * PI * instFreq * t * (1.0 - 0.35 * p)) * (1.0 - p * 0.85)
-        }
-        "sfx_ambient_drift" -> {
-          val chord = sin(2 * PI * 130.81 * t) * 0.45 +
-            sin(2 * PI * 196.0 * t) * 0.32 +
-            sin(2 * PI * 246.94 * t) * 0.23
-          chord * (0.55 + 0.35 * sin(2 * PI * 0.35 * t))
-        }
-        else -> {
-          val lfo = 0.5 + 0.5 * sin(2 * PI * (bpm / 60.0) * 0.5 * t)
-          val drone = sin(2 * PI * 65.41 * t) * 0.6 + sin(2 * PI * 98.0 * t) * 0.4
-          drone * (0.4 + 0.5 * lfo) * 0.75
+        fileSize = cachedFile.length()
+        resolvedUri = Uri.fromFile(cachedFile).toString()
+      }
+
+      Result.success(
+        MediaAsset(
+          id = "music_${track.trackId}",
+          displayName = "${track.title} — ${track.artistName}",
+          uriString = resolvedUri,
+          mimeType = mimeForExt(guessExtensionFromUrl(urlStr)),
+          type = MediaType.AUDIO,
+          durationTicks = Timebase.millisToTicks(track.durationMs.coerceAtLeast(1000L)),
+          hasAudio = true,
+          fileSizeBytes = fileSize,
+        ),
+      )
+    }
+
+  suspend fun validateAudioSubmissionUri(uri: Uri): ValidatedSubmissionMedia = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri).orEmpty()
+    var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "audio_track"
+    var sizeBytes = 0L
+
+    runCatching {
+      resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+          val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+          if (nameIdx >= 0 && !c.isNull(nameIdx)) displayName = c.getString(nameIdx)
+          if (sizeIdx >= 0 && !c.isNull(sizeIdx)) sizeBytes = c.getLong(sizeIdx)
         }
       }
-      out[i] = (v.coerceIn(-0.98, 0.98) * Short.MAX_VALUE).roundToInt().toShort()
     }
-    return out
+
+    val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+    val allowedExtensions = setOf("mp3", "wav", "m4a", "aac", "flac", "ogg", "opus")
+    val mimeOk = mime.startsWith("audio/", ignoreCase = true) || ext in allowedExtensions
+    if (!mimeOk) {
+      return@withContext ValidatedSubmissionMedia(
+        isValid = false,
+        displayName = displayName,
+        mimeType = mime,
+        errorMessage = "Unsupported file type. Select an audio file (MP3, WAV, M4A, AAC, FLAC, OGG, or OPUS).",
+      )
+    }
+    if (sizeBytes <= 0L) {
+      sizeBytes = runCatching {
+        resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+      }.getOrDefault(0L)
+    }
+    if (sizeBytes <= 0L) {
+      return@withContext ValidatedSubmissionMedia(
+        isValid = false,
+        displayName = displayName,
+        mimeType = mime,
+        errorMessage = "Selected audio file is empty or unreadable.",
+      )
+    }
+    if (sizeBytes > MAX_AUDIO_SUBMISSION_BYTES) {
+      return@withContext ValidatedSubmissionMedia(
+        isValid = false,
+        displayName = displayName,
+        mimeType = mime,
+        sizeBytes = sizeBytes,
+        errorMessage = "Audio file exceeds the 25 MB submission limit.",
+      )
+    }
+
+    var durationMs = 0L
+    runCatching {
+      val mmr = MediaMetadataRetriever()
+      mmr.setDataSource(context, uri)
+      durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+      mmr.release()
+    }
+
+    ValidatedSubmissionMedia(
+      isValid = true,
+      displayName = displayName,
+      mimeType = mime.ifBlank { mimeForExt(ext) },
+      sizeBytes = sizeBytes,
+      durationMs = durationMs,
+    )
   }
 
-  private fun computePeaks(samples: ShortArray, buckets: Int): List<Float> {
-    if (samples.isEmpty()) return emptyList()
-    val step = (samples.size / buckets).coerceAtLeast(1)
-    return List(buckets) { b ->
-      val start = b * step
-      val end = (start + step).coerceAtMost(samples.size)
-      var maxAmp = 0
-      for (i in start until end) {
-        val a = abs(samples[i].toInt())
-        if (a > maxAmp) maxAmp = a
+  suspend fun validateCoverImageUri(uri: Uri): ValidatedSubmissionMedia = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri).orEmpty()
+    var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "cover_art"
+    var sizeBytes = 0L
+
+    runCatching {
+      resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+          val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+          if (nameIdx >= 0 && !c.isNull(nameIdx)) displayName = c.getString(nameIdx)
+          if (sizeIdx >= 0 && !c.isNull(sizeIdx)) sizeBytes = c.getLong(sizeIdx)
+        }
       }
-      (maxAmp / Short.MAX_VALUE.toFloat()).coerceIn(0.1f, 1.0f)
     }
+
+    val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+    val imageOk = mime.startsWith("image/", ignoreCase = true) || ext in setOf("jpg", "jpeg", "png", "webp")
+    if (!imageOk) {
+      return@withContext ValidatedSubmissionMedia(
+        isValid = false,
+        displayName = displayName,
+        mimeType = mime,
+        errorMessage = "Cover artwork must be a JPG, PNG, or WebP image.",
+      )
+    }
+    if (sizeBytes > MAX_COVER_IMAGE_BYTES) {
+      return@withContext ValidatedSubmissionMedia(
+        isValid = false,
+        displayName = displayName,
+        mimeType = mime,
+        sizeBytes = sizeBytes,
+        errorMessage = "Cover image exceeds the 5 MB limit.",
+      )
+    }
+    ValidatedSubmissionMedia(
+      isValid = true,
+      displayName = displayName,
+      mimeType = mime,
+      sizeBytes = sizeBytes,
+    )
   }
 
-  private fun writeWavMono16(file: File, samples: ShortArray, sampleRate: Int) {
-    val dataBytes = samples.size * 2
-    val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
-      put("RIFF".toByteArray())
-      putInt(36 + dataBytes)
-      put("WAVE".toByteArray())
-      put("fmt ".toByteArray())
-      putInt(16) // PCM chunk size
-      putShort(1) // PCM format
-      putShort(1) // Mono
-      putInt(sampleRate)
-      putInt(sampleRate * 2) // Byte rate
-      putShort(2) // Block align
-      putShort(16) // Bits per sample
-      put("data".toByteArray())
-      putInt(dataBytes)
+  private fun downloadToCache(urlString: String, target: File): Boolean {
+    return runCatching {
+      val url = URL(urlString)
+      val conn = (url.openConnection() as HttpURLConnection).apply {
+        connectTimeout = 8000
+        readTimeout = 15000
+        instanceFollowRedirects = true
+      }
+      if (conn.responseCode !in 200..299) {
+        conn.disconnect()
+        return false
+      }
+      val temp = File(target.parentFile, "${target.name}.part")
+      conn.inputStream.use { input ->
+        FileOutputStream(temp).use { output ->
+          val buffer = ByteArray(16 * 1024)
+          var total = 0L
+          while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > MAX_AUDIO_SUBMISSION_BYTES) {
+              temp.delete()
+              conn.disconnect()
+              return false
+            }
+            output.write(buffer, 0, read)
+          }
+        }
+      }
+      conn.disconnect()
+      if (temp.length() > 0L) {
+        temp.renameTo(target)
+        true
+      } else {
+        temp.delete()
+        false
+      }
+    }.getOrDefault(false)
+  }
+
+  companion object {
+    fun isValidHttpsUrl(url: String): Boolean {
+      val trimmed = url.trim()
+      if (!trimmed.startsWith("https://", ignoreCase = true) || trimmed.length > 512) return false
+      val parsed = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+      return parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
     }
-    val pcm = ByteBuffer.allocate(dataBytes).order(ByteOrder.LITTLE_ENDIAN)
-    samples.forEach { pcm.putShort(it) }
-    FileOutputStream(file).use { fos ->
-      fos.write(header.array())
-      fos.write(pcm.array())
+
+    /**
+     * Audits every audio clip present in the active sequence against stored project licences
+     * and the latest live catalog state from Firestore. Blocks export cleanly when a track is
+     * removed, copyright-restricted, expired, or lacks Nerd Motion export permission.
+     */
+    fun auditSequenceAudioLicences(
+      project: VantaProject,
+      liveTracks: List<MusicTrackView>,
+      currentTimeMs: Long = System.currentTimeMillis(),
+    ): ExportLicenceAuditResult {
+      val activeClips = project.activeSequence.tracks
+        .filter { !it.isMuted }
+        .flatMap { it.clips }
+        .filter { it.isEnabled }
+
+      if (activeClips.isEmpty()) {
+        return ExportLicenceAuditResult(canExport = true)
+      }
+
+      val liveById = liveTracks.associateBy { it.trackId }
+      val usedAssetIds = activeClips.map { it.mediaAssetId }.distinct()
+      val blockers = mutableListOf<String>()
+      val attributions = mutableListOf<String>()
+      val caveats = mutableListOf<String>()
+
+      usedAssetIds.forEach { assetId ->
+        val storedLic = project.audioTrackLicenses[assetId]
+        val inferredTrackId = storedLic?.trackId
+          ?: if (assetId.startsWith("music_")) assetId.removePrefix("music_") else ""
+        if (storedLic == null && inferredTrackId.isBlank()) return@forEach
+
+        val liveTrack = if (inferredTrackId.isNotBlank()) liveById[inferredTrackId] else null
+        val trackTitle = liveTrack?.title ?: storedLic?.title ?: assetId
+        val artistName = liveTrack?.artistName ?: storedLic?.artistName.orEmpty()
+
+        // If live catalog has loaded tracks and this track was removed/rejected/disabled, block export.
+        if (liveById.isNotEmpty() && inferredTrackId.isNotBlank()) {
+          if (liveTrack == null) {
+            blockers += "'$trackTitle' is no longer published or was removed under copyright review. Replace or mute this audio before exporting (Support: $NERD_MOTION_COPYRIGHT_EMAIL)."
+            return@forEach
+          }
+          if (liveTrack.status != MusicSubmissionStatus.APPROVED) {
+            blockers += "'$trackTitle' is currently ${liveTrack.status.label} and cannot be exported."
+            return@forEach
+          }
+        }
+
+        val exportAllowed = liveTrack?.nerdMotionExportAllowed ?: storedLic?.nerdMotionExportAllowed ?: false
+        val expiresAt = liveTrack?.expiresAtEpochMs ?: storedLic?.expiresAtEpochMs
+        val statusStr = liveTrack?.status?.name ?: storedLic?.status ?: MusicSubmissionStatus.APPROVED.name
+
+        if (statusStr != MusicSubmissionStatus.APPROVED.name) {
+          blockers += "'$trackTitle' has status $statusStr and is blocked from export."
+        } else if (!exportAllowed) {
+          blockers += "'$trackTitle' by $artistName does not permit Nerd Motion video export under its current licence."
+        } else if (expiresAt != null && expiresAt < currentTimeMs) {
+          blockers += "Licence for '$trackTitle' by $artistName has expired. Remove or replace the track to export."
+        } else {
+          val attrRequired = liveTrack?.attributionRequired ?: storedLic?.attributionRequired ?: false
+          val attrText = (liveTrack?.attributionText ?: storedLic?.attributionText).orEmpty()
+            .ifBlank { "Music: \"$trackTitle\" by $artistName" }
+          if (attrRequired) {
+            attributions += attrText
+          }
+          val extNote = (liveTrack?.externalPlatformNotes ?: storedLic?.externalPlatformNotes).orEmpty()
+          if (extNote.isNotBlank() && extNote !in caveats) {
+            caveats += extNote
+          }
+        }
+      }
+
+      return ExportLicenceAuditResult(
+        canExport = blockers.isEmpty(),
+        blockers = blockers.distinct(),
+        attributions = attributions.distinct(),
+        externalPlatformCaveats = caveats.distinct(),
+      )
+    }
+
+    private fun guessExtensionFromUrl(url: String): String {
+      val path = url.substringBefore('?').lowercase(Locale.US)
+      return when {
+        path.endsWith(".wav") -> "wav"
+        path.endsWith(".m4a") -> "m4a"
+        path.endsWith(".aac") -> "aac"
+        path.endsWith(".flac") -> "flac"
+        path.endsWith(".ogg") -> "ogg"
+        path.endsWith(".opus") -> "opus"
+        else -> "mp3"
+      }
+    }
+
+    private fun mimeForExt(ext: String): String = when (ext) {
+      "wav" -> "audio/wav"
+      "m4a" -> "audio/mp4"
+      "aac" -> "audio/aac"
+      "flac" -> "audio/flac"
+      "ogg" -> "audio/ogg"
+      "opus" -> "audio/opus"
+      else -> "audio/mpeg"
     }
   }
 }

@@ -15,6 +15,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,6 +148,9 @@ fun ProgramMonitorPanel(
   onToggleMonitorExpanded: () -> Unit,
   onUpdateCompareSplit: (Float) -> Unit = {},
   onUpdatePerspectiveWarp: ((com.example.vanta.core.model.PerspectiveWarpConfig) -> com.example.vanta.core.model.PerspectiveWarpConfig) -> Unit = {},
+  onBeginGestureTransform: () -> Unit = {},
+  onGestureTransform: (deltaX: Float, deltaY: Float, scaleFactor: Float, rotationDeltaDeg: Float) -> Unit = { _, _, _, _ -> },
+  onEndGestureTransform: () -> Unit = {},
   onToggleQuickKeyframeMain: () -> Unit = {},
   onToggleQuickKeyframePosition: () -> Unit = {},
   onToggleQuickKeyframeProperty: (KeyframedProperty) -> Unit = {},
@@ -157,6 +167,10 @@ fun ProgramMonitorPanel(
   val aspectRatio = (seq.width.toFloat() / seq.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 2.4f)
   val liveTickState = livePlayheadFlow.collectAsStateWithLifecycle()
   var showQuickKeyframeBar by remember { mutableStateOf(false) }
+  var isMonitorGesturing by remember { mutableStateOf(false) }
+  val latestOnBeginGesture by rememberUpdatedState(onBeginGestureTransform)
+  val latestOnGesture by rememberUpdatedState(onGestureTransform)
+  val latestOnEndGesture by rememberUpdatedState(onEndGestureTransform)
 
   Column(
     modifier = modifier.background(VantaColors.AppBackground),
@@ -179,7 +193,11 @@ fun ProgramMonitorPanel(
           .background(VantaColors.MonitorBackdrop)
           .then(
             if (state.primarySelectedClip != null) {
-              Modifier.border(1.dp, VantaColors.CyanAccent.copy(alpha = 0.72f), viewportShape)
+              Modifier.border(
+                width = if (isMonitorGesturing) 1.6.dp else 1.dp,
+                color = VantaColors.CyanAccent.copy(alpha = if (isMonitorGesturing) 0.95f else 0.72f),
+                shape = viewportShape,
+              )
             } else {
               Modifier
             },
@@ -191,6 +209,54 @@ fun ProgramMonitorPanel(
           val applyFx = !state.beforeAfterEnabled && state.pro.compareMode != com.example.vanta.core.model.BeforeAfterMode.TOGGLE
           val resScale = state.previewResolution.scaleFactor
           val topLayerId = visualStack.last().clip.id
+          val canGestureSelected = state.primarySelectedClip != null &&
+            !showInteractiveMaskHandles &&
+            !state.pro.showPerspectiveHandles
+
+          if (canGestureSelected) {
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .testTag("monitor_transform_gesture_surface")
+                .pointerInput(state.primarySelectedClip?.id) {
+                  awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = true)
+                    var started = false
+                    val touchSlop = viewConfiguration.touchSlop
+                    var totalTravel = 0f
+                    var lastCentroid = firstDown.position
+                    do {
+                      val event = awaitPointerEvent()
+                      val anyConsumed = event.changes.any { it.isConsumed }
+                      if (anyConsumed) break
+                      val pressed = event.changes.filter { it.pressed }
+                      if (pressed.isEmpty()) break
+                      val pan = event.calculatePan()
+                      val zoom = event.calculateZoom()
+                      val rot = event.calculateRotation()
+                      val curCentroid = pressed.fold(Offset.Zero) { acc, c -> acc + c.position } / pressed.size.toFloat()
+                      totalTravel += (curCentroid - lastCentroid).getDistance() + abs(zoom - 1f) * 120f + abs(rot) * 2f
+                      lastCentroid = curCentroid
+                      if (!started && (pressed.size >= 2 || totalTravel > touchSlop)) {
+                        started = true
+                        isMonitorGesturing = true
+                        latestOnBeginGesture()
+                      }
+                      if (started) {
+                        event.changes.forEach { it.consume() }
+                        if (abs(pan.x) > 0.05f || abs(pan.y) > 0.05f || abs(zoom - 1f) > 0.001f || abs(rot) > 0.05f) {
+                          latestOnGesture(pan.x, pan.y, zoom, rot)
+                        }
+                      }
+                    } while (event.changes.any { it.pressed })
+                    if (started) {
+                      isMonitorGesturing = false
+                      latestOnEndGesture()
+                    }
+                  }
+                },
+            )
+          }
 
           visualStack.forEach { layerState ->
             androidx.compose.runtime.key(layerState.clip.id) {
@@ -209,6 +275,45 @@ fun ProgramMonitorPanel(
                 showInteractiveMaskHandles = showInteractiveMaskHandles,
               )
             }
+          }
+
+          if (isMonitorGesturing && state.primarySelectedClip != null) {
+            val selClip = state.primarySelectedClip!!
+            val tick = liveTickState.value
+            val curX = TimelineEngine.evaluateBaseKeyframedValue(selClip, KeyframedProperty.POSITION_X, tick)
+            val curY = TimelineEngine.evaluateBaseKeyframedValue(selClip, KeyframedProperty.POSITION_Y, tick)
+            val curScale = TimelineEngine.evaluateBaseKeyframedValue(selClip, KeyframedProperty.SCALE, tick)
+            val curRot = TimelineEngine.evaluateBaseKeyframedValue(selClip, KeyframedProperty.ROTATION, tick)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              if (abs(curX) < 12f) {
+                drawLine(
+                  color = VantaColors.CyanAccent.copy(alpha = 0.85f),
+                  start = Offset(size.width / 2f, 0f),
+                  end = Offset(size.width / 2f, size.height),
+                  strokeWidth = 1.dp.toPx(),
+                )
+              }
+              if (abs(curY) < 12f) {
+                drawLine(
+                  color = VantaColors.CyanAccent.copy(alpha = 0.85f),
+                  start = Offset(0f, size.height / 2f),
+                  end = Offset(size.width, size.height / 2f),
+                  strokeWidth = 1.dp.toPx(),
+                )
+              }
+            }
+            Text(
+              text = "X:${curX.toInt()} Y:${curY.toInt()} · ${"%.2f".format(curScale)}x · ${curRot.toInt()}°",
+              style = VantaMonoSmallStyle,
+              color = Color.White,
+              modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp)
+                .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                .border(0.8.dp, VantaColors.CyanAccent.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .testTag("monitor_transform_hud"),
+            )
           }
 
           if (resScale < 1.0f) {
@@ -419,8 +524,11 @@ fun ProgramMonitorPanel(
             seq.frameRate,
           )
           IconButton(
-            onClick = { showQuickKeyframeBar = !showQuickKeyframeBar },
-            modifier = Modifier.size(32.dp).testTag("qk_strip_toggle"),
+            onClick = {
+              onToggleQuickKeyframeMain()
+              showQuickKeyframeBar = true
+            },
+            modifier = Modifier.size(34.dp).testTag("qk_strip_toggle"),
           ) {
             KeyframePlusTransportGlyph(
               active = showQuickKeyframeBar,

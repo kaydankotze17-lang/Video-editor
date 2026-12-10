@@ -98,6 +98,7 @@ fun MediaBrowserPanel(
   onApplyDspFilter: (AudioStudioFilter, Float) -> Unit = { _, _ -> },
   onToggleFavoriteStock: (String) -> Unit = {},
   onAddStockClip: (StockClipCatalogItem) -> Unit = {},
+  musicHubContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -190,6 +191,7 @@ fun MediaBrowserPanel(
           onSynthesizeTts = onSynthesizeTts,
           onExtractVideoAudio = onExtractVideoAudio,
           onApplyDspFilter = onApplyDspFilter,
+          musicHubContent = musicHubContent,
           modifier = Modifier.fillMaxSize(),
         )
         LeftPanelTab.MARKERS -> MarkersListContent(

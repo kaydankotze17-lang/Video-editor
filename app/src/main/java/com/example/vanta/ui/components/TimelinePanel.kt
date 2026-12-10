@@ -502,7 +502,14 @@ fun TimelinePanel(
     val liveTick by livePlayheadFlow.collectAsStateWithLifecycle()
     var pendingZoomScrollPx by remember { mutableStateOf<Int?>(null) }
     var isPinchZooming by remember { mutableStateOf(false) }
+    var gesturePps by remember { mutableFloatStateOf(pps) }
     var draggingSnapLineTicks by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(pps) {
+      if (!isPinchZooming) {
+        gesturePps = pps
+      }
+    }
 
     LaunchedEffect(pps, pendingZoomScrollPx) {
       val target = pendingZoomScrollPx ?: return@LaunchedEffect
@@ -559,25 +566,37 @@ fun TimelinePanel(
             awaitEachGesture {
               awaitFirstDown(requireUnconsumed = false)
               var isMultiTouch = false
+              var activeAnchorSec = 0f
+              var localPps = latestPps
               do {
                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                 val pressedCount = event.changes.count { it.pressed }
                 if (pressedCount >= 2) {
-                  isMultiTouch = true
-                  isPinchZooming = true
+                  if (!isMultiTouch) {
+                    isMultiTouch = true
+                    isPinchZooming = true
+                    localPps = latestPps
+                    gesturePps = localPps
+                    val curPxPerSec = (localPps * density.density).coerceAtLeast(1f)
+                    activeAnchorSec = (horizontalScroll.value.toFloat() / curPxPerSec).coerceAtLeast(0f)
+                  }
                   val zoom = event.calculateZoom()
                   val pan = event.calculatePan()
                   event.changes.forEach { it.consume() }
 
-                  val curPps = latestPps
-                  if (abs(zoom - 1f) > 0.003f) {
-                    val anchorSec = Timebase.ticksToMillis(livePlayheadFlow.value) / 1000f
-                    val nextPps = (curPps * zoom).coerceIn(18f, 360f)
-                    val newPxPerSec = nextPps * density.density
-                    pendingZoomScrollPx = (anchorSec * newPxPerSec - pan.x).roundToInt().coerceAtLeast(0)
+                  val nextPps = (localPps * zoom).coerceIn(14f, 380f)
+                  val newPxPerSec = (nextPps * density.density).coerceAtLeast(1f)
+                  if (abs(pan.x) > 0.2f) {
+                    activeAnchorSec = (activeAnchorSec - pan.x / newPxPerSec).coerceAtLeast(0f)
+                    val panTick = Timebase.secondsToTicks(activeAnchorSec.toDouble())
+                      .coerceIn(0L, latestSeqDuration)
+                    onSeekTicks(panTick)
+                  }
+                  if (abs(zoom - 1f) > 0.002f || abs(pan.x) > 0.2f) {
+                    localPps = nextPps
+                    gesturePps = nextPps
+                    pendingZoomScrollPx = (activeAnchorSec * newPxPerSec).roundToInt().coerceAtLeast(0)
                     onSetPixelsPerSecond(nextPps)
-                  } else if (abs(pan.x) > 0.2f) {
-                    horizontalScroll.dispatchRawDelta(-pan.x)
                   }
                   if (abs(pan.y) > 0.2f) {
                     verticalScroll.dispatchRawDelta(-pan.y)
@@ -1564,6 +1583,7 @@ private fun TimelineClipView(
       val durTicks = clip.timelineDurationTicks.coerceAtLeast(1L)
       clip.keyframes.forEach { kf ->
         var kfDragPx by remember(kf.id, kf.relativeTick) { mutableFloatStateOf(0f) }
+        var isDraggingKf by remember(kf.id) { mutableStateOf(false) }
         val baseFrac = (kf.relativeTick.toFloat() / durTicks.toFloat()).coerceIn(0f, 1f)
         val baseKfXPx = with(density) { (visualWidthDp * baseFrac).toPx() }
         val isKfSel = kf.id == selectedKeyframeId
@@ -1572,48 +1592,67 @@ private fun TimelineClipView(
             .align(Alignment.BottomStart)
             .offset {
               IntOffset(
-                x = (baseKfXPx + kfDragPx - 11f * density.density).roundToInt(),
-                y = (2f * density.density).roundToInt(),
+                x = (baseKfXPx + kfDragPx - 14f * density.density).roundToInt(),
+                y = (4f * density.density).roundToInt(),
               )
             }
-            .size(22.dp)
-            .zIndex(8f)
-            .pointerInput(kf.id, pps, durTicks) {
-              detectTapGestures {
-                onSelectKeyframe(kf.id, clip.timelineStartTicks + kf.relativeTick)
-              }
-            }
+            .size(28.dp)
+            .zIndex(9f)
             .pointerInput(kf.id, pps, durTicks, track.isLocked, clip.isLocked) {
-              if (track.isLocked || clip.isLocked) return@pointerInput
-              detectDragGestures(
-                onDragStart = {
-                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  kfDragPx = 0f
-                },
-                onDrag = { change, dragAmount ->
-                  change.consume()
-                  kfDragPx += dragAmount.x
-                },
-                onDragEnd = {
-                  val deltaSec = (kfDragPx / density.density) / pps
-                  val nextRel = (kf.relativeTick + Timebase.secondsToTicks(deltaSec.toDouble()))
-                    .coerceIn(0L, durTicks)
-                  kfDragPx = 0f
-                  onMoveKeyframe(kf.id, nextRel)
-                },
-                onDragCancel = { kfDragPx = 0f },
-              )
+              awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                var totalDragX = 0f
+                var dragged = false
+                var lastX = down.position.x
+                val slop = viewConfiguration.touchSlop
+                while (true) {
+                  val event = awaitPointerEvent()
+                  val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                  if (!change.pressed) {
+                    change.consume()
+                    if (!dragged) {
+                      onSelectKeyframe(kf.id, clip.timelineStartTicks + kf.relativeTick)
+                    } else if (!track.isLocked && !clip.isLocked) {
+                      val deltaSec = (kfDragPx / density.density) / pps
+                      val nextRel = (kf.relativeTick + Timebase.secondsToTicks(deltaSec.toDouble()))
+                        .coerceIn(0L, durTicks)
+                      kfDragPx = 0f
+                      isDraggingKf = false
+                      onMoveKeyframe(kf.id, nextRel)
+                    }
+                    break
+                  }
+                  val dx = change.position.x - lastX
+                  lastX = change.position.x
+                  totalDragX += dx
+                  if (!dragged && abs(totalDragX) > slop && !track.isLocked && !clip.isLocked) {
+                    dragged = true
+                    isDraggingKf = true
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectKeyframe(kf.id, clip.timelineStartTicks + kf.relativeTick)
+                  }
+                  if (dragged) {
+                    change.consume()
+                    val minPx = -baseKfXPx
+                    val maxPx = with(density) { visualWidthDp.toPx() } - baseKfXPx
+                    kfDragPx = totalDragX.coerceIn(minPx, maxPx)
+                  }
+                }
+                kfDragPx = 0f
+                isDraggingKf = false
+              }
             }
             .testTag("timeline_kf_diamond_${kf.id}"),
           contentAlignment = Alignment.Center,
         ) {
           Box(
             modifier = Modifier
-              .size(if (isKfSel) 9.dp else 7.dp)
+              .size(if (isDraggingKf) 12.dp else if (isKfSel) 10.dp else 8.dp)
               .rotate(45f)
-              .background(if (isKfSel) VantaColors.MarkerAmber else VantaColors.KeyframeDiamond)
+              .background(if (isKfSel || isDraggingKf) VantaColors.MarkerAmber else VantaColors.KeyframeDiamond)
               .then(
-                if (isKfSel) Modifier.border(1.dp, Color.White) else Modifier,
+                if (isKfSel || isDraggingKf) Modifier.border(1.2.dp, Color.White) else Modifier,
               ),
           )
         }

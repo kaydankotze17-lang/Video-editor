@@ -536,32 +536,32 @@ class GitHubUpdateChecker(context: Context) {
     }
 
     fun defaultChangelogBullets(): List<String> = listOf(
-      "Unified 1-Engine Studio: All anime looks, 60 FX, speed curves, camera, ripple, color, and node graphs work together inside one offline studio.",
-      "60fps Smooth Playback & UI: Decoupled VSync playhead engine eliminates video stutter and full-screen recompositions.",
-      "Smart Beat, Multi-Clip & AI Studio: Auto beat cutting, subject cutout, frame interpolation, freeze studio, and compound clips ready on mobile.",
-      "Auto-Update & Version Shield: Instant in-app pack sync, live release alerts, and version protection keep every edit safe.",
+      "Editor Touch & Keyframes: Two-finger timeline pinch zoom (in/out), direct preview drag/pinch/rotate with automatic keyframing, and draggable timeline keyframe diamonds.",
+      "Music Library & Independent Artist Hub: Search across 29 music genres, stream track previews with seek and volume controls, view artist profiles, and submit original audio.",
+      "Licensing & Export Verification: Review personal/commercial usage permissions, attribution rules, and external platform notes before adding tracks or exporting.",
+      "Copyright & Admin Moderation: Formal takedown/complaint reporting to nerds.team11@gmail.com, submission review statuses, and project persistence improvements.",
     )
 
     fun defaultWhatsNewHighlights(): List<WhatsNewHighlight> = listOf(
       WhatsNewHighlight(
-        title = "Unified Pro Editing Engine",
-        description = "Anime looks, 60+ visual FX, velocity curves, node graphs, and compound clips work seamlessly together.",
+        title = "Editor Touch Controls & Keyframes",
+        description = "Pinch in and out smoothly on the timeline, drag/pinch/rotate clips directly inside the preview monitor, and slide keyframe diamonds along clips.",
         category = WhatsNewCategory.ENGINE,
       ),
       WhatsNewHighlight(
-        title = "Silky 60fps Playback & Scrubbing",
-        description = "VSync-decoupled timeline playhead and smart frame caching keep audio & video playback smooth.",
-        category = WhatsNewCategory.PERFORMANCE,
+        title = "Multi-Genre Music Library & Player",
+        description = "Browse and filter across 29 genres, preview audio with seek and volume controls, save favourites, and browse recently played tracks.",
+        category = WhatsNewCategory.NEW,
       ),
       WhatsNewHighlight(
-        title = "Auto Beat Cut, Freeze & Reverse Studio",
-        description = "Snap edits to musical downbeats, animate freeze frames, and flip video/audio independently.",
+        title = "Independent Artist Submissions & Profiles",
+        description = "Verified sign-in artists can submit tracks with cover art, licensing permissions, and profile links while retaining full copyright ownership.",
         category = WhatsNewCategory.FX,
       ),
       WhatsNewHighlight(
-        title = "Instant Update Alerts & Celebrations",
-        description = "Live GitHub release detection, preset pack syncing, and safer version enforcement out of the box.",
-        category = WhatsNewCategory.NEW,
+        title = "Licensing Audit & Pre-Export Protection",
+        description = "Every published track carries clear Nerd Motion export and external platform terms, checked automatically before export.",
+        category = WhatsNewCategory.PERFORMANCE,
       ),
     )
 

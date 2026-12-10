@@ -135,5 +135,99 @@ service cloud.firestore {
         request.resource.data.reason.size() <= 400;
       allow read, update, delete: if isAdmin();
     }
+
+    // Music Library & Independent Artist Hub
+    match /music_artist_profiles/{uid} {
+      allow read: if true;
+      allow create: if isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        request.resource.data.artistName is string &&
+        request.resource.data.artistName.size() >= 1 &&
+        request.resource.data.artistName.size() <= 80 &&
+        request.resource.data.verified == false &&
+        request.resource.data.suspended == false;
+      allow update: if isAdmin() || (
+        isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        request.resource.data.artistName is string &&
+        request.resource.data.artistName.size() >= 1 &&
+        request.resource.data.artistName.size() <= 80 &&
+        request.resource.data.verified == resource.data.verified &&
+        request.resource.data.suspended == resource.data.suspended
+      );
+      allow delete: if isOwner(uid) || isAdmin();
+    }
+
+    match /music_tracks/{trackId} {
+      allow read: if resource.data.status == 'APPROVED' ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.artistUid == request.auth.uid);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.status == 'APPROVED' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playCount', 'usageCount', 'favoriteCount']) &&
+        request.resource.data.playCount >= resource.data.playCount &&
+        request.resource.data.usageCount >= resource.data.usageCount &&
+        request.resource.data.favoriteCount >= 0
+      );
+    }
+
+    match /music_submissions/{submissionId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.submitterUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.submitterUid == request.auth.uid &&
+        request.resource.data.ownsOrControlsRights == true &&
+        request.resource.data.status == 'RECEIVED' &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() >= 1 &&
+        request.resource.data.title.size() <= 120 &&
+        request.resource.data.artistName is string &&
+        request.resource.data.artistName.size() >= 1 &&
+        request.resource.data.artistName.size() <= 80;
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.submitterUid == request.auth.uid &&
+        resource.data.status in ['RECEIVED', 'NEEDS_CHANGES'] &&
+        request.resource.data.submitterUid == resource.data.submitterUid &&
+        request.resource.data.ownsOrControlsRights == true &&
+        request.resource.data.status == 'RECEIVED'
+      );
+      allow delete: if isAdmin() || (
+        isSignedIn() &&
+        resource.data.submitterUid == request.auth.uid &&
+        resource.data.status in ['RECEIVED', 'NEEDS_CHANGES', 'REJECTED']
+      );
+    }
+
+    match /copyright_complaints/{complaintId} {
+      allow create: if isSignedIn() &&
+        request.resource.data.reporterUid == request.auth.uid &&
+        request.resource.data.trackId is string &&
+        request.resource.data.reason is string &&
+        request.resource.data.reason.size() >= 5 &&
+        request.resource.data.reason.size() <= 1000;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /music_audit_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /users/{uid}/music_notifications/{notifId} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.recipientUid == uid &&
+        request.resource.data.senderUid == request.auth.uid &&
+        request.resource.data.type == 'COPYRIGHT_COMPLAINT' &&
+        request.resource.data.message is string &&
+        request.resource.data.message.size() <= 500
+      );
+      allow update: if isOwner(uid) || isAdmin();
+      allow delete: if isOwner(uid) || isAdmin();
+    }
   }
 }

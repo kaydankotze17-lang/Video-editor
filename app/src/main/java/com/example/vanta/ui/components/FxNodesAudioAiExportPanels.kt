@@ -75,6 +75,7 @@ import com.example.vanta.core.model.ExportFormat
 import com.example.vanta.core.model.FxCategory
 import com.example.vanta.core.model.QualityEnhancementSettings
 import com.example.vanta.data.audio.VantaAudioCategory
+import com.example.vanta.data.audio.VantaAudioLibrary
 import com.example.vanta.data.audio.VantaLibraryTrack
 import com.example.vanta.engine.audio.AudioStudioFilter
 import com.example.vanta.engine.export.VantaGifExporter
@@ -351,16 +352,10 @@ fun VantaAudioPanel(
   onSynthesizeTts: (String, Float, Float) -> Unit = { _, _, _ -> },
   onExtractVideoAudio: () -> Unit = {},
   onApplyDspFilter: (AudioStudioFilter, Float) -> Unit = { _, _ -> },
+  musicHubContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   var voiceStudioMode by remember { mutableStateOf(false) }
-  val filtered = remember(state.audioCatalog, state.audioCategoryFilter) {
-    if (state.audioCategoryFilter == VantaAudioCategory.ALL) {
-      state.audioCatalog
-    } else {
-      state.audioCatalog.filter { it.category == state.audioCategoryFilter }
-    }
-  }
 
   Column(
     modifier = modifier
@@ -375,12 +370,12 @@ fun VantaAudioPanel(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       StudioChoiceChip(
-        label = "Stock & SFX",
+        label = "Music Hub",
         selected = !voiceStudioMode,
         modifier = Modifier.testTag("audio_mode_stock"),
       ) { voiceStudioMode = false }
       StudioChoiceChip(
-        label = "Voice & DSP Studio",
+        label = "Voice & DSP",
         selected = voiceStudioMode,
         modifier = Modifier.testTag("audio_mode_voice_studio"),
       ) { voiceStudioMode = true }
@@ -400,57 +395,37 @@ fun VantaAudioPanel(
         onApplyDspFilter = onApplyDspFilter,
         modifier = Modifier.fillMaxSize(),
       )
+    } else if (musicHubContent != null) {
+      Box(modifier = Modifier.fillMaxSize()) {
+        musicHubContent()
+      }
     } else {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        VantaAudioCategory.entries.forEach { cat ->
-          StudioChoiceChip(cat.label, state.audioCategoryFilter == cat) { onSelectCategory(cat) }
-        }
-      }
-
-      LazyColumn(
+      MusicLibraryHubPanel(
+        state = state,
+        musicPlayer = null,
+        onToggleFavorite = onToggleFavorite,
+        onPreviewTrack = {},
+        onTogglePreviewPlayPause = {},
+        onSeekPreview = {},
+        onSetPreviewVolume = {},
+        onStopPreview = {},
+        onAddApprovedTrack = {},
+        onImportDeviceAudio = onImportAudio,
+        onSignIn = {},
+        onSignOut = {},
+        onLaunchSubmissionAudioPicker = {},
+        onLaunchSubmissionCoverPicker = {},
+        onClearSubmissionPickedFiles = {},
+        onSaveArtistProfile = { _, _, _, _, _ -> },
+        onSubmitOrResubmitMusic = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onSubmitCopyrightComplaint = { _, _, _, _, _ -> },
+        onMarkNotificationRead = {},
+        onReviewSubmissionAsAdmin = { _, _, _, _, _ -> },
+        onUpdateTrackAsAdmin = { _, _, _, _ -> },
+        onSetArtistModerationAsAdmin = { _, _, _ -> },
+        onResolveComplaintAsAdmin = { _, _, _ -> },
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        items(filtered, key = { it.id }) { track ->
-          val isFav = track.id in state.favoriteAudioIds
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(10.dp))
-              .background(VantaColors.StudioCanvas)
-              .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
-              .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = VantaColors.AudioClipBorder, modifier = Modifier.size(18.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(track.title, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary)
-              Text(
-                text = "${track.category.label} · ${track.bpm} BPM · ${track.licenseNotice}",
-                style = VantaMonoSmallStyle,
-                color = VantaColors.SilverMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            IconButton(onClick = { onToggleFavorite(track.id) }, modifier = Modifier.size(26.dp)) {
-              Icon(
-                imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = "Favorite Track",
-                tint = if (isFav) VantaColors.PlayheadNeedle else VantaColors.SilverMuted,
-                modifier = Modifier.size(14.dp),
-              )
-            }
-            StudioChoiceChip("Add +", false) { onAddLibraryTrack(track) }
-          }
-        }
-      }
+      )
     }
   }
 }
@@ -603,6 +578,9 @@ fun ExportStudioPanel(
   val estimatedMb = remember(seq.durationTicks, cfg) {
     VantaGifExporter.estimateOutputSizeMb(seq.durationTicks, cfg)
   }
+  val licenceAudit = remember(state.project, state.publishedMusicTracks) {
+    VantaAudioLibrary.auditSequenceAudioLicences(state.project, state.publishedMusicTracks)
+  }
 
   Column(
     modifier = modifier
@@ -707,7 +685,13 @@ fun ExportStudioPanel(
           modifier = Modifier
             .height(34.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (prog.isExporting) VantaColors.WarningRed else VantaColors.CyanAccent)
+            .background(
+              when {
+                prog.isExporting -> VantaColors.WarningRed
+                !licenceAudit.canExport -> VantaColors.ControlSurface
+                else -> VantaColors.CyanAccent
+              },
+            )
             .clickable {
               if (prog.isExporting) onCancelExport() else onStartExport()
             }
@@ -716,10 +700,52 @@ fun ExportStudioPanel(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = if (prog.isExporting) "Cancel ${prog.progressPercent}%" else "Export",
+            text = if (prog.isExporting) "Cancel ${prog.progressPercent}%" else if (!licenceAudit.canExport) "Licence Blocked" else "Export",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = if (prog.isExporting) VantaColors.SilverPrimary else VantaColors.OnCyanAccent,
+            color = when {
+              prog.isExporting -> VantaColors.SilverPrimary
+              !licenceAudit.canExport -> VantaColors.WarningRed
+              else -> VantaColors.OnCyanAccent
+            },
           )
+        }
+      }
+    }
+
+    if (!licenceAudit.canExport || licenceAudit.attributions.isNotEmpty() || licenceAudit.externalPlatformCaveats.isNotEmpty()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .background(
+            if (!licenceAudit.canExport) VantaColors.WarningRed.copy(alpha = 0.12f)
+            else VantaColors.PanelHeader,
+          )
+          .border(
+            1.dp,
+            if (!licenceAudit.canExport) VantaColors.WarningRed.copy(alpha = 0.55f) else VantaColors.HairlineBorder,
+            RoundedCornerShape(12.dp),
+          )
+          .padding(12.dp)
+          .testTag("export_licence_audit_card"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = if (!licenceAudit.canExport) "Export Blocked by Music Licence" else "Music Licensing & Attribution Summary",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = if (!licenceAudit.canExport) VantaColors.WarningRed else VantaColors.SilverPrimary,
+        )
+        licenceAudit.blockers.forEach { blocker ->
+          Text(text = "• $blocker", style = MaterialTheme.typography.bodySmall, color = VantaColors.WarningRed)
+        }
+        if (licenceAudit.attributions.isNotEmpty()) {
+          Text("Required Credit:", style = MaterialTheme.typography.labelSmall, color = VantaColors.CyanAccent)
+          licenceAudit.attributions.forEach { attr ->
+            Text(text = attr, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverPrimary)
+          }
+        }
+        licenceAudit.externalPlatformCaveats.forEach { caveat ->
+          Text(text = caveat, style = MaterialTheme.typography.bodySmall, color = VantaColors.SilverMuted)
         }
       }
     }

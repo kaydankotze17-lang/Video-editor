@@ -184,17 +184,25 @@ fun AudioProPanel(
     val sfxTracks = state.audioCatalog.filter { it.isSfx }
     ProSectionCard(
       title = "26. Sound Effect Layering & Gain Curve",
-      subtitle = "Tap any synthesized SFX to layer directly at playhead",
+      subtitle = "Layer device audio or verified hub tracks directly at playhead",
     ) {
-      Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        sfxTracks.forEach { track ->
-          ProActionChip(
-            label = "+ ${track.title}",
-            onClick = { proCtrl.addSfxToTimeline(track) },
-          )
+      if (sfxTracks.isEmpty()) {
+        Text(
+          text = "No stock SFX bundled locally. Import custom sound effects via Device Audio or browse tracks in the Music Hub.",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverMuted,
+        )
+      } else {
+        Row(
+          modifier = Modifier.horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          sfxTracks.forEach { track ->
+            ProActionChip(
+              label = "+ ${track.title}",
+              onClick = { proCtrl.addSfxToTimeline(track) },
+            )
+          }
         }
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

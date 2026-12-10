@@ -1,0 +1,834 @@
+NERD MOTION
+MASTER FEATURE, UPDATE & PATCH IMPLEMENTATION SPECIFICATION
+Version: 1.0
+Prepared: 9 December 2026
+
+PURPOSE
+This document is the consolidated master brief for updating the existing Nerd Motion project. It combines the planned platform features, editor and collaboration requirements, authentication changes, integrations, developer tools, security, legal/trust features, and implementation workflow.
+
+IMPORTANT IMPLEMENTATION RULES
+1. Work inside the EXISTING Nerd Motion repository connected to Google AI Studio and GitHub.
+2. Inspect the repository before changing anything. Identify the framework, routes, components, database, authentication, storage, deployment setup, existing features, unfinished work, and current errors.
+3. Preserve working features and existing data. Do not replace the project with a new starter app or create a replacement repository.
+4. Do not claim that a feature is implemented unless it is actually implemented, tested, and connected to the real backend where required.
+5. Build in phases. Do not attempt a risky, all-at-once rewrite. Keep the application usable after each phase.
+6. Follow the existing framework and coding conventions unless there is a clear technical reason to change them. Explain any major architecture change before making it.
+7. Prefer reusable components, clear types, maintainable code, server-side validation, accessible controls, and responsive layouts.
+8. Optimise for mobile browsers and lower-end Android devices as well as desktop. Avoid unnecessary animations, huge bundles, memory-heavy effects, and excessive background work.
+9. Use original Nerd Motion branding, source code, icons, illustrations, layouts, and assets. Do not copy CapCut source code, logos, proprietary assets, or distinctive protected artwork. Nerd Motion is an independent project inspired by existing editing apps; do not imply affiliation with or endorsement by CapCut.
+10. If a requested feature is too large for the current architecture or hosting plan, implement a safe foundation and document what remains rather than creating fake controls.
+
+============================================================
+PART 1 — CORE PLATFORM
+============================================================
+
+1.1 Accounts and profiles
+- Registration, sign-in, sign-out, session management, and account recovery.
+- User profiles with display name, unique username, avatar, bio, links, creator information, and optional public setup information.
+- Profile privacy controls and visibility settings.
+- Profile customisation that does not impair accessibility.
+- Account settings for email, connected providers, security, notifications, privacy, and data controls.
+- Allow users to disconnect linked sign-in providers only when another safe sign-in/recovery method exists.
+- Prevent duplicate accounts and unsafe account linking.
+- Account deletion and data export/request workflows where supported by applicable law.
+
+1.2 Home and navigation
+Proposed main navigation:
+- Home
+- Editor
+- Communities
+- Learn
+- Achievements
+- Opportunities
+- Marketplace
+- Integrations
+- Gear / Hardware Center
+- Developers
+- Messages
+- Profile
+- Settings
+
+Adapt navigation to screen size. On mobile, use a compact navigation pattern and avoid overcrowding.
+
+1.3 Notifications and discovery
+- In-app notifications for relevant collaboration, community, application, marketplace, and account events.
+- Notification preferences and read/unread state.
+- Search for creators, tutorials, communities, marketplace assets, and public content.
+- Discovery pages with reporting and moderation controls.
+- Do not expose private projects, private profiles, or private messages in search.
+
+1.4 Roadmap and feedback
+- Public roadmap with planned, in-progress, and completed items.
+- Changelog with dated releases and meaningful descriptions.
+- Feedback and feature-request submission.
+- Bug reports with optional diagnostic details; do not collect unnecessary personal data.
+- Admin review and status updates for submitted feedback.
+
+============================================================
+PART 2 — VIDEO EDITOR
+============================================================
+
+2.1 Core editor
+- Project creation, naming, saving, duplication, renaming, and deletion with confirmation.
+- Import media from supported device sources.
+- Multi-track timeline for video, audio, images, text, overlays, and supported effects.
+- Trim, split, reorder, crop, rotate, resize, transform, and adjust clip duration.
+- Undo/redo and autosave.
+- Preview playback with clear loading and error states.
+- Export settings appropriate to device capability and supported formats.
+- Project recovery after unexpected closure where technically possible.
+- Clear storage usage and media-management controls.
+
+2.2 Advanced editing tools
+- Keyframes and basic animation.
+- Transitions and effects.
+- Text, captions, titles, and text animation.
+- Audio trimming, volume, fades, and supported audio effects.
+- Colour adjustment and grading controls.
+- Overlay and compositing tools appropriate to the current rendering engine.
+- Presets and reusable editing styles.
+- Templates and sample projects.
+- Export progress, cancellation where safe, and useful error messages.
+
+2.3 Editor performance
+- Use proxies or lower-resolution previews when appropriate.
+- Lazy-load heavy editor modules.
+- Release media resources when projects or previews close.
+- Avoid unnecessary re-rendering of the whole timeline.
+- Provide entry-level, balanced, and high-quality performance profiles based on actual device capability.
+- Make quality/performance trade-offs clear to the user.
+- Do not promise hardware acceleration unless it is detected and actually used.
+- Test on lower-end Android devices and constrained memory conditions.
+
+2.4 Help and tutorials inside the editor
+- Contextual tooltips for important buttons and controls.
+- Explain what a tool does and how to use it in plain language.
+- Allow users to skip, dismiss, replay, and reopen tutorials through Help.
+- Remember tutorial progress per account where appropriate.
+- Do not repeatedly interrupt experienced users.
+- Ensure tooltips fit mobile screens and can be dismissed with accessible controls.
+
+============================================================
+PART 3 — TEAM MODE AND TEAM STUDIO
+============================================================
+
+Team Studio is a shared collaborative editing workspace. It must be built into the existing Nerd Motion project; it is not assumed to exist already.
+
+3.1 Team workspace
+- Create a team workspace and invite members.
+- Workspace roles and permissions.
+- Shared project list and shared media/assets.
+- Team activity history.
+- Team Chat associated with the workspace/project.
+- Clear indication of who currently has editing control.
+- Clear viewer/editor states.
+
+3.2 Single active editor rule
+There must be ONLY ONE active timeline editor at a time for a given shared project.
+- The current editor has control of timeline-changing actions.
+- Other team members can watch the project, follow updates, chat, and request editing access.
+- Viewers must not be able to bypass the restriction through direct API calls.
+- Enforce ownership on the server/database, not only in the user interface.
+- Use atomic/transactional ownership changes or an equivalent concurrency-safe mechanism.
+- Show who owns the editing session and when the session began.
+- If a user loses connection, do not silently hand over control.
+- Provide a clear recovery/timeout process with a visible status and appropriate confirmation.
+- Prevent two users from becoming editor due to race conditions or stale client state.
+
+3.3 Editing handoff
+- A viewer can request editing access.
+- The current editor receives a clear request and can accept or decline.
+- If accepted, save and synchronise the latest project state before transferring ownership.
+- Transfer ownership atomically.
+- The new editor becomes the only user with timeline control.
+- The previous editor becomes a viewer.
+- Notify all team members of the transfer.
+- Record the transfer in activity history.
+- A user can request control again later.
+- If saving or synchronisation fails, do not complete the transfer; explain the issue and preserve the current editor's control.
+
+3.4 Real-time collaboration
+- Synchronise project changes and relevant presence information.
+- Show connection and sync status.
+- Handle reconnects, stale data, duplicate events, and failed writes.
+- Use server-authoritative project versions.
+- Never rely solely on client timestamps to decide which project state wins.
+- Chat and presence must not grant editing permission.
+- Provide graceful offline/disconnected states.
+
+3.5 Version history and recovery
+- Save meaningful project snapshots or version checkpoints.
+- Show version date/time and editor identity where appropriate.
+- Allow authorised users to restore a previous version.
+- Confirm before restoring because it changes the shared project.
+- Preserve the current version as a recovery point before restore.
+- Keep audit history for important project changes.
+
+============================================================
+PART 4 — NERD MOTION LEARN
+============================================================
+
+4.1 Learning library
+- User-submitted editing tutorials, subject to review and moderation.
+- Search, categories, tags, difficulty levels, and creator attribution.
+- Tutorial pages with description, duration, supported tools, and related lessons.
+- Likes, comments, bookmarks, and reporting.
+- Creator profiles for tutorial authors.
+- Beginner learning paths and structured lessons.
+- Challenges, practice tasks, sample projects, and educational achievements.
+
+4.2 Floating tutorial player
+- Allow a tutorial video to remain visible while the user edits.
+- Minimise and restore the player.
+- Resize and reposition within safe screen boundaries.
+- Pause, replay, seek, and adjust playback speed.
+- Full-screen mode.
+- Continue editing while the floating player is visible.
+- On mobile, avoid blocking essential timeline controls.
+- Remember user preference where appropriate.
+- Respect video rights and creator permissions.
+
+4.3 Learning safety and quality
+- Review user-submitted tutorials for copyright, harmful content, scams, and policy violations.
+- Provide reporting and moderation workflows.
+- Do not present unreviewed claims as official Nerd Motion instructions.
+- Label community-created content clearly.
+
+============================================================
+PART 5 — COMMUNITIES AND MESSAGING
+============================================================
+
+5.1 Communities
+- Public and private communities.
+- Community creation and ownership.
+- Channels and channel categories.
+- Roles and granular permissions.
+- Community feed, posts, comments, reactions, and replies.
+- Polls, announcements, pinned posts, and events.
+- Optional voice-room capability only if supported reliably by the current infrastructure.
+- Community discovery and search.
+- Invite and membership controls.
+
+5.2 Moderation
+- Report, block, mute, and moderation review tools.
+- Moderator actions with reasons and timestamps.
+- Appeals or review requests where appropriate.
+- Audit logs for sensitive moderation actions.
+- Rate limits and anti-spam protections.
+- Protect private community content.
+- Clear community rules and enforcement information.
+
+5.3 Messages
+- Direct messages where permitted by privacy settings.
+- Conversation list and unread indicators.
+- Block/report controls.
+- Message request controls to reduce unwanted contact.
+- Secure access checks on every message operation.
+- Do not expose message contents to unrelated users, staff, or analytics systems without a valid operational/legal basis.
+
+============================================================
+PART 6 — CREATOR ECOSYSTEM AND OPPORTUNITIES
+============================================================
+
+6.1 Creator profiles and analytics
+- Creator portfolio and public work.
+- Followers/following where enabled.
+- Creator analytics for legitimate views, engagement, and content performance.
+- Achievements and creator milestones.
+- Featured creator sections with transparent selection criteria.
+
+6.2 Creator programmes
+- Creator promotion programme.
+- Supporter and Promoter recognition.
+- Ambassador and Partner programmes.
+- Promotional campaign tools.
+- Referral tracking with clear disclosure and abuse prevention.
+- Beta tester programme.
+- Featured creator opportunities.
+- Recognition must be earned through meaningful participation and reviewed where appropriate.
+- Do not reward spam, fake engagement, purchased followers, harassment, or mass unsolicited promotion.
+
+6.3 Applications Centre
+Possible application types:
+- Creator
+- Promoter
+- Ambassador
+- Partner
+- Community Moderator
+- Tutorial Creator
+- Developer
+
+Application features:
+- Unique application ID.
+- Applicant-visible status tracking.
+- Reviewer assignment.
+- Private reviewer notes.
+- Approve, reject, or request more information.
+- Application history and timestamps.
+- Role-based access for reviewers.
+- Applicants must never see other people's applications.
+- Avoid collecting unnecessary sensitive personal information.
+- Provide an appropriate contact route for questions and privacy requests.
+
+Official Nerd Motion contact email:
+nerds.team11@gmail.com
+
+Use this address in Contact & Support for creator applications, partnerships, support, and copyright enquiries.
+
+============================================================
+PART 7 — BADGES, ACHIEVEMENTS AND XP
+============================================================
+
+- Editing achievements.
+- Community participation achievements.
+- Learning achievements.
+- Collaboration achievements.
+- Creator achievements.
+- Promotional achievements.
+- Developer achievements.
+- Special event achievements.
+- Founding Creator and Early Supporter recognition where eligibility is verified.
+- Staff badges must reflect actual current roles and permissions.
+- Achievement collection page.
+- Allow users to hide selected badges from public display.
+- XP and levels only where the system has meaningful, abuse-resistant criteria.
+- Prevent duplicate, automated, or fake engagement from generating rewards.
+- Keep an audit record for staff-granted or revoked recognition.
+
+============================================================
+PART 8 — MARKETPLACE
+============================================================
+
+Potential marketplace categories:
+- Presets
+- Transitions
+- Effects
+- Overlays
+- Templates
+- Text animations
+- Audio resources
+- Community-created assets
+- Developer plugins
+
+Marketplace requirements:
+- Creator submission flow.
+- Review and approval before public listing.
+- Preview and compatibility information.
+- Versioning and update history.
+- Ratings/reviews with abuse controls.
+- Report listing and copyright complaint workflows.
+- Clear licensing terms for every asset.
+- Explain whether an asset is free, paid, or externally licensed.
+- Do not assume paid listings or payment processing are part of the first release.
+- If payments are added later, implement secure payment-provider integration, refund rules, receipts, and legal review before launch.
+
+============================================================
+PART 9 — INTEGRATIONS HUB
+============================================================
+
+Potential integrations, subject to official API access and provider terms:
+- Cloud storage: Google Drive, Dropbox, OneDrive.
+- Creative resources: Canva, Google Fonts, Pexels, Pixabay.
+- Audio services where permitted.
+- AI services.
+- Publishing platforms: YouTube, TikTok, Instagram, Discord.
+- APIs, webhooks, and custom integrations.
+
+Requirements:
+- Use official APIs and documented authentication flows.
+- Request only the permissions required for the selected feature.
+- Explain what data an integration can access before authorisation.
+- Let users disconnect integrations.
+- Revoke or delete stored tokens when appropriate.
+- Store integration secrets server-side and encrypted where supported.
+- Do not scrape services or automate actions in ways that violate provider terms.
+- Clearly distinguish sign-in from permission to access a third-party service.
+- A user connecting an account does not automatically authorise publishing or other actions.
+
+============================================================
+PART 10 — GOOGLE AND DISCORD SIGN-IN
+============================================================
+
+10.1 Google sign-in/sign-up
+- Add Google as an independent sign-in and registration option.
+- Use a supported, current Google Identity / OAuth implementation suitable for the existing framework.
+- Use a secure server-side authorization-code flow where appropriate.
+- Request only the identity information needed for sign-in.
+- Validate the OAuth response, issuer/audience and tokens using a trusted library or documented method.
+- Use and validate state to protect the callback against CSRF.
+- Validate nonce when using OpenID Connect flows that require it.
+- Match the configured redirect URI exactly.
+- Handle denied consent, cancelled sign-in, expired codes, invalid callbacks, and provider outages.
+- Do not expose client secrets or tokens in browser code.
+- Avoid storing provider access tokens if they are not needed after authentication.
+
+Environment variables (adapt names only if the project already has a consistent naming convention):
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=
+
+10.2 Discord sign-in/sign-up
+- Add Discord OAuth2 as an independent sign-in and registration option.
+- Use the authorization-code flow with secure state validation.
+- Request only the minimum scopes needed for identity, normally identify and email if email is required by the product.
+- Do not request bot permissions for user sign-in.
+- Handle denied consent, cancelled sign-in, invalid callbacks, revoked access, and provider outages.
+- Safely link an existing Nerd Motion account only after proving control of both identities or using a secure account-linking confirmation flow.
+- Never merge accounts based only on an unverified email address.
+- Keep Discord OAuth separate from the Discord bot.
+
+Environment variables:
+DISCORD_CLIENT_ID=
+DISCORD_CLIENT_SECRET=
+DISCORD_REDIRECT_URI=
+
+10.3 Account security
+- Use secure, HTTP-only, SameSite cookies where applicable.
+- Use HTTPS in production.
+- Protect sessions against fixation and CSRF.
+- Rotate session identifiers after login and privilege changes.
+- Apply sensible session expiry and logout invalidation.
+- Rate-limit authentication endpoints.
+- Avoid revealing whether an email address is registered in error messages.
+- Do not log passwords, tokens, client secrets, session cookies, or authorization codes.
+- Add clear connected-account management in Settings.
+- Do not claim provider login is production-ready until credentials, redirect URLs, and provider console configuration have been supplied and tested.
+
+============================================================
+PART 11 — DISCORD BOT MUST REMAIN OFFLINE
+============================================================
+
+This is an explicit project requirement:
+THE DISCORD BOT MUST REMAIN OFFLINE.
+
+- Do not start the bot process.
+- Do not connect to the Discord Gateway.
+- Do not deploy a bot worker or persistent bot service.
+- Do not configure automatic bot startup.
+- Do not create a reconnect loop.
+- Do not make Nerd Motion login depend on the bot.
+- Do not require a bot token for Discord OAuth sign-in.
+- Do not use the bot token as a Discord OAuth client secret.
+- Keep bot-related code/configuration separate from the web application's Discord OAuth sign-in.
+- If bot functionality is present in the repository, leave it disabled and document how it is intentionally disabled.
+- Discord OAuth sign-in must continue to work while the bot is offline.
+- Do not silently enable the bot in a later deployment or update.
+- Any future decision to activate the bot requires explicit owner instruction and a separate implementation review.
+
+============================================================
+PART 12 — AI FEATURES
+============================================================
+
+- AI editing assistance and suggestions.
+- AI-assisted workflow guidance.
+- AI features must respect Team Studio editing ownership.
+- AI must not bypass the single-active-editor rule.
+- AI actions that change a project must be previewed or confirmed where appropriate.
+- Make AI-generated or AI-assisted content clear to users.
+- Provide graceful handling for unavailable AI services, rate limits, and failed requests.
+- Use server-side API calls for secret AI credentials.
+- Do not put private API keys in browser bundles or public source files.
+- Add usage limits and abuse protections.
+- Do not send private project/media content to an AI provider without clear user-facing disclosure and an appropriate legal basis/consent.
+- Do not make AI features a blocker for normal editing.
+
+============================================================
+PART 13 — GOOGLE AI STUDIO AND GITHUB WORKFLOW
+============================================================
+
+Google AI Studio must work with the EXISTING connected GitHub repository.
+
+13.1 Repository workflow
+- Inspect the existing repository and branch first.
+- Confirm the correct repository before editing.
+- Preserve the existing app structure and configuration.
+- Implement changes in the existing codebase.
+- Do not create a replacement repository unless explicitly instructed.
+- Review all modified files.
+- Run available linting, type checks, tests, and production build.
+- Fix errors caused by the changes before committing.
+- Review the final Git diff and staged files.
+- Commit and push to the connected GitHub repository only when the connected workflow supports it and the user has authorised the operation.
+- Do not claim a push succeeded unless the tool reports success.
+- Report the branch and commit identifier when available.
+
+13.2 Environment variables and secrets
+All secrets and environment-specific values must be provided through environment variables or the hosting platform's secret manager.
+
+Examples:
+- DATABASE_URL
+- SESSION_SECRET
+- GOOGLE_CLIENT_ID
+- GOOGLE_CLIENT_SECRET
+- GOOGLE_REDIRECT_URI
+- DISCORD_CLIENT_ID
+- DISCORD_CLIENT_SECRET
+- DISCORD_REDIRECT_URI
+- AI provider API keys
+- Storage credentials
+- Other third-party API credentials
+
+Adapt this list to the actual architecture. Do not invent values.
+
+13.3 .gitignore
+Create or update the root .gitignore. Merge with existing patterns rather than overwriting useful rules.
+
+Suggested patterns (adapt to the project's framework):
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+.next/
+coverage/
+.DS_Store
+*.log
+*.pem
+*.key
+secrets/
+credentials/
+service-account*.json
+
+Also ignore framework-specific build output, local databases, temporary uploads, and private credential files when applicable. Do not ignore source files, migrations, lockfiles, or configuration required to build the project.
+
+13.4 .env.example
+Create or update .env.example with variable names and safe placeholder values only. Never place real credentials in this file.
+
+Example:
+DATABASE_URL=replace_with_database_url
+SESSION_SECRET=replace_with_long_random_secret
+GOOGLE_CLIENT_ID=replace_with_google_client_id
+GOOGLE_CLIENT_SECRET=replace_with_google_client_secret
+GOOGLE_REDIRECT_URI=https://your-domain.example/auth/google/callback
+DISCORD_CLIENT_ID=replace_with_discord_client_id
+DISCORD_CLIENT_SECRET=replace_with_discord_client_secret
+DISCORD_REDIRECT_URI=https://your-domain.example/auth/discord/callback
+
+Do not assume the example callback paths match the actual routes. Update them to the implemented routes.
+
+13.5 Secret-leak handling
+- Search the current working tree for accidentally committed secrets before committing.
+- Never print secret values in build logs or final reports.
+- If a real secret is found in Git history, stop and notify the project owner.
+- Removing the current file is not sufficient; exposed credentials must be rotated/revoked.
+- Do not rewrite Git history or force-push without explicit approval.
+- Do not add credentials to source code, screenshots, issue reports, or documentation.
+
+13.6 Final implementation report
+At the end of each phase, report:
+- What changed.
+- Which files were changed.
+- Which database migrations were added.
+- Which environment variables are required.
+- Which tests, lint checks, and builds were run and their actual results.
+- Which manual provider-console or hosting steps remain.
+- Whether GitHub commit/push succeeded and the exact commit/branch if available.
+- Known limitations and next recommended phase.
+
+============================================================
+PART 14 — DEVELOPER ECOSYSTEM
+============================================================
+
+- Developer Portal.
+- Developer accounts and profiles.
+- Public API documentation.
+- Plugin SDK and examples.
+- Developer Workspace.
+- Local/test environment for plugins.
+- Plugin submission and review process.
+- Plugin Marketplace integration.
+- Developer programme and beta testing.
+- Nerd Motion Labs for experimental features.
+- Compatibility checks and version requirements.
+- Permission-based API access.
+- Sandboxed plugin execution where technically feasible.
+- Plugins must not access private projects or user data without explicit authorisation.
+- Provide API keys/tokens with scopes, revocation, and usage limits.
+- Log security-relevant developer actions.
+- Document rate limits and deprecation policies.
+
+============================================================
+PART 15 — HARDWARE CENTER / GEAR
+============================================================
+
+15.1 Device capability detection
+Where technically supported and with user awareness, detect or allow users to enter:
+- CPU capability.
+- GPU capability.
+- Available memory.
+- Available storage.
+- Hardware acceleration support.
+- Video encode/decode support.
+- Browser/device capabilities.
+
+Do not claim exact hardware details when browser APIs cannot provide them. Explain when information is estimated or user-entered.
+
+15.2 Device performance profiles
+- Entry-level, balanced, and high-performance profiles based on measured capability.
+- Preview quality recommendations.
+- Export recommendations.
+- Storage and cache management.
+- Compatibility notices.
+- Keep the editor usable on lower-end Android phones.
+
+15.3 Physical equipment directory
+Include categories such as:
+- Cameras and phones.
+- Tripods.
+- Gimbals.
+- Microphones.
+- Headphones.
+- Audio recorders.
+- LED lighting.
+- Green screens.
+- External SSDs.
+- Monitors.
+- Keyboards and mice.
+- Card readers.
+- Phone cooling accessories.
+- Power banks and chargers.
+
+15.4 Gear community features
+- Gear compatibility checker.
+- Equipment reviews and ratings with abuse controls.
+- Creator setup profiles.
+- Beginner equipment guides.
+- Recommendations based on editing needs and device compatibility.
+- Users may optionally publish their physical setup on their profile.
+- Make sponsored or affiliate recommendations clearly identifiable if introduced.
+- Do not make expensive equipment appear mandatory for learning or creating.
+
+============================================================
+PART 16 — INFRASTRUCTURE AND ADMINISTRATION
+============================================================
+
+- Reliable database and migration strategy.
+- Media storage and access control.
+- Video processing/transcoding where supported.
+- CDN for public assets where appropriate.
+- Real-time sync infrastructure for Team Studio.
+- Database backups and restore testing.
+- Server and application monitoring.
+- Error reporting that avoids collecting secrets or unnecessary personal content.
+- Admin dashboard.
+- Staff roles and least-privilege permissions.
+- Moderation dashboard.
+- Reports and appeals.
+- Audit logs for sensitive actions.
+- Rate limits and anti-abuse protections.
+- Copyright complaint handling.
+- Privacy and data controls.
+- Legal & Trust Center.
+- Operational status and incident communication where appropriate.
+
+============================================================
+PART 17 — LEGAL, PRIVACY AND TRUST CENTER
+============================================================
+
+Create clear, accessible pages and workflows for:
+- Terms of Service.
+- Privacy Policy.
+- Cookie information/controls where applicable.
+- Community Guidelines.
+- Acceptable Use Policy.
+- Copyright and intellectual-property complaints.
+- Content reporting and takedown review.
+- AI feature disclosure.
+- Data retention and deletion information.
+- Account deletion and data request processes.
+- Marketplace licensing and creator rights.
+- Refund/subscription terms only if paid features are introduced.
+- Contact & Support.
+
+Important:
+- Do not invent legal compliance claims.
+- Do not state that Nerd Motion is legally compliant until the relevant practices have been reviewed.
+- Consider applicable South African requirements, including POPIA and other relevant consumer, electronic communications, and copyright rules, as well as laws in countries where the service is offered.
+- Obtain review from a qualified lawyer and an appropriate parent/guardian before launching a public service that collects or processes other people's personal information.
+- Provide a clear contact path for copyright and privacy complaints.
+- Keep records of complaints and decisions with appropriate access controls.
+- Do not use another company's name, logo, or branding in a way that implies partnership or endorsement.
+- Do not falsely claim that copied designs or assets were independently created. Use original design work and keep records of asset licences and sources.
+
+Official contact:
+nerds.team11@gmail.com
+
+============================================================
+PART 18 — SECURITY AND ABUSE PREVENTION
+============================================================
+
+- Enforce authorisation on the server for every protected operation.
+- Validate all user input on the server.
+- Use parameterised database queries or a safe ORM.
+- Protect against common web vulnerabilities, including injection, cross-site scripting, CSRF, insecure direct object references, and unsafe file uploads.
+- Validate file type, size, and content where appropriate.
+- Restrict upload access and use safe storage paths.
+- Rate-limit login, messaging, comments, applications, uploads, and other abuse-prone endpoints.
+- Apply least privilege to staff, developers, integrations, and plugins.
+- Maintain audit logs for sensitive operations.
+- Avoid logging secrets or private user content.
+- Use secure headers and HTTPS in production.
+- Back up data and test restoration.
+- Do not expose database administration credentials or privileged service keys to the client.
+- Add safe error handling that does not reveal internal stack traces to ordinary users.
+- Review access controls before launch.
+
+============================================================
+PART 19 — TESTING AND QUALITY ASSURANCE
+============================================================
+
+Create or update tests for:
+- Registration and sign-in.
+- Google OAuth success, denial, callback mismatch, and error handling.
+- Discord OAuth success, denial, callback mismatch, and error handling.
+- Account linking and duplicate-account prevention.
+- Bot remains offline after build/deploy and does not connect to the Gateway.
+- Normal Discord OAuth works while bot is offline.
+- Project creation, saving, loading, and export.
+- Team Studio single-editor enforcement.
+- Editing access request, accept, decline, and atomic handoff.
+- Failed sync and disconnect recovery.
+- Version history and restore.
+- Community permissions and private content.
+- Direct messages, blocking, and reporting.
+- Applications privacy and reviewer permissions.
+- Marketplace listing review and asset licensing metadata.
+- Plugin permission boundaries.
+- Upload validation and access control.
+- Mobile responsiveness and lower-end device performance.
+- Accessibility for important controls.
+- Account deletion/data handling workflows.
+
+Do not mark tests as passed unless they actually ran and passed. If a test cannot run in the available environment, state that clearly.
+
+============================================================
+PART 20 — IMPLEMENTATION ORDER
+============================================================
+
+Implement incrementally in this order, adjusting to the actual repository and dependencies.
+
+PHASE 0 — Audit and baseline
+- Inspect the repository and current app.
+- Map existing features to this specification.
+- Identify broken code, incomplete routes, missing backend connections, security issues, and technical constraints.
+- Record a baseline build/test result.
+- Present a concise implementation plan before major structural changes.
+
+PHASE 1 — Foundation
+- Architecture cleanup only where needed.
+- Database schema and migrations.
+- Authentication/session foundation.
+- Environment variable validation.
+- .gitignore and .env.example.
+- Core security and access-control patterns.
+
+PHASE 2 — Google and Discord authentication
+- Implement both OAuth sign-in options.
+- Secure callbacks and account linking.
+- Test provider error paths.
+- Verify the Discord bot remains completely offline.
+
+PHASE 3 — Core platform
+- Home, navigation, profiles, settings, notifications, search, roadmap, and changelog.
+
+PHASE 4 — Editor foundation
+- Project management, timeline, preview, media management, saving, and export.
+- Mobile and low-end performance improvements.
+
+PHASE 5 — Communities and messaging
+- Communities, channels, permissions, moderation, direct messages, and notifications.
+
+PHASE 6 — Nerd Motion Learn
+- Tutorial library, floating player, learning paths, sample projects, and achievements.
+
+PHASE 7 — Creator ecosystem and applications
+- Creator profiles, analytics, programmes, Applications Centre, reviewer workflow, and badges.
+
+PHASE 8 — Team Mode and Team Studio
+- Workspace, single-editor lock, request/accept/decline handoff, real-time sync, chat, and version history.
+- Treat concurrency and data integrity as release blockers.
+
+PHASE 9 — Integrations Hub
+- Add integrations individually after checking official API access, scopes, terms, and secret handling.
+
+PHASE 10 — Marketplace
+- Asset submission, review, licensing, discovery, and safe delivery.
+
+PHASE 11 — Developer ecosystem
+- Developer Portal, API, SDK, plugin review, permission model, sandboxing, and documentation.
+
+PHASE 12 — Hardware Center
+- Device capability information, performance profiles, gear directory, and creator setups.
+
+PHASE 13 — Trust, admin and launch readiness
+- Legal pages, privacy controls, moderation, reports, audit logs, backups, monitoring, security review, accessibility, and full regression testing.
+
+Do not start every phase at once. Complete, test, and document each phase before moving to the next.
+
+============================================================
+PART 21 — ACCEPTANCE CRITERIA
+============================================================
+
+The update is not complete until:
+- The existing project remains intact.
+- Existing working functionality has not been silently removed.
+- Google and Discord sign-in work after real credentials and callback configuration are supplied.
+- Discord sign-in works while the Discord bot remains offline.
+- No bot process or Gateway connection starts automatically.
+- Secrets are not present in client bundles or committed files.
+- .gitignore excludes local secrets and build artifacts while preserving required source/config files.
+- .env.example contains placeholders only.
+- Team Studio enforces one active editor on the server.
+- Handoff is safe under concurrent requests and failed synchronisation.
+- Private data is protected by server-side authorisation.
+- Main screens work on mobile and lower-end Android devices to a reasonable extent.
+- Tests and builds have been run and their actual results reported.
+- Remaining manual setup and known limitations are documented.
+- GitHub changes are committed/pushed only when authorised and the operation actually succeeds.
+
+============================================================
+PART 22 — FINAL INSTRUCTIONS TO GOOGLE AI STUDIO
+============================================================
+
+Start by auditing the connected Nerd Motion repository. Do not immediately rewrite the app.
+
+Then:
+1. Summarise the current architecture and what already exists.
+2. Map existing features to this specification as: implemented, partially implemented, missing, broken, or blocked.
+3. Identify the highest-priority risks and dependencies.
+4. Propose a phased plan that fits the existing stack.
+5. Implement the first agreed phase in the existing repository.
+6. Run tests, linting, type checks, and builds available in the project.
+7. Fix issues introduced by the changes.
+8. Review the diff and verify that no secrets or unrelated files are being committed.
+9. Update .gitignore and .env.example safely.
+10. Commit/push to the connected GitHub repository only when authorised and supported.
+11. Provide the implementation report described in Part 13.6.
+
+Do not:
+- Invent credentials.
+- Put secrets in source code.
+- expose secrets in browser code.
+- enable or start the Discord bot.
+- replace the repository.
+- claim untested features work.
+- claim a GitHub push succeeded when it did not.
+- remove existing features without explaining why and obtaining approval.
+- copy CapCut proprietary code, branding, or assets.
+- make legal compliance claims without review.
+
+END OF MASTER SPECIFICATION
+
+REFERENCE DOCUMENTATION FOR OAUTH IMPLEMENTATION
+Use current official provider documentation during implementation:
+- Google OAuth 2.0 web server applications:
+  https://developers.google.com/identity/protocols/oauth2/web-server
+- Google OpenID Connect:
+  https://developers.google.com/identity/openid-connect/openid-connect
+- Google OAuth policy and production readiness:
+  https://developers.google.com/identity/protocols/oauth2/policies
+- Discord OAuth2 documentation:
+  https://discord.com/developers/docs/topics/oauth2
+
+These references are implementation references, not a substitute for testing the actual Nerd Motion configuration.

@@ -527,4 +527,651 @@ class VantaFirestoreRepository(context: Context) {
         ),
       ).await()
   }
+
+  // --- MUSIC LIBRARY, ARTIST PORTAL, LICENSING & ADMIN MODERATION ---
+
+  private enum class OperationType {
+    CREATE, UPDATE, DELETE, LIST, GET, WRITE
+  }
+
+  private fun handleFirestoreError(
+    error: Throwable,
+    operationType: OperationType,
+    path: String,
+  ) {
+    val auth = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance() }.getOrNull()
+    val user = auth?.currentUser
+    val json = org.json.JSONObject().apply {
+      put("error", error.message ?: error.toString())
+      put("operationType", operationType.name)
+      put("path", path)
+      put(
+        "authInfo",
+        org.json.JSONObject().apply {
+          put("userId", user?.uid ?: org.json.JSONObject.NULL)
+          put("email", user?.email ?: org.json.JSONObject.NULL)
+          put("emailVerified", user?.isEmailVerified ?: false)
+          put("isAnonymous", user?.isAnonymous ?: false)
+        },
+      )
+    }
+    android.util.Log.e("FirestoreError", json.toString())
+  }
+
+  private var lastSubmissionAtMs: Long = 0L
+  private var lastComplaintAtMs: Long = 0L
+
+  fun observeApprovedMusicTracks(): Flow<List<MusicTrackDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "music_tracks"
+    val sub = runCatching {
+      firestore.collection(path)
+        .whereEqualTo("status", "APPROVED")
+        .limit(120)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          val items = snap?.documents?.mapNotNull { it.toObject(MusicTrackDoc::class.java) } ?: emptyList()
+          trySend(items)
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  fun observeMusicArtistProfiles(): Flow<List<MusicArtistProfileDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "music_artist_profiles"
+    val sub = runCatching {
+      firestore.collection(path)
+        .limit(100)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(MusicArtistProfileDoc::class.java) } ?: emptyList())
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  fun observeMyMusicSubmissions(uid: String): Flow<List<MusicSubmissionDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null || uid.isBlank()) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "music_submissions"
+    val sub = runCatching {
+      firestore.collection(path)
+        .whereEqualTo("submitterUid", uid)
+        .limit(60)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          val list = snap?.documents?.mapNotNull { it.toObject(MusicSubmissionDoc::class.java) }
+            ?.sortedByDescending { it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+            ?: emptyList()
+          trySend(list)
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  fun observeAllSubmissionsForAdmin(): Flow<List<MusicSubmissionDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "music_submissions"
+    val sub = runCatching {
+      firestore.collection(path)
+        .orderBy("updatedAt", Query.Direction.DESCENDING)
+        .limit(100)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(MusicSubmissionDoc::class.java) } ?: emptyList())
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  fun observeCopyrightComplaints(): Flow<List<CopyrightComplaintDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "copyright_complaints"
+    val sub = runCatching {
+      firestore.collection(path)
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(60)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(CopyrightComplaintDoc::class.java) } ?: emptyList())
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  fun observeMusicAuditLogs(): Flow<List<MusicAuditLogDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "music_audit_logs"
+    val sub = runCatching {
+      firestore.collection(path)
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(60)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(MusicAuditLogDoc::class.java) } ?: emptyList())
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  fun observeUserMusicNotifications(uid: String): Flow<List<MusicNotificationDoc>> = callbackFlow {
+    val firestore = dbOrNull()
+    if (firestore == null || uid.isBlank()) {
+      trySend(emptyList())
+      awaitClose {}
+      return@callbackFlow
+    }
+    val path = "users/$uid/music_notifications"
+    val sub = runCatching {
+      firestore.collection("users").document(uid).collection("music_notifications")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(40)
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, path)
+            trySend(emptyList())
+            return@addSnapshotListener
+          }
+          trySend(snap?.documents?.mapNotNull { it.toObject(MusicNotificationDoc::class.java) } ?: emptyList())
+        }
+    }.getOrNull()
+    if (sub == null) trySend(emptyList())
+    awaitClose { runCatching { sub?.remove() } }
+  }
+
+  suspend fun upsertMusicArtistProfile(
+    uid: String,
+    artistName: String,
+    bio: String,
+    avatarUrl: String?,
+    socialLinks: List<String>,
+    genres: List<String>,
+  ): Result<Unit> = runCatching {
+    val cleanName = artistName.trim().take(80)
+    require(cleanName.isNotEmpty()) { "Artist name is required" }
+    val path = "music_artist_profiles/$uid"
+    try {
+      val ref = db.collection("music_artist_profiles").document(uid)
+      val existing = ref.get().await()
+      val verified = existing.getBoolean("verified") ?: false
+      val suspended = existing.getBoolean("suspended") ?: false
+      val payload = hashMapOf<String, Any?>(
+        "uid" to uid,
+        "artistName" to cleanName,
+        "bio" to bio.trim().take(600),
+        "avatarUrl" to avatarUrl?.takeIf { it.isNotBlank() }?.take(512),
+        "socialLinks" to socialLinks.map { it.trim() }.filter { it.isNotEmpty() }.take(8),
+        "genres" to genres.take(10),
+        "verified" to verified,
+        "suspended" to suspended,
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).filterValues { it != null }
+      ref.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.WRITE, path)
+      throw e
+    }
+  }
+
+  suspend fun submitMusicTrack(
+    submitterUid: String,
+    artistName: String,
+    producerName: String,
+    title: String,
+    audioSourceUri: String,
+    audioFileName: String,
+    audioFileSizeBytes: Long,
+    coverArtUri: String?,
+    genre: String,
+    subgenre: String,
+    tags: List<String>,
+    mood: String,
+    energy: String,
+    bpm: Int?,
+    durationMs: Long,
+    description: String,
+    contactInfo: String,
+    personalNonCommercialAllowed: Boolean,
+    commercialAllowed: Boolean,
+    nerdMotionExportAllowed: Boolean,
+    externalPlatformNotes: String,
+    attributionRequired: Boolean,
+    attributionText: String,
+    ownsOrControlsRights: Boolean,
+    existingSubmissionId: String? = null,
+  ): Result<String> = runCatching {
+    val now = System.currentTimeMillis()
+    if (now - lastSubmissionAtMs < 10_000L) {
+      throw IllegalStateException("Please wait a few seconds between submissions.")
+    }
+    require(ownsOrControlsRights) {
+      "You must confirm that you own or control the necessary rights to submit this track."
+    }
+    require(title.trim().length in 1..120) { "Track title must be between 1 and 120 characters." }
+    require(artistName.trim().length in 1..80) { "Artist/producer name must be between 1 and 80 characters." }
+    require(audioSourceUri.trim().isNotEmpty()) { "An audio file or valid HTTPS audio link is required." }
+
+    val ref = if (!existingSubmissionId.isNullOrBlank()) {
+      db.collection("music_submissions").document(existingSubmissionId)
+    } else {
+      db.collection("music_submissions").document()
+    }
+    val path = "music_submissions/${ref.id}"
+    try {
+      val payload = hashMapOf<String, Any?>(
+        "submitterUid" to submitterUid,
+        "artistName" to artistName.trim().take(80),
+        "producerName" to producerName.trim().take(80),
+        "title" to title.trim().take(120),
+        "audioSourceUri" to audioSourceUri.trim().take(512),
+        "audioFileName" to audioFileName.trim().take(160),
+        "audioFileSizeBytes" to audioFileSizeBytes.coerceAtLeast(0L),
+        "coverArtUri" to coverArtUri?.takeIf { it.isNotBlank() }?.take(512),
+        "genre" to genre,
+        "subgenre" to subgenre.trim().take(60),
+        "tags" to tags.map { it.trim() }.filter { it.isNotEmpty() }.take(15),
+        "mood" to mood,
+        "energy" to energy,
+        "bpm" to bpm?.coerceIn(30, 320),
+        "durationMs" to durationMs.coerceAtLeast(0L),
+        "description" to description.trim().take(600),
+        "contactInfo" to contactInfo.trim().take(160),
+        "personalNonCommercialAllowed" to personalNonCommercialAllowed,
+        "commercialAllowed" to commercialAllowed,
+        "nerdMotionExportAllowed" to nerdMotionExportAllowed,
+        "externalPlatformNotes" to externalPlatformNotes.trim().take(500),
+        "attributionRequired" to attributionRequired,
+        "attributionText" to attributionText.trim().take(240),
+        "ownsOrControlsRights" to true,
+        "status" to "RECEIVED",
+        "reviewerNotes" to "",
+        "updatedAt" to FieldValue.serverTimestamp(),
+      ).toMutableMap()
+      if (existingSubmissionId.isNullOrBlank()) {
+        payload["createdAt"] = FieldValue.serverTimestamp()
+      }
+      ref.set(payload.filterValues { it != null }, com.google.firebase.firestore.SetOptions.merge()).await()
+      lastSubmissionAtMs = now
+      ref.id
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.WRITE, path)
+      throw e
+    }
+  }
+
+  suspend fun recordTrackUsage(trackId: String, type: String): Result<Unit> = runCatching {
+    val ref = db.collection("music_tracks").document(trackId)
+    val field = when (type) {
+      "PLAY" -> "playCount"
+      "FAVORITE" -> "favoriteCount"
+      else -> "usageCount"
+    }
+    try {
+      db.runTransaction { tx ->
+        val snap = tx.get(ref)
+        if (!snap.exists()) return@runTransaction
+        val cur = (snap.getLong(field) ?: 0L).coerceAtLeast(0L)
+        tx.update(ref, field, cur + 1L)
+      }.await()
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.UPDATE, "music_tracks/$trackId")
+      throw e
+    }
+  }
+
+  suspend fun reviewMusicSubmission(
+    adminUid: String,
+    adminEmail: String,
+    submission: MusicSubmissionDoc,
+    newStatus: String,
+    reviewerNotes: String,
+    editorsPick: Boolean = false,
+    discoveryCollections: List<String> = emptyList(),
+  ): Result<Unit> = runCatching {
+    val subRef = db.collection("music_submissions").document(submission.documentId)
+    val trackId = submission.publishedTrackId?.takeIf { it.isNotBlank() } ?: submission.documentId
+    val trackRef = db.collection("music_tracks").document(trackId)
+    val auditRef = db.collection("music_audit_logs").document()
+    val notifRef = db.collection("users").document(submission.submitterUid)
+      .collection("music_notifications").document()
+
+    try {
+      db.runBatch { batch ->
+        batch.update(
+          subRef,
+          mapOf(
+            "status" to newStatus,
+            "reviewerNotes" to reviewerNotes.trim(),
+            "publishedTrackId" to if (newStatus == "APPROVED") trackId else submission.publishedTrackId,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ).filterValues { it != null },
+        )
+
+        if (newStatus == "APPROVED") {
+          val trackMap = hashMapOf<String, Any?>(
+            "title" to submission.title,
+            "artistUid" to submission.submitterUid,
+            "artistName" to submission.artistName,
+            "producerName" to submission.producerName,
+            "genre" to submission.genre,
+            "subgenre" to submission.subgenre,
+            "tags" to submission.tags,
+            "mood" to submission.mood,
+            "energy" to submission.energy,
+            "bpm" to submission.bpm,
+            "durationMs" to submission.durationMs,
+            "audioUrl" to submission.audioSourceUri,
+            "coverArtUrl" to submission.coverArtUri,
+            "description" to submission.description,
+            "status" to "APPROVED",
+            "personalNonCommercialAllowed" to submission.personalNonCommercialAllowed,
+            "commercialAllowed" to submission.commercialAllowed,
+            "nerdMotionExportAllowed" to submission.nerdMotionExportAllowed,
+            "externalPlatformNotes" to submission.externalPlatformNotes,
+            "attributionRequired" to submission.attributionRequired,
+            "attributionText" to submission.attributionText,
+            "editorsPick" to editorsPick,
+            "discoveryCollections" to discoveryCollections,
+            "playCount" to 0L,
+            "usageCount" to 0L,
+            "favoriteCount" to 0L,
+            "publishedAt" to FieldValue.serverTimestamp(),
+          ).filterValues { it != null }
+          batch.set(trackRef, trackMap, com.google.firebase.firestore.SetOptions.merge())
+        } else if (newStatus == "REMOVED" || newStatus == "REJECTED") {
+          if (!submission.publishedTrackId.isNullOrBlank()) {
+            batch.update(trackRef, "status", newStatus)
+          }
+        }
+
+        batch.set(
+          auditRef,
+          mapOf(
+            "adminUid" to adminUid,
+            "adminEmail" to adminEmail,
+            "action" to "REVIEW_SUBMISSION_$newStatus",
+            "targetId" to submission.documentId,
+            "details" to "${submission.title} -> $newStatus: ${reviewerNotes.take(160)}",
+            "createdAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+
+        batch.set(
+          notifRef,
+          mapOf(
+            "recipientUid" to submission.submitterUid,
+            "senderUid" to adminUid,
+            "type" to "SUBMISSION_STATUS",
+            "title" to "Submission Update: ${submission.title}",
+            "message" to "Status changed to $newStatus. ${reviewerNotes.trim()}".trim(),
+            "trackId" to trackId,
+            "read" to false,
+            "createdAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.WRITE, "music_submissions/${submission.documentId}")
+      throw e
+    }
+  }
+
+  suspend fun adminUpdateTrackAndAudit(
+    adminUid: String,
+    adminEmail: String,
+    trackId: String,
+    updates: Map<String, Any?>,
+    auditAction: String,
+    auditDetails: String,
+  ): Result<Unit> = runCatching {
+    val trackRef = db.collection("music_tracks").document(trackId)
+    val auditRef = db.collection("music_audit_logs").document()
+    try {
+      db.runBatch { batch ->
+        batch.update(trackRef, updates.filterValues { it != null })
+        batch.set(
+          auditRef,
+          mapOf(
+            "adminUid" to adminUid,
+            "adminEmail" to adminEmail,
+            "action" to auditAction,
+            "targetId" to trackId,
+            "details" to auditDetails.take(200),
+            "createdAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.UPDATE, "music_tracks/$trackId")
+      throw e
+    }
+  }
+
+  suspend fun adminSetArtistModeration(
+    adminUid: String,
+    adminEmail: String,
+    artistUid: String,
+    verified: Boolean,
+    suspended: Boolean,
+  ): Result<Unit> = runCatching {
+    val ref = db.collection("music_artist_profiles").document(artistUid)
+    val auditRef = db.collection("music_audit_logs").document()
+    try {
+      db.runBatch { batch ->
+        batch.set(
+          ref,
+          mapOf(
+            "uid" to artistUid,
+            "verified" to verified,
+            "suspended" to suspended,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+          com.google.firebase.firestore.SetOptions.merge(),
+        )
+        batch.set(
+          auditRef,
+          mapOf(
+            "adminUid" to adminUid,
+            "adminEmail" to adminEmail,
+            "action" to "ARTIST_MODERATION",
+            "targetId" to artistUid,
+            "details" to "verified=$verified suspended=$suspended",
+            "createdAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.UPDATE, "music_artist_profiles/$artistUid")
+      throw e
+    }
+  }
+
+  suspend fun submitCopyrightComplaint(
+    reporterUid: String,
+    claimantName: String,
+    claimantEmail: String,
+    trackId: String,
+    trackTitle: String,
+    uploaderUid: String,
+    reason: String,
+    evidenceDetails: String,
+  ): Result<String> = runCatching {
+    val now = System.currentTimeMillis()
+    if (now - lastComplaintAtMs < 15_000L) {
+      throw IllegalStateException("Please wait a moment before sending another report.")
+    }
+    require(reason.trim().length in 5..1000) { "Please provide at least 5 characters explaining the claim." }
+    val compRef = db.collection("copyright_complaints").document()
+    try {
+      db.runBatch { batch ->
+        batch.set(
+          compRef,
+          mapOf(
+            "reporterUid" to reporterUid,
+            "claimantName" to claimantName.trim().take(100),
+            "claimantEmail" to claimantEmail.trim().take(120),
+            "trackId" to trackId,
+            "trackTitle" to trackTitle.trim().take(120),
+            "uploaderUid" to uploaderUid,
+            "reason" to reason.trim().take(1000),
+            "evidenceDetails" to evidenceDetails.trim().take(600),
+            "supportEmail" to "nerds.team11@gmail.com",
+            "status" to "OPEN",
+            "resolutionNote" to "",
+            "createdAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+        if (uploaderUid.isNotBlank()) {
+          val notifRef = db.collection("users").document(uploaderUid)
+            .collection("music_notifications").document()
+          batch.set(
+            notifRef,
+            mapOf(
+              "recipientUid" to uploaderUid,
+              "senderUid" to reporterUid,
+              "type" to "COPYRIGHT_COMPLAINT",
+              "title" to "Copyright Notice Received: $trackTitle",
+              "message" to "A copyright inquiry was filed for '$trackTitle'. Contact nerds.team11@gmail.com to resolve.",
+              "trackId" to trackId,
+              "read" to false,
+              "createdAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+      }.await()
+      lastComplaintAtMs = now
+      compRef.id
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.WRITE, "copyright_complaints/${compRef.id}")
+      throw e
+    }
+  }
+
+  suspend fun adminResolveCopyrightComplaint(
+    adminUid: String,
+    adminEmail: String,
+    complaint: CopyrightComplaintDoc,
+    takedownTrack: Boolean,
+    resolutionNote: String,
+  ): Result<Unit> = runCatching {
+    val compRef = db.collection("copyright_complaints").document(complaint.documentId)
+    val trackRef = db.collection("music_tracks").document(complaint.trackId)
+    val auditRef = db.collection("music_audit_logs").document()
+    try {
+      db.runBatch { batch ->
+        batch.update(
+          compRef,
+          mapOf(
+            "status" to if (takedownTrack) "REMOVED_BY_TAKEDOWN" else "RESOLVED",
+            "resolutionNote" to resolutionNote.trim().take(400),
+          ),
+        )
+        if (takedownTrack && complaint.trackId.isNotBlank()) {
+          batch.update(
+            trackRef,
+            mapOf(
+              "status" to "REMOVED",
+              "nerdMotionExportAllowed" to false,
+            ),
+          )
+        }
+        if (complaint.uploaderUid.isNotBlank()) {
+          val notifRef = db.collection("users").document(complaint.uploaderUid)
+            .collection("music_notifications").document()
+          batch.set(
+            notifRef,
+            mapOf(
+              "recipientUid" to complaint.uploaderUid,
+              "senderUid" to adminUid,
+              "type" to "COPYRIGHT_COMPLAINT_RESOLVED",
+              "title" to if (takedownTrack) "Track Removed: ${complaint.trackTitle}" else "Copyright Review Closed: ${complaint.trackTitle}",
+              "message" to resolutionNote.ifBlank { "Reviewed by Nerd Motion moderation (nerds.team11@gmail.com)." },
+              "trackId" to complaint.trackId,
+              "read" to false,
+              "createdAt" to FieldValue.serverTimestamp(),
+            ),
+          )
+        }
+        batch.set(
+          auditRef,
+          mapOf(
+            "adminUid" to adminUid,
+            "adminEmail" to adminEmail,
+            "action" to if (takedownTrack) "TAKEDOWN_TRACK" else "DISMISS_COMPLAINT",
+            "targetId" to complaint.trackId,
+            "details" to resolutionNote.take(200),
+            "createdAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }.await()
+    } catch (e: Throwable) {
+      handleFirestoreError(e, OperationType.UPDATE, "copyright_complaints/${complaint.documentId}")
+      throw e
+    }
+  }
+
+  suspend fun markMusicNotificationRead(uid: String, notifId: String): Result<Unit> = runCatching {
+    db.collection("users").document(uid).collection("music_notifications").document(notifId)
+      .update("read", true).await()
+  }
 }

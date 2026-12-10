@@ -102,16 +102,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private data class ConfettiParticle(
-  val xFraction: Float,
-  val yBase: Float,
-  val speed: Float,
-  val radiusDp: Float,
-  val phase: Float,
-  val color: Color,
-  val isRibbon: Boolean,
-)
-
 @Composable
 fun WhatsNewDialog(
   title: String,
@@ -123,42 +113,6 @@ fun WhatsNewDialog(
   val displayHighlights = remember(bullets, highlights) {
     highlights.ifEmpty { GitHubUpdateChecker.parseWhatsNewHighlights(bullets) }
   }
-  var revealed by remember { mutableStateOf(false) }
-  LaunchedEffect(Unit) { revealed = true }
-
-  val infinite = rememberInfiniteTransition(label = "whats_new_celebration")
-  val driftState = infinite.animateFloat(
-    initialValue = 0f,
-    targetValue = 1f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 5200, easing = LinearEasing),
-      repeatMode = RepeatMode.Restart,
-    ),
-    label = "confetti_drift",
-  )
-  val pulseState = infinite.animateFloat(
-    initialValue = 0.96f,
-    targetValue = 1.06f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse,
-    ),
-    label = "emblem_pulse",
-  )
-
-  val particles = remember {
-    listOf(
-      ConfettiParticle(0.10f, 0.25f, 1.0f, 5f, 0.2f, VantaColors.SavedGreen, true),
-      ConfettiParticle(0.22f, 0.70f, 1.3f, 4f, 1.4f, VantaColors.AccentBlue, false),
-      ConfettiParticle(0.35f, 0.18f, 0.9f, 5.5f, 2.1f, VantaColors.KeyframeDiamond, true),
-      ConfettiParticle(0.50f, 0.45f, 1.2f, 3.5f, 0.7f, VantaColors.NodeProcedural, false),
-      ConfettiParticle(0.68f, 0.22f, 1.1f, 5f, 2.8f, VantaColors.NodeFx, true),
-      ConfettiParticle(0.80f, 0.65f, 1.4f, 4f, 1.1f, VantaColors.SavedGreen, false),
-      ConfettiParticle(0.90f, 0.30f, 0.85f, 5f, 3.6f, VantaColors.MarkerAmber, true),
-      ConfettiParticle(0.16f, 0.50f, 1.15f, 3.2f, 4.0f, VantaColors.NodeFx, false),
-      ConfettiParticle(0.75f, 0.42f, 0.95f, 4.5f, 2.4f, VantaColors.AccentBlue, true),
-    )
-  }
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -166,245 +120,134 @@ fun WhatsNewDialog(
   ) {
     Surface(
       modifier = Modifier
-        .padding(horizontal = 16.dp, vertical = 20.dp)
+        .padding(horizontal = 18.dp, vertical = 22.dp)
         .widthIn(max = 520.dp)
         .fillMaxWidth()
-        .clip(RoundedCornerShape(24.dp))
-        .border(
-          1.dp,
-          Brush.linearGradient(
-            listOf(
-              VantaColors.AccentBlue.copy(alpha = 0.7f),
-              VantaColors.SavedGreen.copy(alpha = 0.5f),
-              VantaColors.HairlineBorder,
-            ),
-          ),
-          RoundedCornerShape(24.dp),
-        )
+        .clip(RoundedCornerShape(18.dp))
+        .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(18.dp))
         .testTag("whats_new_celebration_dialog"),
       color = VantaColors.PanelHeader,
-      tonalElevation = 8.dp,
+      tonalElevation = 4.dp,
     ) {
       Column(
         modifier = Modifier.fillMaxWidth(),
       ) {
-        // Celebratory Hero Banner with live Confetti & Starlight Canvas
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .background(
-              Brush.verticalGradient(
-                listOf(
-                  VantaColors.AccentBlueMuted.copy(alpha = 0.92f),
-                  VantaColors.PanelHeader,
-                ),
-              ),
-            )
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        ) {
-          Canvas(modifier = Modifier.matchParentSize()) {
-            if (size.width <= 1f || size.height <= 1f) return@Canvas
-            val drift = driftState.value
-            val safeBandH = (size.height * 0.95f).coerceAtLeast(1f)
-            particles.forEach { p ->
-              val angle = (drift * 2f * PI.toFloat() * p.speed) + p.phase
-              val cx = size.width * p.xFraction + cos(angle) * 8.dp.toPx()
-              val cy = ((size.height * p.yBase + drift * size.height * 0.45f) % safeBandH)
-              val r = p.radiusDp.dp.toPx()
-              if (p.isRibbon) {
-                rotate(degrees = (drift * 360f * p.speed + p.phase * 40f), pivot = Offset(cx, cy)) {
-                  drawRect(
-                    color = p.color.copy(alpha = 0.72f),
-                    topLeft = Offset(cx - r * 1.1f, cy - r * 0.45f),
-                    size = Size(r * 2.2f, r * 0.9f),
-                  )
-                }
-              } else {
-                // 4-point sparkle
-                val path = Path().apply {
-                  moveTo(cx, cy - r * 1.4f)
-                  lineTo(cx + r * 0.45f, cy - r * 0.45f)
-                  lineTo(cx + r * 1.4f, cy)
-                  lineTo(cx + r * 0.45f, cy + r * 0.45f)
-                  lineTo(cx, cy + r * 1.4f)
-                  lineTo(cx - r * 0.45f, cy + r * 0.45f)
-                  lineTo(cx - r * 1.4f, cy)
-                  lineTo(cx - r * 0.45f, cy - r * 0.45f)
-                  close()
-                }
-                drawPath(path = path, color = p.color.copy(alpha = 0.85f))
-              }
-            }
-          }
-
-          Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Box(
-              modifier = Modifier
-                .size(60.dp)
-                .graphicsLayer {
-                  val s = pulseState.value
-                  scaleX = s
-                  scaleY = s
-                }
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                  Brush.linearGradient(
-                    listOf(VantaColors.AccentBlue, VantaColors.SavedGreen),
-                  ),
-                )
-                .border(1.5.dp, VantaColors.SilverPrimary.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "New Nerd Motion Release",
-                tint = VantaColors.DeepInk,
-                modifier = Modifier.size(30.dp),
-              )
-            }
-
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Box(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(20.dp))
-                  .background(VantaColors.SavedGreen.copy(alpha = 0.22f))
-                  .border(1.dp, VantaColors.SavedGreen, RoundedCornerShape(20.dp))
-                  .padding(horizontal = 10.dp, vertical = 4.dp),
-              ) {
-                Text(
-                  text = "NEWLY UPGRADED",
-                  style = VantaMonoSmallStyle.copy(fontWeight = FontWeight.Bold),
-                  color = VantaColors.SavedGreen,
-                )
-              }
-              Box(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(20.dp))
-                  .background(VantaColors.ControlSurface)
-                  .border(1.dp, VantaColors.ActiveBorder, RoundedCornerShape(20.dp))
-                  .padding(horizontal = 10.dp, vertical = 4.dp),
-              ) {
-                Text(
-                  text = "Build #${BuildConfig.VERSION_CODE} · v${BuildConfig.VERSION_NAME}",
-                  style = VantaMonoSmallStyle,
-                  color = VantaColors.SilverPrimary,
-                )
-              }
-            }
-
-            Text(
-              text = title,
-              style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-              color = VantaColors.SilverPrimary,
-              textAlign = TextAlign.Center,
-            )
-
-            Text(
-              text = "Everything is unlocked & tuned for smooth anime edits, crisp velocity ramps, and effortless mobile workflows.",
-              style = MaterialTheme.typography.bodySmall,
-              color = VantaColors.SilverSecondary,
-              textAlign = TextAlign.Center,
-            )
-
-            // Studio capability pills
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              StudioPerkPill("1-Engine Studio", VantaColors.AccentBlue)
-              StudioPerkPill("60fps Smooth", VantaColors.SavedGreen)
-              StudioPerkPill("Offline Ready", VantaColors.KeyframeDiamond)
-            }
-          }
-        }
-
-        // Scrollable Highlight Cards
+        // Clean editorial header
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 310.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+            .background(VantaColors.PanelSurface)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          displayHighlights.forEachIndexed { idx, item ->
-            AnimatedVisibility(
-              visible = revealed,
-              enter = fadeIn(tween(240, delayMillis = (idx * 55).coerceAtMost(240))) +
-                slideInVertically(
-                  animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                  initialOffsetY = { it / 3 },
-                ) +
-                scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
-            ) {
-              WhatsNewHighlightCard(item)
-            }
-          }
-        }
-
-        // Celebratory Bottom Actions
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .background(VantaColors.StudioCanvas.copy(alpha = 0.72f))
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Button(
-            onClick = onDismiss,
-            colors = ButtonDefaults.buttonColors(
-              containerColor = VantaColors.AccentBlue,
-              contentColor = VantaColors.DeepInk,
-            ),
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 48.dp)
-              .testTag("whats_new_dismiss_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Default.RocketLaunch,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-              text = "Let's Create!",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            )
-          }
-
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            TextButton(
-              onClick = onCheckRepoUpdates,
-              modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("whats_new_sync_updates_button"),
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Icon(
-                imageVector = Icons.Default.SystemUpdate,
-                contentDescription = null,
-                tint = VantaColors.SilverSecondary,
-                modifier = Modifier.size(15.dp),
+                imageVector = Icons.Default.NewReleases,
+                contentDescription = "Release Notes",
+                tint = VantaColors.CyanAccent,
+                modifier = Modifier.size(18.dp),
               )
-              Spacer(Modifier.width(6.dp))
               Text(
-                text = "Check for Newer Builds & Packs",
-                style = MaterialTheme.typography.labelMedium,
+                text = "RELEASE NOTES",
+                style = VantaMonoSmallStyle.copy(fontWeight = FontWeight.Bold),
+                color = VantaColors.CyanAccent,
+              )
+            }
+            Box(
+              modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(VantaColors.ControlSurface)
+                .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+              Text(
+                text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                style = VantaMonoSmallStyle,
                 color = VantaColors.SilverSecondary,
               )
             }
+          }
+
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = VantaColors.SilverPrimary,
+          )
+
+          Text(
+            text = "Summary of changes to the editor, music licensing library, and playback stability in this build.",
+            style = MaterialTheme.typography.bodySmall,
+            color = VantaColors.SilverSecondary,
+          )
+        }
+
+        // Structured Changelog Items
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 330.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          displayHighlights.forEach { item ->
+            WhatsNewHighlightCard(item)
+          }
+        }
+
+        // Action Bar
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(VantaColors.PanelSurface)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          TextButton(
+            onClick = onCheckRepoUpdates,
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("whats_new_sync_updates_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.SystemUpdate,
+              contentDescription = null,
+              tint = VantaColors.SilverSecondary,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = "Check Updates",
+              style = MaterialTheme.typography.labelLarge,
+              color = VantaColors.SilverSecondary,
+            )
+          }
+
+          Button(
+            onClick = onDismiss,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = VantaColors.CyanAccent,
+              contentColor = VantaColors.DeepInk,
+            ),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("whats_new_dismiss_button"),
+          ) {
+            Text(
+              text = "Continue",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
           }
         }
       }
@@ -413,86 +256,58 @@ fun WhatsNewDialog(
 }
 
 @Composable
-private fun StudioPerkPill(label: String, accent: Color) {
-  Row(
-    modifier = Modifier
-      .clip(RoundedCornerShape(10.dp))
-      .background(accent.copy(alpha = 0.14f))
-      .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-      .padding(horizontal = 8.dp, vertical = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
-  ) {
-    Icon(
-      imageVector = Icons.Default.CheckCircle,
-      contentDescription = null,
-      tint = accent,
-      modifier = Modifier.size(11.dp),
-    )
-    Text(
-      text = label,
-      style = VantaMonoSmallStyle,
-      color = accent,
-    )
-  }
-}
-
-@Composable
 private fun WhatsNewHighlightCard(item: WhatsNewHighlight) {
   val (accent, icon) = when (item.category) {
-    WhatsNewCategory.NEW -> VantaColors.SavedGreen to Icons.Default.NewReleases
+    WhatsNewCategory.NEW -> VantaColors.CyanAccent to Icons.Default.NewReleases
     WhatsNewCategory.ENGINE -> VantaColors.AccentBlue to Icons.Default.Bolt
     WhatsNewCategory.FX -> VantaColors.NodeFx to Icons.Default.AutoAwesome
     WhatsNewCategory.PERFORMANCE -> VantaColors.KeyframeDiamond to Icons.Default.Speed
-    WhatsNewCategory.POLISH -> VantaColors.NodeProcedural to Icons.Default.Verified
+    WhatsNewCategory.POLISH -> VantaColors.SilverSecondary to Icons.Default.Verified
   }
 
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(14.dp))
+      .clip(RoundedCornerShape(10.dp))
       .background(VantaColors.StudioCanvas)
-      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(14.dp))
+      .border(1.dp, VantaColors.HairlineBorder, RoundedCornerShape(10.dp))
       .padding(12.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.Top,
   ) {
     Box(
       modifier = Modifier
-        .size(36.dp)
-        .clip(RoundedCornerShape(10.dp))
-        .background(accent.copy(alpha = 0.16f))
-        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+        .size(32.dp)
+        .clip(RoundedCornerShape(8.dp))
+        .background(VantaColors.ControlSurface),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
         imageVector = icon,
         contentDescription = item.category.badge,
         tint = accent,
-        modifier = Modifier.size(19.dp),
+        modifier = Modifier.size(17.dp),
       )
     }
 
     Column(
       modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(accent.copy(alpha = 0.16f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-          Text(
-            text = item.category.badge,
-            style = VantaMonoSmallStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-            color = accent,
-          )
-        }
+        Text(
+          text = item.category.badge,
+          style = VantaMonoSmallStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+          color = accent,
+        )
+        Text(
+          text = "•",
+          style = VantaMonoSmallStyle,
+          color = VantaColors.SilverMuted,
+        )
         Text(
           text = item.title,
           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
